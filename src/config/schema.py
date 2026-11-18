@@ -108,6 +108,10 @@ class ModeConfig:
     bc: BC = MISSING
     bc_coef: float = MISSING
     bc_every: int = MISSING
+    novelty_coef: float = MISSING
+    novelty_window: int = MISSING
+    novelty_pairs: int = MISSING
+    novelty_components: list[int] = MISSING
 
 
 @dataclass

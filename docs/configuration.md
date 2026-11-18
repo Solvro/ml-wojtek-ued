@@ -105,6 +105,7 @@ each `mode/<option>.yaml` sets its switches.
 | `accel_grow` | `accel` | `mutation: grow` |
 | `accel_sfl` | `accel` | `mutation: grow`, `score: learnability` |
 | `accel_lp` | `accel` | `score: lp` |
+| `accel_cenie` | `accel` | `novelty_coef: 0.5` |
 | `plr` | `plr` | — |
 | `sfl` | `plr` | `score: learnability` |
 | `paired` | `paired` | — |
@@ -129,6 +130,10 @@ each `mode/<option>.yaml` sets its switches.
 | `bc` | `none` | PAIRED / PAIRED+Evo distillation: `none`, `uni` (protagonist <- antagonist), `bi` (also antagonist <- protagonist); other curricula fail on non-`none` |
 | `bc_coef` | `0.5` | weight of `KL(pi_teacher \|\| pi_student)` in the student loss |
 | `bc_every` | `1` | distil on iterations with `iteration % bc_every == 0` (>= 1) |
+| `novelty_coef` | `0.0` | CENIE: share of the novelty ranking in replay and eviction, in [0, 1]; buffered curricula only (`accel`, `plr`, `paired_evo`), 0 = off ([training.md](training.md#trainer)) |
+| `novelty_window` | `256` | CENIE: latest trained-on levels the coverage GMM is fit to (>= 1) |
+| `novelty_pairs` | `64` | CENIE: state-action pairs kept per level (>= 1) |
+| `novelty_components` | `[6, 15]` | CENIE: GMM sizes `[min, max]` fit, the best silhouette score kept; `2 <= min <= max` |
 
 ### `level_space/` — `LevelSpaceConfig`
 

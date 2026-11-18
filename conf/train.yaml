@@ -40,6 +40,10 @@ mode:
   bc: none
   bc_coef: 0.5
   bc_every: 1
+  novelty_coef: 0.0
+  novelty_window: 256
+  novelty_pairs: 64
+  novelty_components: [6, 15]
 
 # mujoco_playground's locomotion recipe
 ppo:

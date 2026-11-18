@@ -79,3 +79,44 @@ def test_fresh_explore_levels_score_zero_under_lp(
     monkeypatch.setattr(curricula, "run_levels", fake_run_levels([0.3, 0.9]))
     out = curricula.accel_iteration(ctx, LevelBuffer(8), 0)
     np.testing.assert_array_equal(out["score"], [0.0, 0.0])
+
+
+class FakeCoverage:
+    """Novelty = the mean of a level's pairs; records the `train` flags."""
+
+    def __init__(self) -> None:
+        self.trained: list[bool] = []
+
+    def score(self, pairs: np.ndarray, train: bool, _: Any) -> np.ndarray:
+        self.trained.append(train)
+        return pairs.mean(axis=(1, 2))
+
+    def stats(self) -> dict[str, float]:
+        return {"gmm_components": 6, "gmm_silhouette": 0.5}
+
+
+def cenie_run_levels(_: Any, levels: np.ndarray, train: bool) -> dict[str, Any]:
+    out = fake_run_levels([0.0] * len(levels))(_, levels, train)
+    return {**out, "lane_pairs": np.repeat(levels[:, None], 4, axis=1)}
+
+
+def test_accel_cenie_stores_each_visit_novelty(
+    compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx = accel_ctx(compose_cfg, "accel_cenie")
+    ctx.coverage = FakeCoverage()
+    ctx.next_key = lambda: None
+    monkeypatch.setattr(curricula, "run_levels", cenie_run_levels)
+    buffer = LevelBuffer(8, novelty_coef=ctx.cfg.mode.novelty_coef)
+    explore = curricula.accel_iteration(ctx, buffer, 0)
+    np.testing.assert_array_equal(buffer.novelty, [0.0, 0.0])
+    assert not {"novelty", "lane_pairs"} & explore.keys()
+    assert explore["gmm_components"] == 6
+
+    buffer.levels = [np.array([0.0, 0.0]), np.array([5.0, 5.0])]
+    ctx.cfg.mode.replay_prob = 1.0
+    monkeypatch.setattr(buffer, "sample", lambda *_: np.array([1, 0]))
+    replay = curricula.accel_iteration(ctx, buffer, 1)
+    np.testing.assert_array_equal(buffer.novelty, [0.0, 5.0])
+    assert replay["novelty_mean"] == 2.5
+    assert ctx.coverage.trained == [False, True]

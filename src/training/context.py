@@ -10,6 +10,7 @@ from env.functional import FunctionalEnv
 from hfield.level_space import LevelSpace
 from hfield.tiles import TileLayout
 from training.adversary import Adversary
+from training.novelty import Coverage
 from training.student import Student
 from training.terrain_cl import TerrainLanes
 from training.unroll import Unroll
@@ -47,3 +48,5 @@ class TrainContext:
     children: np.ndarray
     # Terrain-CL's lanes, None elsewhere
     terrain: TerrainLanes | None
+    # CENIE's state-action coverage, None unless mode.novelty_coef > 0
+    coverage: Coverage | None

@@ -75,7 +75,7 @@ level_space:
   edit_scale: 0.1
 
 # --- UED algorithm ----------------------------------------------------------
-# The 14 named algorithms are combinations of the switches
+# The 15 named algorithms are combinations of the switches
 # (docs/configuration.md, `mode/`).
 mode:
   # dr | dr_easy | dr_mixed | terrain_cl | accel | plr | paired | paired_evo
@@ -94,6 +94,10 @@ mode:
   student_entropy_coef: 0.01 # PPO entropy bonus of the student
   bc_coef: 0.5 # PAIRED + BC distillation weight
   bc_every: 1 # distil every n-th iteration
+  novelty_coef: 0.0 # CENIE novelty share of the replay ranking, 0 = off
+  novelty_window: 256 # CENIE: latest replayed levels the GMM is fit to
+  novelty_pairs: 64 # CENIE: state-action pairs kept per level
+  novelty_components: [6, 15] # CENIE: GMM sizes tried, best silhouette kept
 
 # --- PPO ---------------------------------------------------------------------
 ppo:

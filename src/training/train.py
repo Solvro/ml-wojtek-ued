@@ -80,7 +80,9 @@ def train(cfg: TrainConfig, mode_name: str) -> None:
         config=as_dict(cfg),
     )
     ctx = build(cfg)
-    buffer = LevelBuffer(cfg.mode.buffer_size)
+    buffer = LevelBuffer(
+        cfg.mode.buffer_size, novelty_coef=cfg.mode.novelty_coef
+    )
     steps = StepCounter(cfg)
     it, start = 0, time.time()
     window = SummaryWindow()

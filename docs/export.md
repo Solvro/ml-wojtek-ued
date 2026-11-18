@@ -34,7 +34,7 @@ in one file:
 | run | `name`, `seed`, `backend`, `num_timesteps`, `checkpoint_dir`, `export_dir`, wandb `entity` / `project` / `tags` | `name` names the wandb run, the checkpoint and `artifacts/export/<name>/` |
 | training levels | `num_lanes`, `envs_per_lane`, `level_steps`, `min_travel`, `eval_*` | `level_steps` is a multiple of `ppo.unroll_length` |
 | terrain | `arena.*`, `level_space.*` | difficulty envelope: `arena.amplitude`, `coarse_n`, `pad_*`, ..., `level_space.kind`, ACCEL edit strength |
-| UED algorithm | `mode.*` | the switches `curriculum`, `mutation`, `score`, `generator`, `bc` (allowed options in the comments), then the numeric parameters (`replay_prob`, `buffer_size`, `generator_scale`, `grow_max`, PAIRED / BC settings) |
+| UED algorithm | `mode.*` | the switches `curriculum`, `mutation`, `score`, `generator`, `bc` (allowed options in the comments), then the numeric parameters (`replay_prob`, `buffer_size`, `generator_scale`, `grow_max`, PAIRED / BC settings, CENIE `novelty_*`) |
 | PPO | `ppo.*` | `unroll_length`, `num_minibatches`, `num_updates_per_batch`, `discounting`, `gae_lambda`, `learning_rate`, `clipping_epsilon`, `max_grad_norm` |
 | network | `network.*` | `policy_hidden`, `value_hidden`, `activation` (`elu`, `relu`, `tanh`, `swish`); the exported actor is the policy MLP |
 

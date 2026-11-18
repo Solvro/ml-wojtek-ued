@@ -1,6 +1,6 @@
 # Training
 
-The brax-PPO student, the 14 curricula (`conf/mode/`), PAIRED, and the
+The brax-PPO student, the 15 curricula (`conf/mode/`), PAIRED, and the
 measured throughput.
 
 ## Trainer
@@ -102,11 +102,44 @@ levels.
       levels (eviction only past `buffer_size`) and replays them.
   - `mode.generator=mixed` — explore iterations draw fresh levels from the
     `dr_mixed` distribution instead of the easy generator.
+  - `mode.novelty_coef=c` > 0 — CENIE (Teoh et al. 2024, "Improving
+    Environment Novelty Quantification for Effective UED";
+    `training/novelty.py`, `training/gmm.py`): replay and eviction rank a
+    level by `(1 - c) P_score + c P_novelty` (Eq. 5; both rank weights at
+    the buffer's temperature) instead of `P_score`; staleness mixes in
+    after, as on every buffer. Default 0: the buffer is plain ACCEL's.
+    Applies to every buffered curriculum (`accel`, `plr`, `paired_evo`);
+    elsewhere it fails at startup.
+    - Novelty of a level = negative mean log-likelihood of its state-action
+      pairs under a GMM of the pairs the student met on its latest
+      trained-on levels (Eq. 3).
+    - Pairs: the actor obs, normalized as the policy reads it, next to the
+      action; `novelty_pairs` (64) per lane, an equal share from every
+      unroll (`run_levels` -> `lane_pairs`). On PAIRED+Evo the
+      protagonist's.
+    - Window: the latest `novelty_window` (256) trained-on levels, FIFO.
+      Every visit is scored against the window as it stood; a replay
+      iteration's levels then join it and the GMM is refit. The first
+      scored iteration seeds the window (CENIE's initial levels), so its
+      levels are scored against their own GMM.
+    - GMM: diagonal covariance, k-means++ seeds, EM until the mean
+      log-likelihood moves by < 1e-3 (at most 100 steps), variance floor
+      1e-6 (PyCave's defaults, CENIE's Table 7); one per K in
+      `novelty_components` ([6, 15]), the best silhouette score on 1024
+      random pairs kept.
+    - Children are scored on the next explore iteration against the GMM
+      of the replay that queued them (Algorithm 1's order).
+    - Differs from the paper: pairs subsampled per level (the paper fits
+      every pair of its window of 32 levels, one level per rollout; one
+      iteration here trains 256); staleness outside the mix.
+    - Logged: `novelty_mean` (the iteration's levels), `gmm_components`,
+      `gmm_silhouette` (the latest fit).
   - Logged: `buffer_roughness_mean`/`_p90`, `buffer_score_roughness_spearman`
     (rank correlation of level score vs roughness), `children_roughness`,
     `train_success`, `learnability_mean`.
   - Mode options `mode=accel_grow` (grow), `mode=accel_sfl` (grow +
-    learnability) and `mode=accel_lp` (plain ACCEL + `lp`).
+    learnability), `mode=accel_lp` (plain ACCEL + `lp`) and
+    `mode=accel_cenie` (plain ACCEL + `novelty_coef` 0.5, the paper's).
     `level_space=grid` composes 16 edits for the two `grow` modes (8
     otherwise); `param` edits 2 parameters either way.
 - `mode=paired` / `paired_uni` / `paired_bi` / `paired_evo`: PAIRED and

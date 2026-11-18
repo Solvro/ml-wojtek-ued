@@ -1,3 +1,4 @@
+import math
 from typing import Any
 
 import jax
@@ -9,6 +10,7 @@ from config.schema import Score
 from hfield.level_space import mean_abs_height
 from robots.scale import level_steps, min_travel
 from training.context import TrainContext
+from training.novelty import sample_pairs
 from training.student import Student
 
 
@@ -82,7 +84,9 @@ def run_levels(
     """One outer iteration, level i on tile i (one lane each); a PPO update
     after every unroll when training. With a `teacher` (PAIRED), `bc_kl` =
     mean KL(teacher || student) over the observations; a `bc_coef` (0 on
-    off-iterations) also adds `bc_coef` x that KL to every update."""
+    off-iterations) also adds `bc_coef` x that KL to every update. Under
+    CENIE, `lane_pairs` = `novelty_pairs` state-action pairs per lane, an
+    equal share from every unroll."""
     env, cfg = ctx.env, ctx.cfg
     student = student or ctx.student
     ref = teacher.as_teacher() if teacher else None
@@ -97,6 +101,7 @@ def run_levels(
     start_xy = state.data.qpos[:, :2]
     totals = LaneTotals(n, env.travel.dt)
     unrolls = level_steps(cfg.robot, cfg.level_steps) // cfg.ppo.unroll_length
+    pairs = [] if ctx.coverage is not None else None
     for _ in range(unrolls):
         state, data = ctx.unroll(
             student.inference_params(),
@@ -107,6 +112,16 @@ def run_levels(
             deterministic=False,
             length=cfg.ppo.unroll_length,
         )
+        if pairs is not None:
+            pairs.append(
+                sample_pairs(
+                    ctx.next_key(),
+                    student.normalizer,
+                    data,
+                    lanes=cfg.num_lanes,
+                    per_lane=math.ceil(cfg.mode.novelty_pairs / unrolls),
+                )
+            )
         if train:
             student.train_step(data, ctx.next_key(), loss_ref, bc_coef)
         bc_kl = None
@@ -127,6 +142,9 @@ def run_levels(
     out["levels"] = levels
     if ref is not None:
         out["bc_kl"] = float(totals.bc_kl) / unrolls
+    if pairs is not None:
+        kept = jnp.concatenate(pairs, axis=1)
+        out["lane_pairs"] = kept[:, : cfg.mode.novelty_pairs]
     return out
 
 

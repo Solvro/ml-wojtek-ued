@@ -22,6 +22,8 @@ pairs:
   - [terrain_cl, dr]
   - [accel_lp, accel]
   - [accel_lp, dr]
+  - [accel_cenie, accel]
+  - [accel_cenie, dr]
 reps: 10000
 poi_reps: 2000
 seed: 0

@@ -99,3 +99,21 @@ def test_terrain_cl_and_accel_lp_cpu_smoke(
         if mode_name == "terrain_cl":
             assert row["replay"] == 1
             assert 0 <= row["terrain_cl/row_mean"] <= 10
+
+
+@pytest.mark.slow
+@pytest.mark.usefixtures("compile_cache")
+def test_accel_cenie_cpu_smoke(
+    compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = FakeRun()
+    monkeypatch.setattr(train_module.wandb, "init", lambda **_: run)
+    cfg = compose_cfg("train", "mode=accel_cenie", "name=t", *TINY)
+    train_module.train(cfg, "accel_cenie")
+    assert len(run.logs) == 3
+    for row in run.logs:
+        assert not any(key.startswith("lane_") for key in row)
+        assert "novelty" not in row
+        assert math.isfinite(row["novelty_mean"])
+        assert 6 <= row["gmm_components"] <= 15
+    assert run.logs[-1]["buffer_size"] > 0

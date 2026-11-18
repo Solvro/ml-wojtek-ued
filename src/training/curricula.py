@@ -69,6 +69,21 @@ def run_pair(
     }
 
 
+def coverage_novelty(
+    ctx: TrainContext, pairs: jax.Array, train: bool
+) -> dict[str, Any]:
+    """CENIE's novelty of the lanes' levels, and the coverage GMM's fit."""
+    coverage = ctx.coverage
+    if coverage is None:
+        raise ValueError("coverage_novelty needs mode.novelty_coef > 0")
+    novelty = coverage.score(pairs, train, ctx.next_key())
+    return {
+        "novelty": novelty,
+        "novelty_mean": float(novelty.mean()),
+        **coverage.stats(),
+    }
+
+
 def score_levels(
     ctx: TrainContext,
     levels: np.ndarray,
@@ -77,7 +92,8 @@ def score_levels(
     prior: np.ndarray,
 ) -> dict[str, Any]:
     """`prior`: each level's mean episodic return on its previous visit
-    (NaN: none), what the `lp` score compares this visit's against."""
+    (NaN: none), what the `lp` score compares this visit's against. Under
+    CENIE (`mode.novelty_coef`) also each level's `novelty`."""
     mode = ctx.cfg.mode
     if mode.curriculum == Curriculum.paired_evo:
         out = run_pair(ctx, levels, train, it)
@@ -85,6 +101,8 @@ def score_levels(
         out = run_levels(ctx, levels, train)
     if mode.score == Score.lp:
         out["score"] = learning_progress(prior, out["lane_episode_return"])
+    if mode.novelty_coef:
+        out.update(coverage_novelty(ctx, out.pop("lane_pairs"), train))
     return out
 
 
@@ -109,7 +127,8 @@ def accel_iteration(
         levels = np.stack([buffer.levels[i] for i in idx])
         out = score_levels(ctx, levels, True, it, buffer.last_return[idx])
         returns = out["lane_episode_return"]
-        buffer.update(idx, out["score"], it, returns)
+        novelty = out.pop("novelty", None)
+        buffer.update(idx, out["score"], it, returns, novelty)
         mutates = (Curriculum.accel, Curriculum.paired_evo)
         if cfg.mode.curriculum in mutates:
             ctx.children = np.stack([mutate(ctx, level) for level in levels])
@@ -120,7 +139,9 @@ def accel_iteration(
     ctx.children = np.zeros((0, *ctx.space.shape))
     out = score_levels(ctx, levels, False, it, unvisited(len(levels)))
     returns = out["lane_episode_return"]
-    buffer.add(levels, out["score"], it, out["lane_roughness"], returns)
+    novelty = out.pop("novelty", None)
+    roughness = out["lane_roughness"]
+    buffer.add(levels, out["score"], it, roughness, returns, novelty)
     return {**out, "replay": 0, **buffer.stats()}
 
 

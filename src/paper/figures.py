@@ -32,9 +32,9 @@ HISTORY_WORKERS = 16
 # composition is logged every iteration and PLR alternates replay and new
 # levels, so it is smoothed with a running mean over this many grid points
 SMOOTH = 9
-# tab10 has ten colours for fourteen methods; the PAIRED family is dashed
+# tab10 has ten colours for fifteen methods; the PAIRED family is dashed
 _TAB10 = plt.get_cmap("tab10")
-_EXTRA = ("black", "goldenrod", "darkviolet", "darkslategray")
+_EXTRA = ("navy", "black", "goldenrod", "darkviolet", "darkslategray")
 COLORS = dict(zip(METHODS, [*map(_TAB10, range(10)), *_EXTRA], strict=True))
 
 
