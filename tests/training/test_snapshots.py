@@ -66,8 +66,9 @@ def test_eval_names_keep_snapshots_out_of_final_runs(
     assert (tmp_path / f"{name}_final_eval.json").exists()
     runs = load_runs(tmp_path, "go1", "ued_go1")
     assert [(r.method, r.seed) for r in runs] == [("paired_evo", 23)]
-    with pytest.raises(ValueError, match="reserved"):
-        check_eval_name(str(snapshot), f"{name}_final_eval")
+    for final_name in (f"{name}_final_eval", "ued_go1_dr_seed٢_final_eval"):
+        with pytest.raises(ValueError, match="reserved"):
+            check_eval_name(str(snapshot), final_name)
 
 
 def test_rerun_and_interrupted_snapshot(
