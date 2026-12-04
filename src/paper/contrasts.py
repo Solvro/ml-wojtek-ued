@@ -2,7 +2,6 @@
 
 import json
 import math
-import warnings
 from itertools import groupby
 from pathlib import Path
 from typing import Any
@@ -11,6 +10,7 @@ import numpy as np
 from scipy.stats import t
 
 from config.schema import PaperStatsConfig
+from paper.auc import add_auc, load_history
 from paper.labels import ROBOT_LABEL, method_label
 from paper.latex import tabular
 from paper.runs import Run, collect
@@ -70,42 +70,6 @@ def welch(x: np.ndarray, y: np.ndarray, margin: float) -> dict[str, Any]:
         equivalent=tost_p < 0.05,
         different=p < 0.05,
     )
-
-
-def add_auc(
-    runs: list[Run], prefix: str, history: dict[str, Any], metrics: list[str]
-) -> float | None:
-    """Attach AUCs on [0, shortest last eval] across one robot's runs."""
-    curves = []
-    for run in runs:
-        name = f"{prefix}_{run.train_name}"
-        series = history.get(name, {}).get("eval", {})
-        steps = np.asarray(series.get("env_steps", []), dtype=float)
-        if (
-            steps.ndim != 1
-            or not steps.size
-            or not np.isfinite(steps).all()
-            or steps[0] < 0
-            or steps[-1] <= 0
-            or (np.diff(steps) <= 0).any()
-        ):
-            warnings.warn(f"{name}: missing or invalid eval steps, skipped AUC")
-            continue
-        curves.append((run, steps, series))
-    if not curves:
-        return None
-    end = float(min(steps[-1] for _, steps, _ in curves))
-    for run, steps, series in curves:
-        grid = np.r_[0.0, steps[(steps > 0) & (steps < end)], end]
-        for metric in metrics:
-            key = metric.removeprefix("auc/")
-            ys = np.asarray(series.get(key, []), dtype=float)
-            if ys.shape != steps.shape or not np.isfinite(ys).all():
-                warnings.warn(f"{prefix}_{run.train_name}: missing {key}")
-                continue
-            values = np.interp(grid, steps, ys)
-            run.metrics[metric] = float(np.trapezoid(values, grid) / end)
-    return end
 
 
 def _decision(row: dict[str, Any]) -> str:
@@ -177,25 +141,25 @@ def write_contrasts(
     prefixes: dict[str, str],
     out: Path,
 ) -> list[Path]:
-    metrics = cfg.contrast_metrics
-    auc = [key for key in metrics if key.startswith("auc/")]
-    ends = {}
-    if auc:
-        if cfg.history is None or not Path(cfg.history).is_file():
-            print(f"No history file ({cfg.history}), skipping AUC metrics")
-            metrics = [key for key in metrics if key not in auc]
-        else:
-            history = json.loads(Path(cfg.history).read_text())
-            ends = {
-                r: add_auc(rs, prefixes[r], history, auc)
-                for r, rs in runs.items()
-            }
-
     methods = {method for pair in cfg.contrasts for method in pair}
     selected = {
         robot: [run for run in rs if run.method in methods]
         for robot, rs in runs.items()
     }
+    metrics = cfg.contrast_metrics
+    auc = [key for key in metrics if key.startswith("auc/")]
+    ends = {}
+    if cfg.history is not None:
+        history = load_history(Path(cfg.history))
+        if auc:
+            ends = {
+                r: add_auc(rs, prefixes[r], history, auc, cfg.contrasts)
+                for r, rs in selected.items()
+            }
+    elif auc:
+        print("No history supplied, skipping AUC metrics")
+        metrics = [key for key in metrics if key not in auc]
+
     rows, skipped = [], []
     for key in metrics:
         for robot, by in collect(selected, key).items():

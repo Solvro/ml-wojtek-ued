@@ -151,13 +151,23 @@ just paper-stats eval_dir=<evals> history=artifacts/paper/history.json
 ```
 
 - `auc/eval/d0.25/success_rate` and `auc/eval/d0.5/success_rate` are mean
-  success during training. Each robot uses one step budget for all methods
-  and seeds, from zero to the earliest last evaluation among its loaded
-  runs with usable history (`auc_end_steps` in the JSON).
+  success during training. Each robot uses one step budget from zero to
+  the earliest last evaluation among seeds that contribute to at least one
+  AUC contrast on that robot (`auc_end_steps` in the JSON). A comparison
+  needs usable curves from both methods for the same metric. Each run
+  ending below 95% of the participating runs’ median last step produces
+  a warning with its name, last step, robot median and shared endpoint.
 - Each run uses its first score through the first evaluation, then linear
   interpolation between measured scores. Trapezoidal integration includes
   the interpolated endpoint and divides by the shared step budget, giving
-  a success fraction. A missing history file skips the AUC metrics.
+  a success fraction.
+- `history=null` skips the AUC metrics. A supplied file must be readable
+  JSON in the figures-dump format. Errors identify the file and, for a
+  malformed run entry, the run name. A missing run or invalid evaluation
+  steps (including duplicated or unsorted steps) warns and drops that
+  seed from AUC. An absent, nonfinite or misaligned success series drops
+  that metric for the seed. Compare `n_x` and `n_y` across rows when
+  reading final success alongside AUC.
 
 ## Paper figures
 

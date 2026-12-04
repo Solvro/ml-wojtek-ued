@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from scipy.stats import ttest_ind
 
-from paper.contrasts import add_auc, contrast_table, welch
+from paper.contrasts import add_auc, contrast_table, welch, write_contrasts
 from paper.labels import method_label
 from paper.runs import Run
 from paper.stats import stats
@@ -83,7 +83,8 @@ def test_auc_uses_common_robot_budget_and_actual_curve_knots():
         "exp_y_seed1": {"eval": {"env_steps": [0, 4], EVAL: [0.2, 0.6]}},
         "other_x_seed0": {"eval": {"env_steps": [0, 8], EVAL: [1, 0]}},
     }
-    assert add_auc([x, y], "exp", history, [AUC]) == 4
+    with pytest.warns(UserWarning, match=r"exp_y_seed1.*4.*median.*5"):
+        assert add_auc([x, y], "exp", history, [AUC]) == 4
     assert add_auc([z], "other", history, [AUC]) == 8
     assert x.metrics[AUC] == pytest.approx((0.5 + 1.5) / 4)
     assert y.metrics[AUC] == pytest.approx(0.4)
@@ -175,3 +176,92 @@ def test_tied_means_write_contrasts_before_aggregate_normalisation(
     (row,) = report["contrasts"]
     assert row["degenerate"] and row["equivalent"] and not row["different"]
     assert "0.01" in (tmp_path / "contrasts.tex").read_text()
+
+
+@pytest.mark.parametrize("bad_steps", [None, [100, 50], [100, 100]])
+def test_bad_run_history_skips_seed_with_warning(bad_steps):
+    x = Run("go1", "x", 0, {AUC: 0.9}, {})
+    y = Run("go1", "y", 1, {}, {})
+    history = {"exp_y_seed1": {"eval": {"env_steps": [0, 1000], EVAL: [0, 1]}}}
+    if bad_steps is not None:
+        history["exp_x_seed0"] = {
+            "eval": {"env_steps": bad_steps, EVAL: [0, 1]}
+        }
+    with pytest.warns(UserWarning, match="exp_x_seed0"):
+        assert add_auc([x, y], "exp", history, [AUC]) == 1000
+    assert AUC not in x.metrics
+    assert y.metrics[AUC] == pytest.approx(0.5)
+
+
+def test_auc_span_uses_only_runs_contributing_to_a_comparison(
+    tmp_path, compose_cfg
+):
+    budgets = [
+        ("x", 0, 100),
+        ("x", 1, 1000),
+        ("y", 0, 1000),
+        ("debug", 0, 20),
+        ("orphan", 0, 15),
+        ("no_curve", 0, 10),
+    ]
+    runs = [Run("go1", m, s, {}, {}) for m, s, _ in budgets]
+    path = tmp_path / "history.json"
+    history = {
+        f"exp_{m}_seed{s}": {"eval": {"env_steps": [0, n], EVAL: [0, 1]}}
+        for m, s, n in budgets
+    }
+    del history["exp_no_curve_seed0"]["eval"][EVAL]
+    path.write_text(json.dumps(history))
+    cfg = compose_cfg(
+        "paper_stats",
+        "eval_dir=synthetic",
+        f"history={path}",
+        f"contrast_metrics=[{AUC}]",
+        "contrasts=[[x,y],[orphan,no_curve]]",
+    )
+    with pytest.warns(UserWarning) as caught:
+        write_contrasts(cfg, {"go1": runs}, {"go1": "exp"}, tmp_path)
+    assert any(
+        "exp_x_seed0" in str(w.message)
+        and "1000" in str(w.message)
+        and "100 " in str(w.message)
+        for w in caught
+    )
+    report = json.loads((tmp_path / "contrasts.json").read_text())
+    assert report["auc_end_steps"] == {"go1": 100}
+    (row,) = report["contrasts"]
+    assert row["mean_x"] == pytest.approx((0.5 + 0.05) / 2)
+    assert row["mean_y"] == pytest.approx(0.05)
+    assert (row["n_x"], row["n_y"]) == (2, 1)
+
+
+@pytest.mark.parametrize(
+    ("contents", "entry"),
+    [
+        (None, None),
+        ("{", None),
+        ("[]", None),
+        ('{"exp_x_seed0": null}', "exp_x_seed0"),
+        ('{"exp_x_seed0": {"eval": []}}', "exp_x_seed0"),
+        ('{"exp_x_seed0": {"eval": {"env_steps": ["oops"]}}}', "exp_x_seed0"),
+    ],
+)
+def test_bad_history_file_names_source_and_invalid_entry(
+    tmp_path, compose_cfg, contents, entry
+):
+    path = tmp_path / "histories.json"
+    if contents is not None:
+        path.write_text(contents)
+    cfg = compose_cfg(
+        "paper_stats",
+        "eval_dir=synthetic",
+        f"history={path}",
+        f"contrast_metrics=[{AUC}]",
+        "contrasts=[[x,y]]",
+    )
+    runs = [Run("go1", m, 0, {}, {}) for m in ("x", "y")]
+    with pytest.raises((TypeError, ValueError, FileNotFoundError)) as error:
+        write_contrasts(cfg, {"go1": runs}, {"go1": "exp"}, tmp_path)
+    assert str(path) in str(error.value)
+    if entry:
+        assert entry in str(error.value)
