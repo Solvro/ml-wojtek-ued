@@ -31,6 +31,19 @@ TERRAIN_KEYS = {
     "demote": "lane_demote",
     "top_reset": "lane_top_reset",
 }
+# npz members every trace has, and Terrain-CL's, which come together
+REQUIRED = (
+    "levels",
+    "replay",
+    "env_steps",
+    *LANE_KEYS,
+    "eval_iteration",
+    "eval_env_steps",
+    "eval_names",
+    "eval_values",
+    "meta",
+)
+TERRAIN = ("columns", *TERRAIN_KEYS)
 
 
 def trace_path(checkpoint: Path) -> Path:
@@ -134,9 +147,64 @@ class TraceRecorder:
 
 
 def load_trace(path: Path) -> CurriculumTrace:
+    """The trace at `path`. Raises ValueError (TypeError for a `meta` that
+    is not a JSON object) naming the path and field when its layout is not
+    one `TraceRecorder` writes; reads only the fields it returns."""
     with np.load(path, allow_pickle=False) as npz:
-        arrays = {name: npz[name] for name in npz.files}
+        missing = [name for name in REQUIRED if name not in npz.files]
+        if missing:
+            raise ValueError(f"{path}: missing field(s) {missing}")
+        terrain = [name for name in TERRAIN if name in npz.files]
+        if terrain and len(terrain) < len(TERRAIN):
+            lacking = sorted(set(TERRAIN) - set(terrain))
+            raise ValueError(
+                f"{path}: Terrain-CL field(s) {terrain} without {lacking}"
+            )
+        arrays = {name: npz[name] for name in (*REQUIRED, *terrain)}
+    check_layout(path, arrays)
     return to_trace(arrays)
+
+
+def check_layout(path: Path, arrays: dict[str, np.ndarray]) -> None:
+    levels = arrays["levels"]
+    if levels.ndim < 3:
+        raise ValueError(
+            f"{path}: field levels has shape {levels.shape}, "
+            "expected (T, L, *genome)"
+        )
+    t, lanes, genome = levels.shape[0], levels.shape[1], levels.shape[2:]
+    evals = arrays["eval_iteration"].size
+    metrics = arrays["eval_names"].size
+    # field -> (shape, allowed dtype kinds)
+    expected = {
+        "levels": (levels.shape, "f"),
+        "replay": ((t,), "iu"),
+        "env_steps": ((t,), "iu"),
+        **{key: ((t, lanes), "f") for key in LANE_KEYS},
+        "eval_iteration": ((evals,), "iu"),
+        "eval_env_steps": ((evals,), "iu"),
+        "eval_names": ((metrics,), "U"),
+        "eval_values": ((evals, metrics), "f"),
+        "meta": ((), "U"),
+        "columns": ((lanes, *genome), "f"),
+        "rows": ((t, lanes), "iu"),
+        **{key: ((t, lanes), "b") for key in TERRAIN[2:]},
+    }
+    for name, array in arrays.items():
+        shape, kinds = expected[name]
+        if array.shape != shape or array.dtype.kind not in kinds:
+            raise ValueError(
+                f"{path}: field {name} is {array.dtype}{list(array.shape)}, "
+                f"expected kind {kinds!r} of shape {list(shape)}"
+            )
+    # the genome seeds a param level's noise: a narrower float changes it
+    for name in ("levels", "columns"):
+        if name in arrays and arrays[name].dtype != np.float64:
+            raise ValueError(
+                f"{path}: field {name} is {arrays[name].dtype}, not float64"
+            )
+    if not isinstance(json.loads(str(arrays["meta"])), dict):
+        raise TypeError(f"{path}: field meta is not a JSON object")
 
 
 def to_trace(arrays: dict[str, np.ndarray]) -> CurriculumTrace:
@@ -144,9 +212,9 @@ def to_trace(arrays: dict[str, np.ndarray]) -> CurriculumTrace:
     arrays = {name: read_only(array) for name, array in arrays.items()}
     names = arrays["eval_names"].tolist()
     values = arrays["eval_values"]
-    terrain = {name: arrays.get(name) for name in ("columns", *TERRAIN_KEYS)}
+    terrain = {name: arrays.get(name) for name in TERRAIN}
     return CurriculumTrace(
-        config=MappingProxyType(json.loads(str(arrays["meta"]))),
+        config=frozen(json.loads(str(arrays["meta"]))),
         levels=arrays["levels"],
         replay=arrays["replay"],
         env_steps=arrays["env_steps"],
@@ -164,3 +232,12 @@ def read_only(array: np.ndarray) -> np.ndarray:
     view = array.view()
     view.flags.writeable = False
     return view
+
+
+def frozen(value: Any) -> Any:
+    """JSON with every object a read-only mapping, every array a tuple."""
+    if isinstance(value, dict):
+        return MappingProxyType({k: frozen(v) for k, v in value.items()})
+    if isinstance(value, list):
+        return tuple(frozen(v) for v in value)
+    return value
