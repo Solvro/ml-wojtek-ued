@@ -83,7 +83,7 @@ def save_checkpoint(
     write_record(path, robot_record(cfg, ctx.env.base))
     if summary is not None:
         write_summary(path, summary)
-    if trace is not None:
+    if trace is not None and len(trace):
         trace.save(trace_path(path))
 
 

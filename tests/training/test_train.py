@@ -82,7 +82,9 @@ def test_replaced_checkpoint_keeps_no_other_runs_trace(
     monkeypatch.setattr(train_module, "write_record", lambda *_: None)
     checkpoint = tmp_path / "t.pkl"
 
-    def save(seed: int, *overrides: str) -> CurriculumTrace | None:
+    def save(
+        seed: int, *overrides: str, record: bool = True
+    ) -> CurriculumTrace | None:
         cfg = compose_cfg(
             "train",
             "mode=dr",
@@ -97,7 +99,7 @@ def test_replaced_checkpoint_keeps_no_other_runs_trace(
             cfg=cfg, env=env, student=student, terrain=None
         )
         recorder = train_module.make_recorder(ctx)
-        if recorder is not None:
+        if recorder is not None and record:
             lanes = {key: np.zeros(2) for key in LANE_KEYS}
             recorder.add({**lanes, "levels": np.zeros((2, 9)), "replay": 1}, 1)
         train_module.save_checkpoint(ctx, None, recorder)
@@ -111,10 +113,9 @@ def test_replaced_checkpoint_keeps_no_other_runs_trace(
     assert save(2, "curriculum_trace=false") is None
     third = save(3)
     assert third is not None and third.config["seed"] == 3
-    assert [p.name for p in sorted(tmp_path.iterdir())] == [
-        "t.curriculum.npz",
-        "t.pkl",
-    ]
+    # a recorder that recorded nothing publishes nothing
+    assert save(4, record=False) is None
+    assert [p.name for p in tmp_path.iterdir()] == ["t.pkl"]
 
 
 class FakeRun:
