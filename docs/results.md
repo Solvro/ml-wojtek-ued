@@ -21,9 +21,10 @@ just paper-tables eval_dir=<evals> \
   `ued_<robot>`; a robot set to `null` is skipped): one column group / row
   group per robot. Every `conf/mode` option has a paper name
   (`paper/labels.py`), in this order: DR, DR-easy, DR-mixed, Terrain-CL,
-  PLR⊥, SFL, ACCEL, ACCEL-grow, ACCEL-SFL, ACCEL-LP, PAIRED, PAIRED+UniBC,
-  PAIRED+BiBC, PAIRED+Evo; other methods follow under their own name; missing
-  ones are skipped.
+  Static DR, Scheduled DR, Matched-Schedule, Yoked-CL (Terrain-CL's
+  diagnostic controls, `cl_*`), PLR⊥, SFL, ACCEL, ACCEL-grow, ACCEL-SFL,
+  ACCEL-LP, PAIRED, PAIRED+UniBC, PAIRED+BiBC, PAIRED+Evo; other methods
+  follow under their own name; missing ones are skipped.
 - `main.tex`: success (%) per method x robot: `random/d0.25` mean and
   `suite/success_rate`; mean ± std over seeds, best per column in bold,
   `--` if absent.

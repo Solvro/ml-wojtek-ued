@@ -47,6 +47,18 @@ flowchart LR
 | `paired_bi` | PAIRED + BiBC (both directions) | Mediratta et al. 2023 |
 | `paired_evo` | ACCEL's buffer and mutation scored by PAIRED regret, two students | PAIRED regret + ACCEL editing |
 
+Diagnostic controls of Terrain-CL, not benchmark methods: Terrain-CL's
+lanes with the rows chosen without the student's results, to separate what
+of Terrain-CL's result comes from its difficulty mix, its pacing and its
+feedback ([training.md](training.md#terrain-cl-controls)).
+
+| `mode=` | rows at iteration t | keeps | removes |
+|---|---|---|---|
+| `cl_static` | i.i.d. from a donor Terrain-CL run's time-aggregated row histogram | the difficulty mix | pacing, feedback |
+| `cl_scheduled` | `10 x d(t)` stochastically rounded, `d` linear in training progress | a fixed pacing | Terrain-CL's pacing, feedback |
+| `cl_matched` | the donor's rows of iteration t, permuted across lanes | the donor's pacing | per-lane feedback |
+| `cl_yoked` | the donor's rows of iteration t, lane for lane (its exact levels) | the donor's level sequence | this student's feedback |
+
 - Level score: positive value loss = mean positive GAE advantage of a lane
   (`plr`, `accel`, `accel_grow`); learnability (`sfl`, `accel_sfl`);
   learning progress (`accel_lp`); PAIRED regret (`paired*`). The `dr*`
@@ -158,10 +170,12 @@ src/
     context.py       TrainContext (everything build makes), KeyStream
     build.py         build a TrainContext from TrainConfig, check_config
     iteration.py     run_levels: one outer iteration over the lanes
-    curricula.py     DR / Terrain-CL / ACCEL / PLR / PAIRED / PAIRED+Evo iterations
+    curricula.py     DR / Terrain-CL / its controls / ACCEL / PLR / PAIRED / PAIRED+Evo iterations
     buffer.py        LevelBuffer (rank + staleness replay)
     progress.py      learning progress scoring (accel_lp)
     terrain_cl.py    Terrain-CL curriculum
+    controls.py      Terrain-CL's controls: row rules, donor checks
+    budget.py        env steps per iteration, iterations per run
     adversary.py     PAIRED adversary (single-step PPO on regret)
     generator.py     LevelGenerator network (PAIRED adversary policy)
     paired.py        PAIRED regret, student BC KL, BC weights

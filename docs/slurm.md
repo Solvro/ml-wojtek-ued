@@ -18,6 +18,15 @@ Job arrays behind the paper grid; the commands in order:
   mode index x `NSEEDS` + seed offset; seed = `SEED0` + offset. Array size =
   `NSEEDS` x number of modes (`--array=0-69` for 14 modes x 5 seeds).
 - Run name `<PREFIX>_<ROBOT>_<mode>_seed<N>`; eval `<run>_final_eval`.
+- Donor controls (`cl_yoked`, `cl_matched`, `cl_static`,
+  [training.md](training.md#terrain-cl-controls)): `mode.donor` =
+  `$PDW/artifacts/brax_ued/<PREFIX>_<ROBOT>_<DONOR_MODE>_seed<D>.curriculum.npz`,
+  `D` = `SEED0` + (offset + `DONOR_SHIFT`) mod `NSEEDS`: this task's seed
+  shifted cyclically within the array's seeds, so each donor serves one
+  student per control and none shares its donor's seed. A shift that is a
+  multiple of `NSEEDS` (or `NSEEDS=1`) fails before training. Submit them
+  after the donor array finishes (`--dependency=afterok:<job>`): the trace
+  is written with the final checkpoint.
 - One array per robot (`ROBOT`).
 
 ## Job variables
@@ -35,6 +44,8 @@ turned into Hydra overrides.
 | `SPACE` | `param` | `conf/level_space` option | train, `eval_brax` |
 | `BACKEND` | `auto` | `auto` / `jax` / `warp` | train, `eval_brax` |
 | `NUM_TIMESTEPS` | `300000000` | env steps (`num_timesteps`) | train |
+| `DONOR_MODE` | `terrain_cl` | the donor controls' donor run mode | train |
+| `DONOR_SHIFT` | `1` | donor seed = this task's seed shifted cyclically by it within the array's seeds; not a multiple of `NSEEDS` | train |
 | `TAGS` | — | extra wandb tags, space-separated | train, `eval_brax` |
 | `SRC` | `$REPO/src` | `src/` of a frozen copy with built `assets/` and `conf/` beside it | all four |
 | `REPO` | `$HOME/workspace/ml-wojtek-ued` | clone with the synced `.venv` | all three |

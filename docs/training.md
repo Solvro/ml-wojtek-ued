@@ -1,7 +1,8 @@
 # Training
 
-The brax-PPO student, the 14 curricula (`conf/mode/`), the curriculum
-trace, PAIRED, and the measured throughput.
+The brax-PPO student, the 14 curricula (`conf/mode/`), Terrain-CL's four
+diagnostic controls, the curriculum trace, PAIRED, and the measured
+throughput.
 
 ## Trainer
 
@@ -11,6 +12,10 @@ Entry point `scripts/brax_ued.py`; code in `src/training/` (`student.py`,
 
 `just train mode=<option> name=<run> [overrides]` (`conf/train.yaml`;
 every field: [configuration.md](configuration.md)).
+
+`train()` runs `check_config`, then `build` (level space, donor, arena,
+envs), then starts the wandb run: a failing startup check leaves no wandb
+run behind.
 
 `brax_ued.py` uses brax's PPO pieces with the mujoco_playground recipe
 (networks, running obs normalizer, `compute_ppo_loss`, GAE, 20-step unrolls,
@@ -61,6 +66,9 @@ levels.
     iteration ran), `/promote_frac`, `/demote_frac`, `/top_reset_frac`,
     plus the level composition; per-lane rows and moves go to the
     [curriculum trace](#curriculum-trace).
+- `mode=cl_yoked` / `cl_matched` / `cl_static` / `cl_scheduled`:
+  Terrain-CL's lanes with rows chosen without the student's results;
+  diagnostic controls, see [Terrain-CL controls](#terrain-cl-controls).
 - `mode=accel`: replay iterations (`replay_prob`, once the buffer holds
   `num_lanes` levels) train on rank+staleness-prioritized buffer levels,
   refresh their scores and queue their mutations; explore iterations do not
@@ -146,12 +154,65 @@ levels.
   `just build-accel-arena arena...` command for it. Training and the
   builder read the same `arena` group, so the default needs no override.
 
+## Terrain-CL controls
+
+Four diagnostic controls of `terrain_cl`, not benchmark methods
+(`training/controls.py`). Each keeps Terrain-CL's structure and changes
+only how a lane's row is chosen, never from the student's results; each is
+compared with `terrain_cl` at equal `num_timesteps`.
+
+- Kept from Terrain-CL: one fixed column per lane, rows `0..10`, a lane's
+  level = `space.shrink(column, row / 10)`, a PPO update every iteration
+  (`replay` = 1, so `student_train_steps` = `env_steps`, as on
+  `terrain_cl`).
+
+| `mode=` | columns | rows at iteration t | holds fixed | removes |
+|---|---|---|---|---|
+| `cl_yoked` | the donor's | the donor's `rows[t]`, lane for lane; the lanes run the donor's `levels[t]` as stored, bit for bit (noise seeds included) | the donor's level sequence; only the student differs (network init, env and action noise, from `seed`) | this student's feedback |
+| `cl_matched` | the donor's | the donor's `rows[t]` permuted across lanes, a fresh permutation every iteration | the donor's per-iteration row histogram | the lane-level assignment: a lane's row is unrelated to its history |
+| `cl_static` | the donor's | each lane i.i.d. from `q(r) = mean_t q_t(r)`, `q_t` = the donor's row histogram of iteration t over the iterations this run executes; redrawn every iteration | the overall difficulty mix | time structure |
+| `cl_scheduled` | its own uniform draw, made as `terrain_cl` makes it (the same seed draws the same columns) | `10 x d(t)` stochastically rounded per lane (up with probability its fractional part), `d(t) = schedule_start + (schedule_end - schedule_start) x progress`, `progress` = fraction of `num_timesteps` done before iteration t: the mean row follows `10 d(t)` on the row grid | a fixed, feedback-free pace | Terrain-CL's pacing and feedback; needs no donor |
+
+- Donor: `mode.donor` = a run's `<run>.curriculum.npz`
+  ([curriculum trace](#curriculum-trace)), normally a `terrain_cl` run; a
+  control's trace has columns and rows too and can serve as one.
+  `cl_yoked` also takes a trace without rows (any curriculum): it replays
+  `levels[t]`, logs and traces no rows, and still trains every iteration,
+  the donor's non-training iterations (ACCEL/PLR explore) included. A
+  donor longer than the run is fine: the run uses its first iterations.
+- Startup checks (`check_config`, then `load_donor` in `build`, before any
+  env and before the wandb run), each naming the fix:
+  - a donor mode without `mode.donor`; `mode.donor` on any other
+    curriculum; `schedule_start` / `schedule_end` outside `[0, 1]`;
+  - a missing donor file, or one `load_trace` refuses;
+  - the donor's `robot.name`, `level_space.kind`, level shape or
+    `num_lanes` differ from the run's;
+  - `cl_matched` / `cl_static` on a donor without rows; donor rows outside
+    `0..10`;
+  - the donor holds fewer iterations than the run executes
+    (`ceil(num_timesteps / env steps per iteration)`, `training/budget.py`).
+  - Not checked: `envs_per_lane`, `level_steps`, the arena, PPO and the
+    rest of the config; give the control the donor's values.
+- Seeds: a `cl_yoked` run at its donor's `seed` reproduces the donor: the
+  curriculum's numpy rng does not feed the student, so the jax key stream
+  and every logged training and eval value (Terrain-CL's move stats aside)
+  equal the donor's. That is a determinism check (the CPU smoke test holds
+  it exactly), not an error; for the experiment the seeds must differ
+  (`slurm/brax_ued.sbatch` shifts the donor's seed,
+  [slurm.md](slurm.md#task-layout)).
+- Logged: `terrain_cl/row_mean`, `/row_p10`, `/row_p90` of the rows run, as
+  Terrain-CL, so its curves and the composition figures cover the
+  controls; no move stats.
+- Trace: `columns` and `rows`, no move masks: a control decides no moves,
+  and all-false masks would break Terrain-CL's row/move invariant.
+
 ## Curriculum trace
 
 Every run with a `checkpoint_dir` (and `curriculum_trace=true`, the default)
 writes `<checkpoint_dir>/<name>.curriculum.npz` beside the checkpoint: which
-level each lane ran at each iteration, what it achieved there and, for
-Terrain-CL, each lane's column, row and move (`training/trace.py`).
+level each lane ran at each iteration, what it achieved there, for
+Terrain-CL and its controls each lane's column and row, and for Terrain-CL
+each lane's move (`training/trace.py`).
 
 - Recorded in `train()` from `run_iteration`'s output before
   `iteration_log` reduces it to the wandb row; the recorder only copies, so
@@ -172,10 +233,12 @@ Terrain-CL, each lane's column, row and move (`training/trace.py`).
   `config` read-only all the way down (objects as mappings, lists as
   tuples). `trace_path(checkpoint)` names the file beside a `.pkl`.
 - `load_trace` reads only the members below and refuses, naming the path
-  and the field, a file that lacks one, holds only part of the Terrain-CL
-  set, has non-float64 `levels` / `columns`, or whose shapes or dtype kinds
-  disagree with the table (T, L and the genome from `levels`): ValueError,
-  TypeError for a `meta` that is not a JSON object.
+  and the field, a file that lacks one, holds only part of the row group
+  (`columns`, `rows`) or of the move group (`promote`, `demote`,
+  `top_reset`), holds moves without rows, has non-float64 `levels` /
+  `columns`, or whose shapes or dtype kinds disagree with the table (T, L
+  and the genome from `levels`): ValueError, TypeError for a `meta` that is
+  not a JSON object.
 
 npz arrays, T = iterations run, L = `num_lanes`, E = in-training evals:
 
@@ -185,8 +248,8 @@ npz arrays, T = iterations run, L = `num_lanes`, E = in-training evals:
 | `replay` | (T,) | 1 when the student's PPO updated on the iteration |
 | `env_steps` | (T,) | cumulative `env_steps` after the iteration |
 | `lane_success`, `lane_travel`, `lane_cmd_distance`, `lane_episode_return`, `regret`, `score`, `lane_roughness` | (T, L) float64 | per-lane outputs of `run_levels` and the curriculum: success fraction, mean travel (m), mean commanded distance (m), mean first-episode return, mean positive GAE regret, the curriculum's level score (PAIRED regret on `paired*`, learning progress on `lp`), mean abs height (m). Protagonist values on PAIRED |
-| `columns` | (L, *space.shape) float64 | Terrain-CL only: each lane's column genome |
-| `rows` | (T, L) int | Terrain-CL only: the row each lane ran |
+| `columns` | (L, *space.shape) float64 | Terrain-CL and its controls only: each lane's column genome |
+| `rows` | (T, L) int | Terrain-CL and its controls only: the row each lane ran |
 | `promote`, `demote`, `top_reset` | (T, L) bool | Terrain-CL only: the move decided after iteration t (`terrain_cl.LaneMoves`) |
 | `eval_iteration`, `eval_env_steps` | (E,) | iteration and `env_steps` of each in-training `evaluate()` |
 | `eval_names`, `eval_values` | (M,) str, (E, M) | the `eval/...` metrics `evaluate()` returned, one column per name (`CurriculumTrace.eval[name]` -> (E,)) |
@@ -195,7 +258,8 @@ npz arrays, T = iterations run, L = `num_lanes`, E = in-training evals:
 Terrain-CL invariants (held in `tests/training/test_trace.py` and the CPU
 smoke run):
 
-- `levels[t] == space.shrink(columns, rows[t] / TOP_ROW)`.
+- `levels[t] == space.shrink(columns, rows[t] / TOP_ROW)` (also on every
+  control with rows: `tests/training/test_controls.py`).
 - `rows[t+1] == max(rows[t] + promote[t] - demote[t], 0)` on every lane
   where `top_reset[t]` is false; a `top_reset` lane went to a uniformly
   random row.

@@ -111,10 +111,17 @@ each `mode/<option>.yaml` sets its switches.
 | `paired_uni` | `paired` | `bc: uni` |
 | `paired_bi` | `paired` | `bc: bi` |
 | `paired_evo` | `paired_evo` | — (`mode.bc=uni\|bi` for BC) |
+| `cl_yoked` | `cl_yoked` | — (`mode.donor` required) |
+| `cl_matched` | `cl_matched` | — (`mode.donor` required) |
+| `cl_static` | `cl_static` | — (`mode.donor` required) |
+| `cl_scheduled` | `cl_scheduled` | — (`mode.schedule_start` / `schedule_end`) |
+
+The four `cl_*` options are diagnostic controls of Terrain-CL, not
+benchmark methods ([training.md](training.md#terrain-cl-controls)).
 
 | field | default | meaning |
 |---|---|---|
-| `curriculum` | — | `dr` / `dr_easy` / `dr_mixed` / `terrain_cl` / `accel` / `plr` / `paired` / `paired_evo` ([training.md](training.md#trainer)) |
+| `curriculum` | — | `dr` / `dr_easy` / `dr_mixed` / `terrain_cl` / `accel` / `plr` / `paired` / `paired_evo` ([training.md](training.md#trainer)), or a Terrain-CL control `cl_yoked` / `cl_matched` / `cl_static` / `cl_scheduled` ([training.md](training.md#terrain-cl-controls)) |
 | `replay_prob` | `0.8` | ACCEL/PLR/PAIRED+Evo: replay probability once the buffer holds `num_lanes` levels |
 | `buffer_size` | `4000` | ACCEL/PLR/PAIRED+Evo: levels kept (highest score) |
 | `generator_scale` | `0.1` | easy generator: control points within this of flat (`dr_easy`, ACCEL explore) |
@@ -129,6 +136,9 @@ each `mode/<option>.yaml` sets its switches.
 | `bc` | `none` | PAIRED / PAIRED+Evo distillation: `none`, `uni` (protagonist <- antagonist), `bi` (also antagonist <- protagonist); other curricula fail on non-`none` |
 | `bc_coef` | `0.5` | weight of `KL(pi_teacher \|\| pi_student)` in the student loss |
 | `bc_every` | `1` | distil on iterations with `iteration % bc_every == 0` (>= 1) |
+| `donor` | `null` | `cl_yoked` / `cl_matched` / `cl_static`: path of the donor run's `<run>.curriculum.npz`; required there, refused (`null` only) on every other curriculum |
+| `schedule_start` | `0.0` | `cl_scheduled`: target difficulty `d` at the start of the budget, in `[0, 1]` |
+| `schedule_end` | `1.0` | `cl_scheduled`: `d` the schedule reaches at `num_timesteps`, in `[0, 1]` |
 
 ### `level_space/` — `LevelSpaceConfig`
 
