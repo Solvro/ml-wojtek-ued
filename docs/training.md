@@ -159,10 +159,14 @@ Terrain-CL, each lane's column, row and move (`training/trace.py`).
   (`elapsed_s`, `steps_per_sec`) are the same with it off.
 - A checkpoint's trace is always its own run's or absent: saving a
   checkpoint first deletes the `.curriculum.npz` beside it, and a run with
-  `curriculum_trace=false` leaves none.
-- Written to a temporary file in `checkpoint_dir`, then renamed into place:
-  an interrupted save leaves the previous file (or none), never a partial
-  one. A run killed before its final checkpoint writes no trace.
+  `curriculum_trace=false` (or one that recorded nothing) leaves none. This
+  holds for runs one after another: concurrent runs must not share a
+  `name` and `checkpoint_dir`, since their checkpoint and sidecars
+  (`.robot.yaml`, `.train.yaml`, `.curriculum.npz`) would interleave.
+- Written to a temporary file in `checkpoint_dir`, then renamed into place
+  with the mode an ordinary file creation gets (umask): an interrupted save
+  leaves the previous file (or none), never a partial one. A run killed
+  before its final checkpoint writes no trace.
 - Read it with `training.trace.load_trace(path)`: a frozen
   `CurriculumTrace`, every array read-only, `eval` a read-only mapping,
   `config` read-only all the way down (objects as mappings, lists as
