@@ -166,7 +166,8 @@ def test_recorder_copies_what_it_records(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     recorder, outs, lanes = record_terrain_cl(space_of("param"), monkeypatch)
-    before = recorder.arrays()
+    # copies: `arrays()` may return the recorder's own arrays
+    before = {name: array.copy() for name, array in recorder.arrays().items()}
     lanes.columns[:] = -1.0
     for out in outs:
         out["levels"][:] = 0.0
