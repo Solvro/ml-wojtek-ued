@@ -31,7 +31,7 @@ in one file:
 |---|---|---|
 | `defaults` | `override /robot`, `/mode`, `/level_space` | the option names; they must match the values below (`robot.name`, the `mode` switches, `level_space.kind`). A group choice on the CLI (`robot=go1`, `mode=sfl`) is refused by `train-export`: the file's values win over the option, so edit them (`mode.score=learnability` as a value override works) |
 | robot | `robot.name` | wojtek, go1, barkour, spot, go2 |
-| run | `name`, `seed`, `backend`, `num_timesteps`, `checkpoint_dir`, `export_dir`, wandb `entity` / `project` / `tags` | `name` names the wandb run, the checkpoint and `artifacts/export/<name>/` |
+| run | `name`, `seed`, `backend`, `num_timesteps`, `checkpoint_dir`, `curriculum_trace`, `export_dir`, wandb `entity` / `project` / `tags` | `name` names the wandb run, the checkpoint and `artifacts/export/<name>/` |
 | training levels | `num_lanes`, `envs_per_lane`, `level_steps`, `min_travel`, `eval_*` | `level_steps` is a multiple of `ppo.unroll_length` |
 | terrain | `arena.*`, `level_space.*` | difficulty envelope: `arena.amplitude`, `coarse_n`, `pad_*`, ..., `level_space.kind`, ACCEL edit strength |
 | UED algorithm | `mode.*` | the switches `curriculum`, `mutation`, `score`, `generator`, `bc` (allowed options in the comments), then the numeric parameters (`replay_prob`, `buffer_size`, `generator_scale`, `grow_max`, PAIRED / BC settings) |
@@ -58,8 +58,9 @@ WANDB_MODE=offline just train-export policy=my_robot    # keep the run local
 ```
 
 - Trains locally (a GPU is used when present: `backend=auto`), writes
-  `checkpoint_dir/<name>.pkl` and `<name>.train.yaml` (final training
-  metrics), then exports to `export_dir/<name>/`.
+  `checkpoint_dir/<name>.pkl`, `<name>.train.yaml` (final training
+  metrics) and `<name>.curriculum.npz`
+  ([curriculum trace](training.md#curriculum-trace)), then exports to `export_dir/<name>/`.
 - `just train-export` is `scripts/train_export.py` on `conf/train.yaml`: any
   override works, with or without `policy=`; `checkpoint_dir` must be set
   (the template sets `artifacts/checkpoints`).

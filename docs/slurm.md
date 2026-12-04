@@ -73,7 +73,7 @@ changes:
 | `#SBATCH --partition`, `--gres` | GPU partition / GPU type (`build_assets`, `eval_sim2sim`: a CPU partition) |
 | `#SBATCH --output`, `--error` | log directory (SLURM does not create it) |
 | `REPO` | clone with the synced `.venv` (default; job variable) |
-| `PDW` | work dir: checkpoints `artifacts/brax_ued/`, evals `runs/final_eval/`, `runs/sim2sim/` |
+| `PDW` | work dir: checkpoints `artifacts/brax_ued/` (`<run>.pkl`, `.train.yaml`, `.robot.yaml`, `.curriculum.npz`), evals `runs/final_eval/`, `runs/sim2sim/` |
 | `WB_ENTITY`, `WB_PROJECT` | wandb entity / project (`WB_PROJECT` default) (also `ENTITY`, `PROJECT` in `src/paper/runs.py`) |
 
 ## Environment the scripts export

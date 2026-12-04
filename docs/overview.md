@@ -169,6 +169,7 @@ src/
     metrics.py       level composition of the levels trained on
     train.py         the train loop: wandb, logging, checkpoint
     summary.py       final training metrics beside the checkpoint
+    trace.py         the curriculum trace beside the checkpoint
   export/            checkpoint + config -> ONNX policy + deployment README
     contract.py      obs layout, joints, gains, commands, built from the env
     onnx_graph.py    the deterministic actor as an ONNX graph

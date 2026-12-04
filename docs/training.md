@@ -1,7 +1,7 @@
 # Training
 
-The brax-PPO student, the 14 curricula (`conf/mode/`), PAIRED, and the
-measured throughput.
+The brax-PPO student, the 14 curricula (`conf/mode/`), the curriculum
+trace, PAIRED, and the measured throughput.
 
 ## Trainer
 
@@ -59,7 +59,8 @@ levels.
     tracker's mean displacement is ~0.43 of it on Spot, ~0.56 on Go1/Go2.
   - Logged: `terrain_cl/row_mean`, `/row_p10`, `/row_p90` (rows the
     iteration ran), `/promote_frac`, `/demote_frac`, `/top_reset_frac`,
-    plus the level composition.
+    plus the level composition; per-lane rows and moves go to the
+    [curriculum trace](#curriculum-trace).
 - `mode=accel`: replay iterations (`replay_prob`, once the buffer holds
   `num_lanes` levels) train on rank+staleness-prioritized buffer levels,
   refresh their scores and queue their mutations; explore iterations do not
@@ -144,6 +145,55 @@ levels.
   `pad_radius`, height scale, level grid, tiles, gap); the error names the
   `just build-accel-arena arena...` command for it. Training and the
   builder read the same `arena` group, so the default needs no override.
+
+## Curriculum trace
+
+Every run with a `checkpoint_dir` (and `curriculum_trace=true`, the default)
+writes `<checkpoint_dir>/<name>.curriculum.npz` beside the checkpoint: which
+level each lane ran at each iteration, what it achieved there and, for
+Terrain-CL, each lane's column, row and move (`training/trace.py`).
+
+- Recorded in `train()` from `run_iteration`'s output before
+  `iteration_log` reduces it to the wandb row; the recorder only copies, so
+  the wandb rows, the rng and the key stream are the same with it off.
+- Read it with `training.trace.load_trace(path)`: a frozen
+  `CurriculumTrace`, every array read-only, `eval` and `config` read-only
+  mappings. `trace_path(checkpoint)` names the file beside a `.pkl`.
+
+npz arrays, T = iterations run, L = `num_lanes`, E = in-training evals:
+
+| array | shape | meaning |
+|---|---|---|
+| `levels` | (T, L, *space.shape) float64 | the genomes passed to `run_levels`, lane i on tile i. Exact: `ParamSpace` seeds a level's noise from `int(level[-1] * 2**31)`. PAIRED's float32 `grid` genomes are stored upcast, which renders the same |
+| `replay` | (T,) | 1 when the student's PPO updated on the iteration |
+| `env_steps` | (T,) | cumulative `env_steps` after the iteration |
+| `lane_success`, `lane_travel`, `lane_cmd_distance`, `lane_episode_return`, `regret`, `score`, `lane_roughness` | (T, L) float64 | per-lane outputs of `run_levels` and the curriculum: success fraction, mean travel (m), mean commanded distance (m), mean first-episode return, mean positive GAE regret, the curriculum's level score (PAIRED regret on `paired*`, learning progress on `lp`), mean abs height (m). Protagonist values on PAIRED |
+| `columns` | (L, *space.shape) float64 | Terrain-CL only: each lane's column genome |
+| `rows` | (T, L) int | Terrain-CL only: the row each lane ran |
+| `promote`, `demote`, `top_reset` | (T, L) bool | Terrain-CL only: the move decided after iteration t (`terrain_cl.LaneMoves`) |
+| `eval_iteration`, `eval_env_steps` | (E,) | iteration and `env_steps` of each in-training `evaluate()` |
+| `eval_names`, `eval_values` | (M,) str, (E, M) | the `eval/...` metrics `evaluate()` returned, one column per name (`CurriculumTrace.eval[name]` -> (E,)) |
+| `meta` | () str | the run's config, `as_dict(cfg)` as JSON (`CurriculumTrace.config`) |
+
+Terrain-CL invariants (held in `tests/training/test_trace.py` and the CPU
+smoke run):
+
+- `levels[t] == space.shrink(columns, rows[t] / TOP_ROW)`.
+- `rows[t+1] == max(rows[t] + promote[t] - demote[t], 0)` on every lane
+  where `top_reset[t]` is false; a `top_reset` lane went to a uniformly
+  random row.
+- `terrain_cl/row_mean` of iteration t = `rows[t].mean()`, `promote_frac`
+  = `promote[t].mean()`.
+
+Size (uncompressed; `savez_compressed` barely shrinks random genomes),
+T = `num_timesteps` / (`num_lanes` x `envs_per_lane` x resolved
+`level_steps`): `levels` dominates at T x L x genome x 8 bytes.
+
+| run | T | `param` (9 genes) | `grid` (13² = 169 genes) |
+|---|---|---|---|
+| Wojtek, 300M steps | 123 | ~2 MB + ~2 MB lane arrays | ~43 MB + ~2 MB |
+| Go1 / Go2 / Barkour, 1B steps | 407 | ~8 MB + ~6 MB | ~141 MB + ~6 MB |
+| Spot, 1B steps (780-step levels) | 157 | ~3 MB + ~2 MB | ~54 MB + ~2 MB |
 
 ## PAIRED
 

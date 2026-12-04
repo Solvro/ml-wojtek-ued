@@ -232,6 +232,7 @@ body; command-line overrides win. `template.yaml` is the starting point
 | `eval_levels` | `512` | uniform levels per eval difficulty |
 | `min_travel` | `1.0` | m (Wojtek units) from spawn for a success |
 | `checkpoint_dir` | `null` | no checkpoint when null; `train-export` requires it |
+| `curriculum_trace` | `true` | write `<checkpoint_dir>/<name>.curriculum.npz`, the per-iteration, per-lane curriculum ([training.md](training.md#curriculum-trace)); nothing without a `checkpoint_dir` |
 | `export_dir` | `artifacts/export` | `train-export` writes `<export_dir>/<name>/` |
 | `tags` | `[]` | extra wandb tags (always: `brax-ued`, curriculum, robot) |
 | `ppo.*` | | brax PPO, see below |
@@ -254,7 +255,9 @@ A checkpoint (`<checkpoint_dir>/<name>.pkl`) is followed by
 `<name>.train.yaml`: means of the training metrics over the run's last 10
 iterations (the export README reads it), and `<name>.robot.yaml`: the robot
 it trained as (compiled gains, scale, success threshold), which eval and
-sim2sim check ([robots.md](robots.md#overrides-gains-and-scale)).
+sim2sim check ([robots.md](robots.md#overrides-gains-and-scale)). With
+`curriculum_trace`, also `<name>.curriculum.npz`: the run's curriculum
+history ([training.md](training.md#curriculum-trace)).
 
 ### `export.yaml` — `ExportConfig`
 
