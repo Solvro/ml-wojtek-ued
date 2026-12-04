@@ -3,13 +3,15 @@ at a row in 0..TOP_ROW), with every iteration's rows taken from a donor
 run's curriculum trace or a time schedule, never from the student's
 results."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
-from config.schema import Curriculum, TrainConfig
+from config.schema import Curriculum, Robot, RobotConfig, TrainConfig, as_dict
 from hfield.level_space import LevelSpace
+from robots.scale import level_steps, robot_scale
 from training.budget import iteration_steps, run_iterations
 from training.terrain_cl import TOP_ROW
 from training.trace import CurriculumTrace, load_trace
@@ -96,11 +98,18 @@ class ControlLanes:
         elif donor.columns is not None:
             self.columns = np.array(donor.columns)
         yoked = cfg.mode.curriculum == Curriculum.cl_yoked
-        # Yoked runs the donor's levels as stored, rows or not
+        # Yoked runs the donor's levels as stored, rows or not, and trains
+        # on the iterations the donor trained on
         self.replayed = donor.levels if yoked and donor else None
+        self.replay = donor.replay if yoked and donor else None
         self.rule: RowRule | None = None
         if not (yoked and donor and donor.rows is None):
             self.rule = row_rule(cfg, donor)
+
+    def trains(self, it: int) -> bool:
+        """Whether the student's PPO updates on iteration `it`: always,
+        except where a yoked donor did not (ACCEL/PLR explore)."""
+        return self.replay is None or bool(self.replay[it])
 
     def iteration(
         self, it: int, rng: np.random.Generator
@@ -154,34 +163,70 @@ def load_donor(cfg: TrainConfig, space: LevelSpace) -> CurriculumTrace | None:
     return donor
 
 
-def check_donor(
-    cfg: TrainConfig, space: LevelSpace, donor: CurriculumTrace, path: Path
-) -> None:
-    config, curriculum = donor.config, cfg.mode.curriculum
+def recorded_robot(config: Mapping[str, Any]) -> RobotConfig:
+    """The robot a trace's run used, as far as the terrain and the level
+    length depend on it."""
+    robot = config.get("robot", {})
+    return RobotConfig(name=Robot(robot.get("name")), scale=robot.get("scale"))
+
+
+def thawed(value: Any) -> Any:
+    """A trace config value as plain JSON (`trace.frozen` undone)."""
+    if isinstance(value, Mapping):
+        return {k: thawed(v) for k, v in value.items()}
+    if isinstance(value, tuple):
+        return [thawed(v) for v in value]
+    return value
+
+
+def donor_clashes(
+    cfg: TrainConfig, space: LevelSpace, donor: CurriculumTrace
+) -> list[str]:
+    """What renders a genome or sizes an iteration differently in the
+    donor and this run: robot and its effective scale, level space kind and
+    genome shape, the arena geometry, lanes, envs per lane, steps per
+    level. Student-side settings (`ppo`, `network`, entropy, seed) may
+    differ."""
+    config, run = donor.config, as_dict(cfg)
+    robot = recorded_robot(config)
     _, lanes, *shape = donor.levels.shape
     # field -> (donor's, this run's)
     pairs = {
-        "robot.name": (
-            config.get("robot", {}).get("name"),
-            str(cfg.robot.name),
-        ),
+        "robot.name": (str(robot.name), str(cfg.robot.name)),
+        "robot scale": (robot_scale(robot), robot_scale(cfg.robot)),
         "level_space.kind": (
             config.get("level_space", {}).get("kind"),
             str(cfg.level_space.kind),
         ),
         "level shape": (tuple(shape), tuple(space.shape)),
+        **{
+            f"arena.{key}": (thawed(config.get("arena", {}).get(key)), value)
+            for key, value in run["arena"].items()
+        },
         "num_lanes": (lanes, cfg.num_lanes),
+        "envs_per_lane": (config.get("envs_per_lane"), cfg.envs_per_lane),
+        "steps per level": (
+            level_steps(robot, config.get("level_steps", 0)),
+            level_steps(cfg.robot, cfg.level_steps),
+        ),
     }
-    clashes = [
+    return [
         f"{name} {theirs!r} vs {ours!r}"
         for name, (theirs, ours) in pairs.items()
         if theirs != ours
     ]
+
+
+def check_donor(
+    cfg: TrainConfig, space: LevelSpace, donor: CurriculumTrace, path: Path
+) -> None:
+    config, curriculum = donor.config, cfg.mode.curriculum
+    clashes = donor_clashes(cfg, space, donor)
     if clashes:
         raise ValueError(
             f"mode.donor={path} does not match this run (donor vs run: "
-            f"{'; '.join(clashes)}): pick a donor trained with this run's "
-            "robot, level_space and num_lanes"
+            f"{'; '.join(clashes)}): give the control the donor's robot, "
+            "level_space, arena, num_lanes, envs_per_lane and level_steps"
         )
     rows = donor.rows
     if rows is None and curriculum in ROW_DONOR:
@@ -203,4 +248,11 @@ def check_donor(
             f"run executes {need} (num_timesteps={cfg.num_timesteps}, "
             f"{iteration_steps(cfg)} env steps each): lower num_timesteps "
             "or pick a donor trained at least as long"
+        )
+    if donor.iterations > need:
+        print(
+            f"mode.donor={path} holds {donor.iterations} iterations; this "
+            f"run executes {need}: {curriculum} uses the donor's first "
+            f"{need} only",
+            flush=True,
         )

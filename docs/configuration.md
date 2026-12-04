@@ -136,7 +136,7 @@ benchmark methods ([training.md](training.md#terrain-cl-controls)).
 | `bc` | `none` | PAIRED / PAIRED+Evo distillation: `none`, `uni` (protagonist <- antagonist), `bi` (also antagonist <- protagonist); other curricula fail on non-`none` |
 | `bc_coef` | `0.5` | weight of `KL(pi_teacher \|\| pi_student)` in the student loss |
 | `bc_every` | `1` | distil on iterations with `iteration % bc_every == 0` (>= 1) |
-| `donor` | `null` | `cl_yoked` / `cl_matched` / `cl_static`: path of the donor run's `<run>.curriculum.npz`; required there, refused (`null` only) on every other curriculum |
+| `donor` | `null` | `cl_yoked` / `cl_matched` / `cl_static`: path of the donor run's `<run>.curriculum.npz`, trained with this run's robot and scale, `level_space.kind`, `arena`, `num_lanes`, `envs_per_lane` and `level_steps` ([checks](training.md#terrain-cl-controls)); required there, refused (`null` only) on every other curriculum |
 | `schedule_start` | `0.0` | `cl_scheduled`: target difficulty `d` at the start of the budget, in `[0, 1]` |
 | `schedule_end` | `1.0` | `cl_scheduled`: `d` the schedule reaches at `num_timesteps`, in `[0, 1]` |
 

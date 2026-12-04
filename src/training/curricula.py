@@ -148,12 +148,13 @@ def terrain_iteration(ctx: TrainContext) -> dict[str, Any]:
 
 def control_iteration(ctx: TrainContext, it: int) -> dict[str, Any]:
     """Terrain-CL's lanes at rows the control picks; trains every
-    iteration, as Terrain-CL."""
+    iteration, as Terrain-CL, but where a yoked donor did not."""
     lanes = ctx.control
     if lanes is None:
         raise ValueError("control_iteration needs a cl_* mode.curriculum")
     levels, rows = lanes.iteration(it, ctx.rng)
-    out = {**run_levels(ctx, levels, train=True), "replay": 1}
+    train = lanes.trains(it)
+    out = {**run_levels(ctx, levels, train=train), "replay": int(train)}
     if rows is None:
         return out
     return {**out, **row_stats(rows), "lane_row": rows}

@@ -317,22 +317,23 @@ def test_controls_cpu_smoke(
     np.testing.assert_array_equal(static.columns, donor.columns)
     assert set(static.rows.ravel()) <= set(donor.rows.ravel())
 
-    scheduled_run = train(
-        "cl_scheduled",
-        "scheduled",
-        "seed=1",
-        "mode.schedule_start=0.3",
-        "mode.schedule_end=0.6",
-    )
+    scheduled_run = train("cl_scheduled", "scheduled", "seed=1")
     scheduled = load_trace(tmp_path / "scheduled.curriculum.npz")
     assert scheduled.rows is not None and scheduled.columns is not None
-    # 3 iterations of 640 steps out of 1500: progress 0, 0.43, 0.85
+    space = train_space(compose_cfg("train", "mode=dr", "name=t", *TINY))
+    # the oracle: the curriculum generator at the run's seed draws the
+    # columns, then one rounding draw per lane each iteration; 3 iterations
+    # of 640 env steps out of 1500 (not a multiple): progress 0, 0.43, 0.85,
+    # rows 0, then 4 or 5, then 8 or 9; progress t / 3 would end on 6 or 7
+    rng = np.random.default_rng(1)
+    np.testing.assert_array_equal(scheduled.columns, space.uniform(rng, 2))
     for t, row in enumerate(scheduled_run.logs):
-        target = TOP_ROW * (0.3 + 0.3 * t * 640 / 1500)
-        assert set(scheduled.rows[t]) <= {math.floor(target), math.ceil(target)}
+        target = TOP_ROW * t * 640 / 1500
+        low = math.floor(target)
+        expected = low + (rng.random(2) < target - low)
+        np.testing.assert_array_equal(scheduled.rows[t], expected)
         assert row["terrain_cl/row_mean"] == scheduled.rows[t].mean()
 
-    space = train_space(compose_cfg("train", "mode=dr", "name=t", *TINY))
     for trace in (same_trace, matched, static, scheduled):
         columns, rows = trace.columns, trace.rows
         assert columns is not None and rows is not None

@@ -1,3 +1,4 @@
+import math
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,7 +15,6 @@ from training.build import check_config, train_space
 from training.controls import (
     ControlLanes,
     load_donor,
-    row_histogram,
     scheduled_rows,
 )
 from training.terrain_cl import TOP_ROW, TerrainLanes
@@ -66,13 +66,15 @@ def write_trace(
     levels: np.ndarray,
     columns: np.ndarray | None = None,
     rows: np.ndarray | None = None,
+    replay: np.ndarray | None = None,
 ) -> CurriculumTrace:
-    """A trace as a `cfg` run writes it: Terrain-CL's when `rows` is set."""
+    """A trace as a `cfg` run writes it: Terrain-CL's when `rows` is set;
+    `replay` (default all 1) the iterations it trained on."""
     lanes = levels.shape[1]
     recorder = TraceRecorder(as_dict(cfg), columns, rows is not None)
     for t, level in enumerate(levels):
         out: dict[str, Any] = {key: np.zeros(lanes) for key in LANE_KEYS}
-        out.update(levels=level, replay=1)
+        out.update(levels=level, replay=1 if replay is None else replay[t])
         if rows is not None:
             out["lane_row"] = rows[t]
             out.update(
@@ -172,6 +174,11 @@ def test_matched_permutes_each_iterations_rows(
     assert lane_offsets(rows).var() < 0.2 * lane_offsets(donor.rows).var()
 
 
+def pooled_histogram(rows: np.ndarray) -> np.ndarray:
+    """The oracle: the fraction of all (iteration, lane) rows on each row."""
+    return np.bincount(rows.ravel(), minlength=TOP_ROW + 1) / rows.size
+
+
 def test_static_draws_from_the_aggregated_histogram(
     compose_cfg: Compose, tmp_path: Path
 ) -> None:
@@ -180,10 +187,8 @@ def test_static_draws_from_the_aggregated_histogram(
     assert donor.rows is not None and donor.columns is not None
     lanes, _ = control_lanes(compose_cfg, "cl_static", path)
     levels, rows = replay(lanes)
-    q = row_histogram(np.asarray(donor.rows))
-    np.testing.assert_allclose(q.sum(), 1.0)
-    pooled = np.bincount(rows.ravel(), minlength=TOP_ROW + 1) / rows.size
-    np.testing.assert_allclose(pooled, q, atol=0.03)
+    q = pooled_histogram(np.asarray(donor.rows))
+    np.testing.assert_allclose(pooled_histogram(rows), q, atol=0.03)
     # no time structure: the donor's mean row climbs ~8 rows, the
     # control's stays at the histogram's mean
     donor_mean, static_mean = donor.rows.mean(axis=1), rows.mean(axis=1)
@@ -195,6 +200,25 @@ def test_static_draws_from_the_aggregated_histogram(
         np.testing.assert_array_equal(
             levels[t], space.shrink(donor.columns, rows[t] / TOP_ROW)
         )
+
+
+def test_static_keeps_a_two_point_mix(
+    compose_cfg: Compose, tmp_path: Path
+) -> None:
+    # every donor iteration: half the lanes on row 0, half on row 10
+    cfg = run_cfg(compose_cfg, "terrain_cl")
+    space = train_space(cfg)
+    rng = np.random.default_rng(0)
+    columns = space.uniform(rng, LANES)
+    halves = np.repeat([0, TOP_ROW], LANES // 2)
+    rows = np.stack([rng.permutation(halves) for _ in range(ITERATIONS)])
+    levels = np.stack([space.shrink(columns, r / TOP_ROW) for r in rows])
+    path = tmp_path / "d.curriculum.npz"
+    write_trace(path, cfg, levels, columns, rows)
+    lanes, _ = control_lanes(compose_cfg, "cl_static", path)
+    _, drawn = replay(lanes)
+    assert set(np.unique(drawn)) == {0, TOP_ROW}
+    assert abs((drawn == 0).mean() - 0.5) < 0.03
 
 
 def test_static_aggregates_the_iterations_the_run_executes(
@@ -222,7 +246,14 @@ def test_scheduled_rows_round_to_neighbouring_rows(difficulty: float) -> None:
     assert abs(rows.mean() - target) < 0.02
 
 
-def test_scheduled_mean_row_follows_the_schedule(compose_cfg: Compose) -> None:
+# one iteration of 256 lanes x 20 steps; budgets of 2.2 and 39.1 of them
+SCHEDULE_ITERATION = 256 * 20
+
+
+@pytest.mark.parametrize("budget", [11264, 200192])
+def test_scheduled_rows_follow_the_schedule(
+    compose_cfg: Compose, budget: int
+) -> None:
     lanes, cfg = control_lanes(
         compose_cfg,
         "cl_scheduled",
@@ -230,19 +261,56 @@ def test_scheduled_mean_row_follows_the_schedule(compose_cfg: Compose) -> None:
         "mode.schedule_start=0.2",
         "mode.schedule_end=0.9",
         "num_lanes=256",
-        f"num_timesteps={ITERATIONS * 256 * 20}",
+        f"num_timesteps={budget}",
     )
-    assert lanes.columns is not None
-    _, rows = replay(lanes)
-    progress = np.arange(ITERATIONS) / ITERATIONS
-    target = TOP_ROW * (0.2 + 0.7 * progress)
+    iterations = math.ceil(budget / SCHEDULE_ITERATION)
+    _, rows = replay(lanes, iterations)
+    # the oracle: progress = env steps done before the iteration / budget
+    done = SCHEDULE_ITERATION * np.arange(iterations)
+    target = TOP_ROW * (0.2 + 0.7 * done / budget)
     np.testing.assert_allclose(rows.mean(axis=1), target, atol=0.15)
+    draws = np.random.default_rng(1)  # `replay`'s generator
+    for t in range(iterations):
+        low = np.floor(target[t])
+        expected = low + (draws.random(cfg.num_lanes) < target[t] - low)
+        np.testing.assert_array_equal(rows[t], expected)
     assert rows.min() >= 0 and rows.max() <= TOP_ROW
     # Terrain-CL's column draw: the same columns at the same seed
     terrain = TerrainLanes(
         train_space(cfg), np.random.default_rng(cfg.seed), cfg.num_lanes
     )
     np.testing.assert_array_equal(lanes.columns, terrain.columns)
+
+
+def test_yoked_trains_where_the_donor_trained(
+    compose_cfg: Compose, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # an ACCEL donor: explore iterations (replay 0) do not train
+    cfg = run_cfg(compose_cfg, "accel")
+    space = train_space(cfg)
+    rng = np.random.default_rng(0)
+    levels = np.stack([space.uniform(rng, LANES) for _ in range(ITERATIONS)])
+    flags = rng.integers(0, 2, ITERATIONS)
+    assert 0 < flags.sum() < ITERATIONS
+    path = tmp_path / "accel.curriculum.npz"
+    write_trace(path, cfg, levels, replay=flags)
+    lanes, run = control_lanes(compose_cfg, "cl_yoked", path)
+    trained = []
+
+    def run_levels(_ctx: Any, ran: np.ndarray, train: bool) -> Any:
+        trained.append(train)
+        return {**{key: np.ones(len(ran)) for key in LANE_KEYS}, "levels": ran}
+
+    monkeypatch.setattr(curricula, "run_levels", run_levels)
+    ctx: Any = SimpleNamespace(cfg=run, control=lanes, rng=rng)
+    outs = [
+        curricula.run_iteration(ctx, LevelBuffer(8), it)
+        for it in range(ITERATIONS)
+    ]
+    assert trained == [bool(f) for f in flags]
+    assert [out["replay"] for out in outs] == flags.tolist()
+    for it, out in enumerate(outs):
+        np.testing.assert_array_equal(out["levels"], levels[it])
 
 
 @pytest.mark.parametrize("mode", ["cl_matched", "cl_scheduled"])
@@ -325,6 +393,15 @@ def test_check_config_rejects_control_fields(
             (f"num_timesteps={ITERATIONS * STEPS + 1}",),
             "holds 40 iterations; this run executes 41",
         ),
+        (
+            "cl_yoked",
+            ("robot=go1", "robot.scale=1.5"),
+            ("robot=go1", "robot.scale=2.0"),
+            "robot scale 1.5 vs 2.0",
+        ),
+        ("cl_yoked", ("arena.pad_radius=0.25",), (), "arena.pad_radius"),
+        ("cl_matched", ("envs_per_lane=2",), (), "envs_per_lane 2 vs 1"),
+        ("cl_static", ("level_steps=40",), (), "steps per level 40 vs 20"),
     ],
 )
 def test_load_donor_rejects_a_donor_that_does_not_fit(
@@ -389,6 +466,42 @@ def test_load_donor_rejects_rows_off_the_grid(
     run = run_cfg(compose_cfg, "cl_matched", f"mode.donor={path}")
     with pytest.raises(ValueError, match="rows outside 0..10"):
         load_donor(run, train_space(run))
+
+
+def test_load_donor_lets_the_student_differ(
+    compose_cfg: Compose, tmp_path: Path
+) -> None:
+    path = tmp_path / "d.curriculum.npz"
+    terrain_donor(compose_cfg, path)
+    run = run_cfg(
+        compose_cfg,
+        "cl_yoked",
+        f"mode.donor={path}",
+        "seed=3",
+        "ppo.learning_rate=1e-3",
+        "network.policy_hidden=[64,64]",
+        "mode.student_entropy_coef=0.05",
+        # ACCEL's mutation strength: no control mutates
+        "level_space.n_edits=8",
+    )
+    assert load_donor(run, train_space(run)) is not None
+
+
+def test_load_donor_announces_a_longer_donor(
+    compose_cfg: Compose, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "d.curriculum.npz"
+    terrain_donor(compose_cfg, path)
+    for mode in ("cl_yoked", "cl_matched", "cl_static"):
+        run = run_cfg(compose_cfg, mode, f"mode.donor={path}")
+        load_donor(run, train_space(run))
+        assert capsys.readouterr().out == ""
+        half = f"num_timesteps={ITERATIONS // 2 * STEPS}"
+        run = run_cfg(compose_cfg, mode, f"mode.donor={path}", half)
+        load_donor(run, train_space(run))
+        note = capsys.readouterr().out
+        assert "holds 40 iterations; this run executes 20" in note
+        assert f"{mode} uses the donor's first 20 only" in note
 
 
 def test_load_donor_names_a_missing_file(

@@ -164,35 +164,47 @@ compared with `terrain_cl` at equal `num_timesteps`.
 - Kept from Terrain-CL: one fixed column per lane, rows `0..10`, a lane's
   level = `space.shrink(column, row / 10)`, a PPO update every iteration
   (`replay` = 1, so `student_train_steps` = `env_steps`, as on
-  `terrain_cl`).
+  `terrain_cl`). `cl_yoked` instead trains where its donor trained (see
+  Donor below), which on a Terrain-CL donor is every iteration.
 
 | `mode=` | columns | rows at iteration t | holds fixed | removes |
 |---|---|---|---|---|
-| `cl_yoked` | the donor's | the donor's `rows[t]`, lane for lane; the lanes run the donor's `levels[t]` as stored, bit for bit (noise seeds included) | the donor's level sequence; only the student differs (network init, env and action noise, from `seed`) | this student's feedback |
+| `cl_yoked` | the donor's | the donor's `rows[t]`, lane for lane; the lanes run the donor's `levels[t]` as stored, bit for bit (noise seeds included), and train when the donor's `replay[t]` is 1 | the donor's level sequence and train/explore pattern; only the student differs (network init, env and action noise, from `seed`) | this student's feedback |
 | `cl_matched` | the donor's | the donor's `rows[t]` permuted across lanes, a fresh permutation every iteration | the donor's per-iteration row histogram | the lane-level assignment: a lane's row is unrelated to its history |
-| `cl_static` | the donor's | each lane i.i.d. from `q(r) = mean_t q_t(r)`, `q_t` = the donor's row histogram of iteration t over the iterations this run executes; redrawn every iteration | the overall difficulty mix | time structure |
+| `cl_static` | the donor's | each lane i.i.d. from `q(r) = mean_t q_t(r)`, `q_t` = the donor's row histogram of iteration t, over the donor's first T iterations (T = this run's); redrawn every iteration | the overall difficulty mix | time structure |
 | `cl_scheduled` | its own uniform draw, made as `terrain_cl` makes it (the same seed draws the same columns) | `10 x d(t)` stochastically rounded per lane (up with probability its fractional part), `d(t) = schedule_start + (schedule_end - schedule_start) x progress`, `progress` = fraction of `num_timesteps` done before iteration t: the mean row follows `10 d(t)` on the row grid | a fixed, feedback-free pace | Terrain-CL's pacing and feedback; needs no donor |
 
 - Donor: `mode.donor` = a run's `<run>.curriculum.npz`
   ([curriculum trace](#curriculum-trace)), normally a `terrain_cl` run; a
   control's trace has columns and rows too and can serve as one.
   `cl_yoked` also takes a trace without rows (any curriculum): it replays
-  `levels[t]`, logs and traces no rows, and still trains every iteration,
-  the donor's non-training iterations (ACCEL/PLR explore) included. A
-  donor longer than the run is fine: the run uses its first iterations.
+  both the donor's `levels[t]` and its train/explore pattern (no PPO
+  update where `replay[t]` is 0, e.g. ACCEL/PLR explore iterations), so
+  its `student_train_steps` equal the donor's; it logs and traces no rows.
+  The other three controls train every iteration.
+- A donor longer than the run: all three donor controls use the donor's
+  first T iterations only (T = the iterations this run executes), Static's
+  histogram included. Yoked and Matched consume exactly those iterations,
+  so the three describe the same stretch of the donor: what a Terrain-CL
+  run of this budget went through. `load_donor` prints a note naming both
+  iteration counts.
 - Startup checks (`check_config`, then `load_donor` in `build`, before any
   env and before the wandb run), each naming the fix:
   - a donor mode without `mode.donor`; `mode.donor` on any other
     curriculum; `schedule_start` / `schedule_end` outside `[0, 1]`;
   - a missing donor file, or one `load_trace` refuses;
-  - the donor's `robot.name`, `level_space.kind`, level shape or
-    `num_lanes` differ from the run's;
+  - the donor's recorded config differs from the run's in what renders a
+    genome or sizes an iteration (`controls.donor_clashes`):
+    `robot.name`, the effective robot scale (`robot.scale`, else the
+    robot's own), `level_space.kind`, the genome shape, any `arena.*`
+    field, `num_lanes`, `envs_per_lane`, or the resolved steps per level;
   - `cl_matched` / `cl_static` on a donor without rows; donor rows outside
     `0..10`;
   - the donor holds fewer iterations than the run executes
     (`ceil(num_timesteps / env steps per iteration)`, `training/budget.py`).
-  - Not checked: `envs_per_lane`, `level_steps`, the arena, PPO and the
-    rest of the config; give the control the donor's values.
+  - Free to differ: the student side (`ppo`, `network`,
+    `mode.student_entropy_coef`, `seed`) and ACCEL's mutation strength
+    (`level_space.n_edits`, `edit_scale`), which no control uses.
 - Seeds: a `cl_yoked` run at its donor's `seed` reproduces the donor: the
   curriculum's numpy rng does not feed the student, so the jax key stream
   and every logged training and eval value (Terrain-CL's move stats aside)
@@ -204,7 +216,9 @@ compared with `terrain_cl` at equal `num_timesteps`.
   Terrain-CL, so its curves and the composition figures cover the
   controls; no move stats.
 - Trace: `columns` and `rows`, no move masks: a control decides no moves,
-  and all-false masks would break Terrain-CL's row/move invariant.
+  and all-false masks would break Terrain-CL's row/move invariant. The
+  loader still refuses a trace whose recorded `mode.curriculum` is
+  `terrain_cl` without its moves.
 
 ## Curriculum trace
 
@@ -235,7 +249,8 @@ each lane's move (`training/trace.py`).
 - `load_trace` reads only the members below and refuses, naming the path
   and the field, a file that lacks one, holds only part of the row group
   (`columns`, `rows`) or of the move group (`promote`, `demote`,
-  `top_reset`), holds moves without rows, has non-float64 `levels` /
+  `top_reset`), holds moves without rows, is a `terrain_cl` trace (by its
+  `meta`) without moves, has non-float64 `levels` /
   `columns`, or whose shapes or dtype kinds disagree with the table (T, L
   and the genome from `levels`): ValueError, TypeError for a `meta` that is
   not a JSON object.
