@@ -1,6 +1,6 @@
 """A run's curriculum history, written beside its checkpoint: every
-iteration's levels and lane outcomes, Terrain-CL's rows and moves, and the
-in-training eval curve."""
+iteration's levels and lane outcomes, the rows of Terrain-CL and its
+controls, Terrain-CL's moves, and the in-training eval curve."""
 
 import dataclasses
 import json
@@ -24,14 +24,16 @@ LANE_KEYS = (
     "score",
     "lane_roughness",
 )
-# Terrain-CL: trace array <- `terrain_iteration` key
-TERRAIN_KEYS = {
-    "rows": "lane_row",
+# Terrain-CL and its controls: the row each lane ran
+ROW_KEY = "lane_row"
+# Terrain-CL's moves: trace array <- `terrain_iteration` key
+MOVE_KEYS = {
     "promote": "lane_promote",
     "demote": "lane_demote",
     "top_reset": "lane_top_reset",
 }
-# npz members every trace has, and Terrain-CL's, which come together
+# npz members every trace has; the row-based curricula's, and Terrain-CL's
+# moves (only with rows): each group all or none
 REQUIRED = (
     "levels",
     "replay",
@@ -43,7 +45,8 @@ REQUIRED = (
     "eval_values",
     "meta",
 )
-TERRAIN = ("columns", *TERRAIN_KEYS)
+ROWS = ("columns", "rows")
+MOVES = tuple(MOVE_KEYS)
 
 
 def trace_path(checkpoint: Path) -> Path:
@@ -68,9 +71,10 @@ class CurriculumTrace:
     eval_iteration: np.ndarray  # (E,)
     eval_env_steps: np.ndarray  # (E,)
     eval: Mapping[str, np.ndarray]  # `eval/...` metric -> (E,)
-    # Terrain-CL only, None elsewhere
+    # Terrain-CL and its controls, None elsewhere
     columns: np.ndarray | None  # (L, *space.shape) each lane's column
     rows: np.ndarray | None  # (T, L) the row each lane ran
+    # Terrain-CL only, None elsewhere
     promote: np.ndarray | None  # (T, L) bool, moves decided after t
     demote: np.ndarray | None
     top_reset: np.ndarray | None
@@ -84,12 +88,19 @@ class TraceRecorder:
     """Collects the curriculum one iteration at a time; observes only."""
 
     def __init__(
-        self, config: dict[str, Any], columns: np.ndarray | None
+        self,
+        config: dict[str, Any],
+        columns: np.ndarray | None,
+        moves: bool,
     ) -> None:
+        """`columns`: the lanes' columns of a row-based curriculum, whose
+        iterations then carry `lane_row`; `moves`: they also carry
+        Terrain-CL's moves."""
         self.meta = json.dumps(config)
         self.columns = (
             None if columns is None else np.array(columns, dtype=np.float64)
         )
+        self.moves = moves
         self.steps: defaultdict[str, list[np.ndarray]] = defaultdict(list)
         self.evals: list[tuple[int, int, dict[str, float]]] = []
 
@@ -105,7 +116,9 @@ class TraceRecorder:
         for key in LANE_KEYS:
             steps[key].append(np.array(out[key], dtype=np.float64))
         if self.columns is not None:
-            for name, key in TERRAIN_KEYS.items():
+            steps["rows"].append(np.array(out[ROW_KEY]))
+        if self.moves:
+            for name, key in MOVE_KEYS.items():
                 steps[name].append(np.array(out[key]))
 
     def add_eval(
@@ -163,14 +176,20 @@ def load_trace(path: Path) -> CurriculumTrace:
         missing = [name for name in REQUIRED if name not in npz.files]
         if missing:
             raise ValueError(f"{path}: missing field(s) {missing}")
-        terrain = [name for name in TERRAIN if name in npz.files]
-        if terrain and len(terrain) < len(TERRAIN):
-            lacking = sorted(set(TERRAIN) - set(terrain))
+        rows = [name for name in ROWS if name in npz.files]
+        moves = [name for name in MOVES if name in npz.files]
+        for group, present in ((ROWS, rows), (MOVES, moves)):
+            if present and len(present) < len(group):
+                lacking = sorted(set(group) - set(present))
+                raise ValueError(
+                    f"{path}: field(s) {present} without {lacking}"
+                )
+        if moves and not rows:
             raise ValueError(
-                f"{path}: Terrain-CL field(s) {terrain} without {lacking}"
+                f"{path}: Terrain-CL moves {moves} without {list(ROWS)}"
             )
         arrays = {
-            name: member(path, npz, name) for name in (*REQUIRED, *terrain)
+            name: member(path, npz, name) for name in (*REQUIRED, *rows, *moves)
         }
     check_layout(path, arrays)
     return to_trace(arrays)
@@ -216,7 +235,7 @@ def check_layout(path: Path, arrays: dict[str, np.ndarray]) -> None:
         "meta": ((), "U"),
         "columns": ((lanes, *genome), "f"),
         "rows": ((t, lanes), "iu"),
-        **{key: ((t, lanes), "b") for key in TERRAIN[2:]},
+        **{key: ((t, lanes), "b") for key in MOVES},
     }
     for name, array in arrays.items():
         shape, kinds = expected[name]
@@ -239,7 +258,7 @@ def to_trace(arrays: dict[str, np.ndarray]) -> CurriculumTrace:
     arrays = {name: read_only(array) for name, array in arrays.items()}
     names = arrays["eval_names"].tolist()
     values = arrays["eval_values"]
-    terrain = {name: arrays.get(name) for name in TERRAIN}
+    terrain = {name: arrays.get(name) for name in (*ROWS, *MOVES)}
     return CurriculumTrace(
         config=frozen(json.loads(str(arrays["meta"]))),
         levels=arrays["levels"],

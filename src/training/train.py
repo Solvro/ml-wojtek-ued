@@ -8,7 +8,7 @@ from brax.io import model as brax_model
 
 from config.schema import TrainConfig, as_dict
 from robots.record import robot_record, write_record
-from robots.scale import level_steps
+from training.budget import iteration_steps
 from training.buffer import LevelBuffer
 from training.build import build, check_config
 from training.context import TrainContext
@@ -23,8 +23,7 @@ EVAL_SEED = 1234
 
 class StepCounter:
     def __init__(self, cfg: TrainConfig) -> None:
-        steps = level_steps(cfg.robot, cfg.level_steps)
-        self.per_iteration = cfg.num_lanes * cfg.envs_per_lane * steps
+        self.per_iteration = iteration_steps(cfg)
         # the PAIRED antagonist simulates (and trains on) the same levels
         self.sims_per_iteration = 2 if cfg.mode.curriculum in PAIRED else 1
         self.env_steps = 0
@@ -63,8 +62,9 @@ def make_recorder(ctx: TrainContext) -> TraceRecorder | None:
     cfg = ctx.cfg
     if not (cfg.curriculum_trace and cfg.checkpoint_dir):
         return None
-    columns = None if ctx.terrain is None else ctx.terrain.columns
-    return TraceRecorder(as_dict(cfg), columns)
+    lanes = ctx.terrain or ctx.control
+    columns = None if lanes is None else lanes.columns
+    return TraceRecorder(as_dict(cfg), columns, ctx.terrain is not None)
 
 
 def save_checkpoint(
@@ -90,6 +90,8 @@ def save_checkpoint(
 def train(cfg: TrainConfig, mode_name: str) -> None:
     check_config(cfg)
     launch = time.time()
+    # its checks (arena, donor) fail before a wandb run exists
+    ctx = build(cfg)
     run = wandb.init(
         entity=cfg.entity or None,
         project=cfg.project,
@@ -97,7 +99,6 @@ def train(cfg: TrainConfig, mode_name: str) -> None:
         tags=["brax-ued", mode_name, cfg.robot.name, *cfg.tags],
         config=as_dict(cfg),
     )
-    ctx = build(cfg)
     buffer = LevelBuffer(cfg.mode.buffer_size)
     steps = StepCounter(cfg)
     it, start = 0, time.time()

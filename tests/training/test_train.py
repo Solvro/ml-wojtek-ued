@@ -10,6 +10,7 @@ import pytest
 
 from training import curricula
 from training import train as train_module
+from training.build import train_space
 from training.terrain_cl import TOP_ROW
 from training.trace import LANE_KEYS, CurriculumTrace, load_trace, trace_path
 
@@ -96,7 +97,7 @@ def test_replaced_checkpoint_keeps_no_other_runs_trace(
         student = SimpleNamespace(inference_params=lambda: seed)
         env = SimpleNamespace(base=None)
         ctx: Any = SimpleNamespace(
-            cfg=cfg, env=env, student=student, terrain=None
+            cfg=cfg, env=env, student=student, terrain=None, control=None
         )
         recorder = train_module.make_recorder(ctx)
         if recorder is not None and record:
@@ -242,3 +243,100 @@ def check_terrain_cl(
 
 def without_timing(logs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{k: v for k, v in row.items() if k not in TIMING} for row in logs]
+
+
+# Terrain-CL's move stats, which its controls do not log
+MOVE_STATS = (
+    "terrain_cl/promote_frac",
+    "terrain_cl/demote_frac",
+    "terrain_cl/top_reset_frac",
+)
+
+
+@pytest.mark.slow
+@pytest.mark.usefixtures("compile_cache")
+def test_controls_cpu_smoke(
+    compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def train(mode: str, name: str, *overrides: str) -> FakeRun:
+        run = FakeRun()
+        monkeypatch.setattr(train_module.wandb, "init", lambda **_: run)
+        cfg = compose_cfg(
+            "train",
+            f"mode={mode}",
+            f"name={name}",
+            f"checkpoint_dir={tmp_path}",
+            *TINY,
+            *overrides,
+        )
+        train_module.train(cfg, mode)
+        assert len(run.logs) == 3
+        for row in run.logs:
+            assert row["replay"] == 1
+            assert row["student_train_steps"] == row["env_steps"]
+        return run
+
+    donor_run = train("terrain_cl", "donor", "seed=0")
+    path = tmp_path / "donor.curriculum.npz"
+    donor = load_trace(path)
+    assert donor.rows is not None and donor.columns is not None
+    yoked = f"mode.donor={path}"
+
+    # the determinism check: the donor's seed reproduces the donor
+    same = train("cl_yoked", "same", "seed=0", yoked)
+    same_trace = load_trace(tmp_path / "same.curriculum.npz")
+    np.testing.assert_array_equal(same_trace.levels, donor.levels)
+    np.testing.assert_array_equal(same_trace.rows, donor.rows)
+    assert same_trace.promote is None
+    assert same_trace.config["mode"]["donor"] == str(path)
+    donor_logs = [
+        {k: v for k, v in row.items() if k not in MOVE_STATS}
+        for row in without_timing(donor_run.logs)
+    ]
+    np.testing.assert_equal(without_timing(same.logs), donor_logs)
+
+    # another seed: the donor's levels, another student
+    other = train("cl_yoked", "other", "seed=1", yoked)
+    other_trace = load_trace(tmp_path / "other.curriculum.npz")
+    np.testing.assert_array_equal(other_trace.levels, donor.levels)
+    assert [row["reward_per_step"] for row in other.logs] != [
+        row["reward_per_step"] for row in donor_run.logs
+    ]
+
+    train("cl_matched", "matched", "seed=1", f"mode.donor={path}")
+    matched = load_trace(tmp_path / "matched.curriculum.npz")
+    assert matched.rows is not None
+    np.testing.assert_array_equal(matched.columns, donor.columns)
+    np.testing.assert_array_equal(
+        np.sort(matched.rows, axis=1), np.sort(donor.rows, axis=1)
+    )
+
+    train("cl_static", "static", "seed=1", f"mode.donor={path}")
+    static = load_trace(tmp_path / "static.curriculum.npz")
+    assert static.rows is not None
+    np.testing.assert_array_equal(static.columns, donor.columns)
+    assert set(static.rows.ravel()) <= set(donor.rows.ravel())
+
+    scheduled_run = train(
+        "cl_scheduled",
+        "scheduled",
+        "seed=1",
+        "mode.schedule_start=0.3",
+        "mode.schedule_end=0.6",
+    )
+    scheduled = load_trace(tmp_path / "scheduled.curriculum.npz")
+    assert scheduled.rows is not None and scheduled.columns is not None
+    # 3 iterations of 640 steps out of 1500: progress 0, 0.43, 0.85
+    for t, row in enumerate(scheduled_run.logs):
+        target = TOP_ROW * (0.3 + 0.3 * t * 640 / 1500)
+        assert set(scheduled.rows[t]) <= {math.floor(target), math.ceil(target)}
+        assert row["terrain_cl/row_mean"] == scheduled.rows[t].mean()
+
+    space = train_space(compose_cfg("train", "mode=dr", "name=t", *TINY))
+    for trace in (same_trace, matched, static, scheduled):
+        columns, rows = trace.columns, trace.rows
+        assert columns is not None and rows is not None
+        for t in range(trace.iterations):
+            np.testing.assert_array_equal(
+                trace.levels[t], space.shrink(columns, rows[t] / TOP_ROW)
+            )

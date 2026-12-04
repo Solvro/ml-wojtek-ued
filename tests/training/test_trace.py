@@ -61,7 +61,7 @@ def record_terrain_cl(
         lambda _ctx, levels, train: lane_outputs(levels, outcomes),
     )
     ctx: Any = SimpleNamespace(terrain=lanes, rng=rng)
-    recorder = TraceRecorder(CONFIG, lanes.columns)
+    recorder = TraceRecorder(CONFIG, lanes.columns, True)
     outs = []
     for it in range(ITERATIONS):
         out = curricula.terrain_iteration(ctx)
@@ -183,7 +183,7 @@ def test_recorder_copies_what_it_records(
 def test_non_terrain_trace_has_no_rows(kind: str, tmp_path: Path) -> None:
     space = space_of(kind)
     rng = np.random.default_rng(0)
-    recorder = TraceRecorder({"mode": "accel"}, None)
+    recorder = TraceRecorder({"mode": "accel"}, None, False)
     for it in range(3):
         out = lane_outputs(space.uniform(rng, LANES), rng)
         recorder.add({**out, "replay": it % 2}, (it + 1) * STEPS)
@@ -231,6 +231,8 @@ def broken(arrays: dict[str, np.ndarray], change: str) -> dict[str, Any]:
     return {
         "drop_score": {"score": None},
         "drop_columns": {"columns": None},
+        "drop_promote": {"promote": None},
+        "moves_without_rows": {"columns": None, "rows": None},
         "float32_levels": {"levels": levels.astype(np.float32)},
         "float32_columns": {"columns": columns.astype(np.float32)},
         "short_rows": {"rows": rows[:-1]},
@@ -248,6 +250,11 @@ def broken(arrays: dict[str, np.ndarray], change: str) -> dict[str, Any]:
     [
         ("drop_score", r"missing field\(s\) \['score'\]"),
         ("drop_columns", r"without \['columns'\]"),
+        ("drop_promote", r"\['demote', 'top_reset'\] without \['promote'\]"),
+        (
+            "moves_without_rows",
+            r"moves \['promote', 'demote', 'top_reset'\] without",
+        ),
         ("float32_levels", "field levels is float32, not float64"),
         ("float32_columns", "field columns is float32, not float64"),
         ("short_rows", "field rows is int64"),
@@ -269,6 +276,18 @@ def test_loader_rejects_a_layout_the_recorder_does_not_write(
     with pytest.raises((ValueError, TypeError), match=match) as error:
         load_trace(path)
     assert str(path) in str(error.value)
+
+
+def test_rows_without_moves_load(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a Terrain-CL control's trace: columns and rows, no moves
+    path = saved_trace(tmp_path, monkeypatch)
+    rewrite(path, {"promote": None, "demote": None, "top_reset": None})
+    trace = load_trace(path)
+    assert trace.columns is not None and trace.rows is not None
+    assert trace.promote is None and trace.demote is None
+    assert trace.top_reset is None
 
 
 def test_loader_reads_only_its_fields(
