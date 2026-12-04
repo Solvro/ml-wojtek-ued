@@ -224,7 +224,7 @@ body; command-line overrides win. `template.yaml` is the starting point
 | `entity` / `project` | `""` / `wojtek-benchmark-iclr` | wandb |
 | `backend` | `auto` | physics: `auto` (warp on a GPU, jax on CPU; jax for the Playground robots) / `jax` / `warp` (refused for them) |
 | `seed` | `0` | |
-| `num_timesteps` | `300000000` | env steps (protagonist only for PAIRED) |
+| `num_timesteps` | `300000000` | env steps (protagonist only for PAIRED); ≥ 1, the run stops at the first iteration that reaches it |
 | `num_lanes` | `256` | levels per iteration, ≤ `arena.tiles²` |
 | `envs_per_lane` | `32` | envs per level |
 | `level_steps` | `300` | Wojtek's steps per iteration (Spot runs 2.6x: `robots.scale.level_steps`); the robot's count is a multiple of the 20-step unroll |

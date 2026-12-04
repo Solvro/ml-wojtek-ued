@@ -15,6 +15,11 @@ from training.unroll import make_unroll
 
 
 def check_config(cfg: TrainConfig) -> None:
+    if cfg.num_timesteps < 1:
+        raise ValueError(
+            f"num_timesteps={cfg.num_timesteps} runs no iteration: no "
+            "policy to checkpoint and no curriculum to trace"
+        )
     steps = level_steps(cfg.robot, cfg.level_steps)
     if steps % cfg.ppo.unroll_length:
         raise ValueError(
