@@ -136,10 +136,12 @@ JAX_PLATFORMS=cpu just paper-figures terrains=true
   robot, seed mean with min-max band.
 - `composition.pdf`: mean physical value of the magnitude parameters and
   genome distance among training levels, Wojtek units, running mean over 9 points.
-- Both share one legend under the axes: seven columns for the benchmark's
-  methods; with Terrain-CL's controls present, as many columns as fit the
-  figure width and the height they need (`figures._legend`). The PAIRED
-  family is dashed, the controls dotted.
+- Both share one legend under the axes, listing every method drawn on any
+  panel in method order: seven columns for the benchmark's methods; with
+  any of Terrain-CL's controls on any robot, as many columns as fit the
+  figure width (the figure widened if one column does not fit) and the
+  figure grown by the legend's height, so it covers no panel
+  (`figures._legend`). The PAIRED family is dashed, the controls dotted.
 - `terrains.pdf` / `robots.pdf` (`paper/terrains.py`): offscreen MuJoCo
   renders of one level per feature at full strength plus uniform samples, and
   all five robots on one shared genome. Needs the built assets (`just build`,

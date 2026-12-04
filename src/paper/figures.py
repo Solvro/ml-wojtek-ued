@@ -127,30 +127,42 @@ def _band(ax: Any, grid: np.ndarray, ys: np.ndarray, method: str) -> None:
     )
 
 
+def _plotted(axes: Any) -> tuple[list[Any], list[str]]:
+    """One legend handle per method drawn on any panel, in method order
+    (the first panel's handles first)."""
+    found: dict[str, Any] = {}
+    for ax in axes.flat:
+        for handle, label in zip(*ax.get_legend_handles_labels(), strict=True):
+            found.setdefault(label, handle)
+    labels = [label for label in METHODS.values() if label in found]
+    return [found[label] for label in labels], labels
+
+
 def _legend(fig: Any, axes: Any, bottom: float, **pad: float) -> None:
-    """The methods legend under the axes. The benchmark's methods alone:
+    """The methods legend under the panels. The benchmark's methods alone:
     seven columns in the bottom `bottom` of the figure. With Terrain-CL's
     controls: as many columns (at most seven) as fit the figure's width,
-    and the height they take."""
-    handles, labels = axes[0, 0].get_legend_handles_labels()
-    ncol = 7
-    legend = fig.legend(
-        handles, labels, loc="lower center", ncol=ncol, fontsize=8
-    )
+    the figure widened if one column does not fit and grown by the
+    legend's height, so the legend never covers a panel."""
+    handles, labels = _plotted(axes)
     if CONTROL_LABELS.isdisjoint(labels):
+        fig.legend(handles, labels, loc="lower center", ncol=7, fontsize=8)
         fig.tight_layout(rect=(0, bottom, 1, 1), **pad)
         return
     renderer = fig.canvas.get_renderer()
-    while (
-        ncol > 1 and legend.get_window_extent(renderer).width > fig.bbox.width
-    ):
-        legend.remove()
-        ncol -= 1
+    for ncol in range(7, 0, -1):
         legend = fig.legend(
             handles, labels, loc="lower center", ncol=ncol, fontsize=8
         )
-    height = legend.get_window_extent(renderer).height / fig.bbox.height
-    fig.tight_layout(rect=(0, max(bottom, height + 0.01), 1, 1), **pad)
+        box = legend.get_window_extent(renderer)
+        if ncol == 1 or box.width <= fig.bbox.width:
+            break
+        legend.remove()
+    width, height = fig.get_size_inches()
+    # legend height plus a margin above it, in inches
+    reserve = box.height / fig.dpi + 0.15
+    fig.set_size_inches(max(width, box.width / fig.dpi + 0.2), height + reserve)
+    fig.tight_layout(rect=(0, reserve / (height + reserve), 1, 1), **pad)
 
 
 def plot_curves(
