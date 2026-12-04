@@ -250,7 +250,13 @@ def check_layout(path: Path, arrays: dict[str, np.ndarray]) -> None:
             raise ValueError(
                 f"{path}: field {name} is {arrays[name].dtype}, not float64"
             )
-    parse_meta(path, arrays["meta"])
+    mode = parse_meta(path, arrays["meta"]).get("mode")
+    curriculum = mode.get("curriculum") if isinstance(mode, dict) else None
+    # its controls trace rows alone; Terrain-CL's moves are its decisions
+    if curriculum == "terrain_cl" and not all(m in arrays for m in MOVES):
+        raise ValueError(
+            f"{path}: a terrain_cl trace without its moves {list(MOVES)}"
+        )
 
 
 def to_trace(arrays: dict[str, np.ndarray]) -> CurriculumTrace:

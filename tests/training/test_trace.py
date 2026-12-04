@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -278,16 +279,29 @@ def test_loader_rejects_a_layout_the_recorder_does_not_write(
     assert str(path) in str(error.value)
 
 
-def test_rows_without_moves_load(
+NO_MOVES = {"promote": None, "demote": None, "top_reset": None}
+
+
+def test_a_control_trace_has_rows_without_moves(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # a Terrain-CL control's trace: columns and rows, no moves
     path = saved_trace(tmp_path, monkeypatch)
-    rewrite(path, {"promote": None, "demote": None, "top_reset": None})
+    meta = json.dumps({**CONFIG, "mode": {"curriculum": "cl_matched"}})
+    rewrite(path, {**NO_MOVES, "meta": np.array(meta)})
     trace = load_trace(path)
     assert trace.columns is not None and trace.rows is not None
     assert trace.promote is None and trace.demote is None
     assert trace.top_reset is None
+
+
+def test_a_terrain_cl_trace_keeps_its_moves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = saved_trace(tmp_path, monkeypatch)
+    assert load_trace(path).config["mode"]["curriculum"] == "terrain_cl"
+    rewrite(path, NO_MOVES)
+    with pytest.raises(ValueError, match="terrain_cl trace without its moves"):
+        load_trace(path)
 
 
 def test_loader_reads_only_its_fields(
