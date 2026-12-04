@@ -154,6 +154,8 @@ class TrainConfig(WandbConfig):
     eval_levels: int = MISSING
     min_travel: float = MISSING
     checkpoint_dir: str | None = MISSING
+    # <checkpoint_dir>/<name>.curriculum.npz (training/trace.py)
+    curriculum_trace: bool = MISSING
     export_dir: str = MISSING
     tags: list[str] = MISSING
 

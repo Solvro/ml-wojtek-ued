@@ -16,6 +16,7 @@ from training.curricula import PAIRED, run_iteration
 from training.evaluate import evaluate
 from training.metrics import level_composition
 from training.summary import SummaryWindow, TrainingSummary, write_summary
+from training.trace import TraceRecorder, trace_path
 
 EVAL_SEED = 1234
 
@@ -44,7 +45,7 @@ def iteration_log(
     regret = np.asarray(out.pop("regret"))
     out["level_roughness_m"] = float(np.mean(out.pop("lane_roughness")))
     out.update(level_composition(ctx.space, out.pop("levels")))
-    # per-lane arrays stay out of the row
+    # per-lane arrays stay out of the row (the curriculum trace keeps them)
     for key in [k for k in out if k.startswith("lane_")] + ["score"]:
         out.pop(key)
     scores = buffer.scores
@@ -57,7 +58,20 @@ def iteration_log(
     }
 
 
-def save_checkpoint(ctx: TrainContext, summary: TrainingSummary | None) -> None:
+def make_recorder(ctx: TrainContext) -> TraceRecorder | None:
+    """The curriculum trace when it will be written beside the checkpoint."""
+    cfg = ctx.cfg
+    if not (cfg.curriculum_trace and cfg.checkpoint_dir):
+        return None
+    columns = None if ctx.terrain is None else ctx.terrain.columns
+    return TraceRecorder(as_dict(cfg), columns)
+
+
+def save_checkpoint(
+    ctx: TrainContext,
+    summary: TrainingSummary | None,
+    trace: TraceRecorder | None,
+) -> None:
     cfg = ctx.cfg
     if not cfg.checkpoint_dir:
         return
@@ -67,6 +81,8 @@ def save_checkpoint(ctx: TrainContext, summary: TrainingSummary | None) -> None:
     write_record(path, robot_record(cfg, ctx.env.base))
     if summary is not None:
         write_summary(path, summary)
+    if trace is not None and len(trace):
+        trace.save(trace_path(path))
 
 
 def train(cfg: TrainConfig, mode_name: str) -> None:
@@ -84,9 +100,12 @@ def train(cfg: TrainConfig, mode_name: str) -> None:
     steps = StepCounter(cfg)
     it, start = 0, time.time()
     window = SummaryWindow()
+    trace = make_recorder(ctx)
     while steps.env_steps < cfg.num_timesteps:
         out = run_iteration(ctx, buffer, it)
         steps.add(out["replay"])
+        if trace is not None:
+            trace.add(out, steps.env_steps)
         row = iteration_log(ctx, out, buffer)
         window.add(row)
         log = {
@@ -100,7 +119,10 @@ def train(cfg: TrainConfig, mode_name: str) -> None:
         }
         last = steps.env_steps >= cfg.num_timesteps
         if it % cfg.eval_every == 0 or last:
-            log.update(evaluate(ctx, np.random.default_rng(EVAL_SEED)))
+            metrics = evaluate(ctx, np.random.default_rng(EVAL_SEED))
+            log.update(metrics)
+            if trace is not None:
+                trace.add_eval(it, steps.env_steps, metrics)
         run.log(log)
         rounded = {
             k: round(v, 3) if isinstance(v, float) else v
@@ -109,7 +131,7 @@ def train(cfg: TrainConfig, mode_name: str) -> None:
         print(rounded, flush=True)
         it += 1
     summary = window.summary(steps.env_steps, time.time() - launch)
-    save_checkpoint(ctx, summary)
+    save_checkpoint(ctx, summary, trace)
     run.summary["final/elapsed_h"] = (time.time() - launch) / 3600
     run.summary["final/sim_steps"] = steps.sim_steps
     run.summary["final/student_train_steps"] = steps.student_train_steps

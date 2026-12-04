@@ -1,0 +1,151 @@
+"""A run's curriculum history, written beside its checkpoint: every
+iteration's levels and lane outcomes, Terrain-CL's rows and moves, and the
+in-training eval curve."""
+
+import dataclasses
+import json
+from collections import defaultdict
+from collections.abc import Mapping
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any
+
+import numpy as np
+
+# per-lane float outputs of an iteration, as `run_iteration` returns them
+LANE_KEYS = (
+    "lane_success",
+    "lane_travel",
+    "lane_cmd_distance",
+    "lane_episode_return",
+    "regret",
+    "score",
+    "lane_roughness",
+)
+# Terrain-CL: trace array <- `terrain_iteration` key
+TERRAIN_KEYS = {
+    "rows": "lane_row",
+    "promote": "lane_promote",
+    "demote": "lane_demote",
+    "top_reset": "lane_top_reset",
+}
+
+
+def trace_path(checkpoint: Path) -> Path:
+    return checkpoint.with_suffix(".curriculum.npz")
+
+
+@dataclasses.dataclass(frozen=True)
+class CurriculumTrace:
+    """A run's curriculum, read-only. T iterations, L lanes, E evals."""
+
+    config: Mapping[str, Any]  # the run's `as_dict(cfg)`
+    levels: np.ndarray  # (T, L, *space.shape) float64, as run
+    replay: np.ndarray  # (T,) 1 when the student's PPO updated
+    env_steps: np.ndarray  # (T,) cumulative after the iteration
+    lane_success: np.ndarray  # (T, L), and the rest of LANE_KEYS
+    lane_travel: np.ndarray
+    lane_cmd_distance: np.ndarray
+    lane_episode_return: np.ndarray
+    regret: np.ndarray
+    score: np.ndarray
+    lane_roughness: np.ndarray
+    eval_iteration: np.ndarray  # (E,)
+    eval_env_steps: np.ndarray  # (E,)
+    eval: Mapping[str, np.ndarray]  # `eval/...` metric -> (E,)
+    # Terrain-CL only, None elsewhere
+    columns: np.ndarray | None  # (L, *space.shape) each lane's column
+    rows: np.ndarray | None  # (T, L) the row each lane ran
+    promote: np.ndarray | None  # (T, L) bool, moves decided after t
+    demote: np.ndarray | None
+    top_reset: np.ndarray | None
+
+    @property
+    def iterations(self) -> int:
+        return len(self.replay)
+
+
+class TraceRecorder:
+    """Collects the curriculum one iteration at a time; observes only."""
+
+    def __init__(
+        self, config: dict[str, Any], columns: np.ndarray | None
+    ) -> None:
+        self.meta = json.dumps(config)
+        self.columns = (
+            None if columns is None else np.array(columns, dtype=np.float64)
+        )
+        self.steps: defaultdict[str, list[np.ndarray]] = defaultdict(list)
+        self.evals: list[tuple[int, int, dict[str, float]]] = []
+
+    def __len__(self) -> int:
+        return len(self.steps["replay"])
+
+    def add(self, out: dict[str, Any], env_steps: int) -> None:
+        """One iteration's `run_iteration` output, before it is logged."""
+        steps = self.steps
+        steps["levels"].append(np.array(out["levels"], dtype=np.float64))
+        steps["replay"].append(np.array(out["replay"]))
+        steps["env_steps"].append(np.array(env_steps))
+        for key in LANE_KEYS:
+            steps[key].append(np.array(out[key], dtype=np.float64))
+        if self.columns is not None:
+            for name, key in TERRAIN_KEYS.items():
+                steps[name].append(np.array(out[key]))
+
+    def add_eval(
+        self, iteration: int, env_steps: int, metrics: dict[str, float]
+    ) -> None:
+        self.evals.append((iteration, env_steps, dict(metrics)))
+
+    def arrays(self) -> dict[str, np.ndarray]:
+        """The npz contents."""
+        out = {name: np.stack(rows) for name, rows in self.steps.items()}
+        if self.columns is not None:
+            out["columns"] = self.columns
+        names = sorted(self.evals[0][2]) if self.evals else []
+        out["eval_iteration"] = np.array([e[0] for e in self.evals], int)
+        out["eval_env_steps"] = np.array([e[1] for e in self.evals], int)
+        out["eval_names"] = np.array(names, dtype=str)
+        out["eval_values"] = np.array(
+            [[e[2][name] for name in names] for e in self.evals], float
+        ).reshape(len(self.evals), len(names))
+        out["meta"] = np.array(self.meta)
+        return out
+
+    def save(self, path: Path) -> None:
+        arrays: dict[str, Any] = self.arrays()
+        np.savez_compressed(path, **arrays)
+
+
+def load_trace(path: Path) -> CurriculumTrace:
+    with np.load(path, allow_pickle=False) as npz:
+        arrays = {name: npz[name] for name in npz.files}
+    return to_trace(arrays)
+
+
+def to_trace(arrays: dict[str, np.ndarray]) -> CurriculumTrace:
+    """Read-only views of the npz contents (`TraceRecorder.arrays`)."""
+    arrays = {name: read_only(array) for name, array in arrays.items()}
+    names = arrays["eval_names"].tolist()
+    values = arrays["eval_values"]
+    terrain = {name: arrays.get(name) for name in ("columns", *TERRAIN_KEYS)}
+    return CurriculumTrace(
+        config=MappingProxyType(json.loads(str(arrays["meta"]))),
+        levels=arrays["levels"],
+        replay=arrays["replay"],
+        env_steps=arrays["env_steps"],
+        **{key: arrays[key] for key in LANE_KEYS},
+        eval_iteration=arrays["eval_iteration"],
+        eval_env_steps=arrays["eval_env_steps"],
+        eval=MappingProxyType(
+            {name: values[:, i] for i, name in enumerate(names)}
+        ),
+        **terrain,
+    )
+
+
+def read_only(array: np.ndarray) -> np.ndarray:
+    view = array.view()
+    view.flags.writeable = False
+    return view
