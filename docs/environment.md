@@ -259,8 +259,11 @@ Two things must follow the swap, or the level only exists on paper:
   The accel arena's static lookup is flat, so `FunctionalEnv._swapped_model`
   also swaps `base._terrain.lookup` for `base_z + hfield_data * elevation`
   (`HFieldGeometry`, `env/height_lookup.py`) and points every spawn-table entry
-  (`origin_xy`) at the env's `tile_xy`. Requires an arena whose lookup is the
-  single heightfield's grid (the `accel` arenas); otherwise it fails fast.
+  (`origin_xy`) at the env's `tile_xy`. At reset, each entry in `pad_h`
+  takes the surface height at that tile centre, so a raised or lowered pad
+  preserves the robot's commanded height above ground. Requires an arena
+  whose lookup is the single heightfield's grid (the `accel` arenas); otherwise
+  it fails fast.
 - **Warp physics** — MJWarp's collision kernel indexes `hfield_data` without
   a world id, and `mjx` flattens a vmapped `(B, N)` `hfield_data` to
   `(B*N,)`, so a per-env (batched) heightfield on `sim.backend=warp` makes
