@@ -98,14 +98,16 @@ def add_auc(
         return None
     last_steps = [steps[-1] for _, steps, _ in curves]
     end = float(min(last_steps))
-    median = float(np.median(last_steps))
+    if end < max(last_steps):
+        endpoints = ", ".join(
+            f"{prefix}_{run.train_name} at {steps[-1]:.15g} steps"
+            for run, steps, _ in curves
+        )
+        warnings.warn(
+            f"{runs[0].robot} shared AUC ends at {end:.15g} steps "
+            f"(last evaluations: {endpoints})"
+        )
     for run, steps, scores in curves:
-        if steps[-1] < 0.95 * median:
-            warnings.warn(
-                f"{prefix}_{run.train_name}: last eval at {steps[-1]:.15g} "
-                f"steps is below 95% of the {run.robot} median "
-                f"({median:.15g} steps); shared AUC ends at {end:.15g} steps"
-            )
         grid = np.r_[0.0, steps[(steps > 0) & (steps < end)], end]
         for metric, ys in scores.items():
             values = np.interp(grid, steps, ys)

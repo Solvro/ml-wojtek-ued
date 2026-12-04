@@ -154,9 +154,9 @@ just paper-stats eval_dir=<evals> history=artifacts/paper/history.json
   success during training. Each robot uses one step budget from zero to
   the earliest last evaluation among seeds that contribute to at least one
   AUC contrast on that robot (`auc_end_steps` in the JSON). A comparison
-  needs usable curves from both methods for the same metric. Each run
-  ending below 95% of the participating runs’ median last step produces
-  a warning with its name, last step, robot median and shared endpoint.
+  needs usable curves from both methods for the same metric. Whenever
+  participating runs end at different steps, a warning gives the robot's
+  shared endpoint and names each run with its last evaluation step.
 - Each run uses its first score through the first evaluation, then linear
   interpolation between measured scores. Trapezoidal integration includes
   the interpolated endpoint and divides by the shared step budget, giving

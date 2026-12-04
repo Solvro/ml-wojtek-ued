@@ -83,12 +83,34 @@ def test_auc_uses_common_robot_budget_and_actual_curve_knots():
         "exp_y_seed1": {"eval": {"env_steps": [0, 4], EVAL: [0.2, 0.6]}},
         "other_x_seed0": {"eval": {"env_steps": [0, 8], EVAL: [1, 0]}},
     }
-    with pytest.warns(UserWarning, match=r"exp_y_seed1.*4.*median.*5"):
+    with pytest.warns(UserWarning, match=r"shared AUC ends at 4 steps"):
         assert add_auc([x, y], "exp", history, [AUC]) == 4
     assert add_auc([z], "other", history, [AUC]) == 8
     assert x.metrics[AUC] == pytest.approx((0.5 + 1.5) / 4)
     assert y.metrics[AUC] == pytest.approx(0.4)
     assert z.metrics[AUC] == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize("short_end", [200, 999])
+def test_auc_warns_when_most_runs_end_early(short_end):
+    runs = [
+        Run("go1", "x", 0, {}, {}),
+        Run("go1", "x", 1, {}, {}),
+        Run("go1", "y", 0, {}, {}),
+    ]
+    ends = [short_end, short_end, 1000]
+    history = {
+        f"exp_{run.train_name}": {"eval": {"env_steps": [0, end], EVAL: [0, 1]}}
+        for run, end in zip(runs, ends, strict=True)
+    }
+    with pytest.warns(UserWarning) as caught:
+        end = add_auc(runs, "exp", history, [AUC], [["x", "y"]])
+    assert end == short_end
+    assert runs[-1].metrics[AUC] == pytest.approx(short_end / 2000)
+    message = str(caught[0].message)
+    assert f"shared AUC ends at {short_end} steps" in message
+    for run, last in zip(runs, ends, strict=True):
+        assert f"exp_{run.train_name} at {last} steps" in message
 
 
 @pytest.mark.parametrize("with_history", [False, True])
