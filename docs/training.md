@@ -155,10 +155,23 @@ Terrain-CL, each lane's column, row and move (`training/trace.py`).
 
 - Recorded in `train()` from `run_iteration`'s output before
   `iteration_log` reduces it to the wandb row; the recorder only copies, so
-  the wandb rows, the rng and the key stream are the same with it off.
+  the rng, the key stream and every wandb value except the wall-clock ones
+  (`elapsed_s`, `steps_per_sec`) are the same with it off.
+- A checkpoint's trace is always its own run's or absent: saving a
+  checkpoint first deletes the `.curriculum.npz` beside it, and a run with
+  `curriculum_trace=false` leaves none.
+- Written to a temporary file in `checkpoint_dir`, then renamed into place:
+  an interrupted save leaves the previous file (or none), never a partial
+  one. A run killed before its final checkpoint writes no trace.
 - Read it with `training.trace.load_trace(path)`: a frozen
-  `CurriculumTrace`, every array read-only, `eval` and `config` read-only
-  mappings. `trace_path(checkpoint)` names the file beside a `.pkl`.
+  `CurriculumTrace`, every array read-only, `eval` a read-only mapping,
+  `config` read-only all the way down (objects as mappings, lists as
+  tuples). `trace_path(checkpoint)` names the file beside a `.pkl`.
+- `load_trace` reads only the members below and refuses, naming the path
+  and the field, a file that lacks one, holds only part of the Terrain-CL
+  set, has non-float64 `levels` / `columns`, or whose shapes or dtype kinds
+  disagree with the table (T, L and the genome from `levels`): ValueError,
+  TypeError for a `meta` that is not a JSON object.
 
 npz arrays, T = iterations run, L = `num_lanes`, E = in-training evals:
 
@@ -186,8 +199,9 @@ smoke run):
   = `promote[t].mean()`.
 
 Size (uncompressed; `savez_compressed` barely shrinks random genomes),
-T = `num_timesteps` / (`num_lanes` x `envs_per_lane` x resolved
-`level_steps`): `levels` dominates at T x L x genome x 8 bytes.
+T = ceil(`num_timesteps` / (`num_lanes` x `envs_per_lane` x resolved
+`level_steps`)) (the loop runs until `env_steps` reaches the budget):
+`levels` dominates at T x L x genome x 8 bytes.
 
 | run | T | `param` (9 genes) | `grid` (13² = 169 genes) |
 |---|---|---|---|
