@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -289,3 +290,17 @@ def test_interrupted_save_keeps_the_previous_trace(
         recorder.save(path)
     assert path.read_bytes() == published
     assert [p.name for p in tmp_path.iterdir()] == [path.name]
+
+
+@pytest.mark.parametrize("umask", [0o002, 0o022, 0o077])
+def test_saved_trace_has_the_umask_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, umask: int
+) -> None:
+    recorder, _, _ = record_terrain_cl(space_of("param"), monkeypatch)
+    path = tmp_path / "t.curriculum.npz"
+    previous = os.umask(umask)
+    try:
+        recorder.save(path)
+    finally:
+        os.umask(previous)
+    assert path.stat().st_mode & 0o777 == 0o666 & ~umask

@@ -136,6 +136,9 @@ class TraceRecorder:
             dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
         )
         try:
+            # mkstemp makes the file private: give it the mode an ordinary
+            # creation would, so the group can read published donors
+            os.fchmod(fd, 0o666 & ~current_umask())
             with os.fdopen(fd, "wb") as file:
                 np.savez_compressed(file, **arrays)
                 file.flush()
@@ -144,6 +147,12 @@ class TraceRecorder:
         except BaseException:
             Path(staged).unlink(missing_ok=True)
             raise
+
+
+def current_umask() -> int:
+    mask = os.umask(0)
+    os.umask(mask)
+    return mask
 
 
 def load_trace(path: Path) -> CurriculumTrace:
