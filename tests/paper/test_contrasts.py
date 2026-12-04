@@ -17,10 +17,12 @@ EVAL = "eval/d0.25/success_rate"
 AUC = f"auc/{EVAL}"
 
 
-def test_welch_matches_independent_unequal_variance_tests() -> None:
-    x = np.array([0.6, 0.62, 0.66])
+@pytest.mark.parametrize("values", [[0.6, 0.62, 0.66], [0.0, 0.0, 0.0]])
+def test_welch_matches_independent_unequal_variance_tests(values) -> None:
+    x = np.array(values)
     y = np.array([0.4, 0.6, 0.45, 0.7, 0.5])
     result = welch(x, y, 0.03)
+    assert result["degenerate"] is False
     ref = ttest_ind(x, y, equal_var=False)
     assert (result["n_x"], result["n_y"]) == (3, 5)
     assert result["mean_x"] == pytest.approx(x.mean())
@@ -31,8 +33,8 @@ def test_welch_matches_independent_unequal_variance_tests() -> None:
         assert result[f"ci{level}"] == pytest.approx(
             ref.confidence_interval(level / 100)
         )
-    lower = ttest_ind(x + 0.03, y, equal_var=False, alternative="greater")
-    upper = ttest_ind(x - 0.03, y, equal_var=False, alternative="less")
+    lower = ttest_ind(x, y - 0.03, equal_var=False, alternative="greater")
+    upper = ttest_ind(x, y + 0.03, equal_var=False, alternative="less")
     assert result["tost_p"] == pytest.approx(max(lower.pvalue, upper.pvalue))
 
 
@@ -67,6 +69,9 @@ def test_two_constant_groups(shift, tost_p):
     assert result["ci95"] == result["ci90"] == [shift, shift]
     assert result["p"] == int(shift == 0)
     assert result["tost_p"] == tost_p
+    assert result["degenerate"] is True
+    row = dict(robot="go1", x="x", y="y", metric=D025, **result)
+    assert "degenerate (zero variance)" in contrast_table([row], 0.03)
 
 
 def test_auc_uses_common_robot_budget_and_actual_curve_knots():
@@ -168,5 +173,5 @@ def test_tied_means_write_contrasts_before_aggregate_normalisation(
         stats(cfg)
     report = json.loads((tmp_path / "contrasts.json").read_text())
     (row,) = report["contrasts"]
-    assert row["equivalent"] and not row["different"]
+    assert row["degenerate"] and row["equivalent"] and not row["different"]
     assert "0.01" in (tmp_path / "contrasts.tex").read_text()

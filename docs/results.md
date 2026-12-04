@@ -135,9 +135,13 @@ available even when every method on a robot has the same mean.
 - Both flags can hold when a small difference is estimated precisely.
   When both tests run and neither flag holds, the result is inconclusive.
   A group with a single seed yields counts, means and the difference only.
-  When both sample variances are zero, both intervals collapse to the
-  observed difference. The limiting two-sided p-value is 1 for a tie and
-  0 otherwise. TOST gives 0 inside the margin, 0.5 on it and 1 outside.
+  When both sample variances are zero, the JSON marks the row
+  `degenerate: true` and the table labels it “degenerate (zero variance)”.
+  Both intervals collapse to the observed difference. The limiting
+  two-sided p-value is 1 for a tie and 0 otherwise. TOST gives 0 inside
+  the margin, 0.5 on it and 1 outside. These limiting values also occur
+  when every seed scores perfectly, leaving no observed variation from
+  which to estimate uncertainty.
 
 To include learning speed, pass the history dump from the figures recipe.
 

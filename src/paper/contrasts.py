@@ -37,6 +37,7 @@ def welch(x: np.ndarray, y: np.ndarray, margin: float) -> dict[str, Any]:
             ci90=None,
             p=None,
             tost_p=None,
+            degenerate=False,
             equivalent=None,
             different=None,
         )
@@ -65,6 +66,7 @@ def welch(x: np.ndarray, y: np.ndarray, margin: float) -> dict[str, Any]:
         ci90=ci90,
         p=p,
         tost_p=tost_p,
+        degenerate=se == 0,
         equivalent=tost_p < 0.05,
         different=p < 0.05,
     )
@@ -107,6 +109,8 @@ def add_auc(
 
 
 def _decision(row: dict[str, Any]) -> str:
+    if row["degenerate"]:
+        return "degenerate (zero variance)"
     if row["different"] is None:
         return "insufficient seeds"
     if row["different"] and row["equivalent"]:
