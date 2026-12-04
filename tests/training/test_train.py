@@ -1,6 +1,7 @@
 import math
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import jax
@@ -10,7 +11,7 @@ import pytest
 from training import curricula
 from training import train as train_module
 from training.terrain_cl import TOP_ROW
-from training.trace import CurriculumTrace, load_trace
+from training.trace import LANE_KEYS, CurriculumTrace, load_trace, trace_path
 
 Compose = Callable[..., Any]
 
@@ -68,6 +69,52 @@ def run_trace(tmp_path: Path, run: "FakeRun") -> CurriculumTrace:
     )
     assert trace.config["name"] == "t"
     return trace
+
+
+def test_replaced_checkpoint_keeps_no_other_runs_trace(
+    compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def save_params(path: str, params: Any) -> None:
+        Path(path).write_text(str(params))
+
+    monkeypatch.setattr(train_module.brax_model, "save_params", save_params)
+    monkeypatch.setattr(train_module, "robot_record", lambda *_: None)
+    monkeypatch.setattr(train_module, "write_record", lambda *_: None)
+    checkpoint = tmp_path / "t.pkl"
+
+    def save(seed: int, *overrides: str) -> CurriculumTrace | None:
+        cfg = compose_cfg(
+            "train",
+            "mode=dr",
+            "name=t",
+            f"seed={seed}",
+            f"checkpoint_dir={tmp_path}",
+            *overrides,
+        )
+        student = SimpleNamespace(inference_params=lambda: seed)
+        env = SimpleNamespace(base=None)
+        ctx: Any = SimpleNamespace(
+            cfg=cfg, env=env, student=student, terrain=None
+        )
+        recorder = train_module.make_recorder(ctx)
+        if recorder is not None:
+            lanes = {key: np.zeros(2) for key in LANE_KEYS}
+            recorder.add({**lanes, "levels": np.zeros((2, 9)), "replay": 1}, 1)
+        train_module.save_checkpoint(ctx, None, recorder)
+        assert checkpoint.read_text() == str(seed)
+        if not trace_path(checkpoint).exists():
+            return None
+        return load_trace(trace_path(checkpoint))
+
+    first = save(1)
+    assert first is not None and first.config["seed"] == 1
+    assert save(2, "curriculum_trace=false") is None
+    third = save(3)
+    assert third is not None and third.config["seed"] == 3
+    assert [p.name for p in sorted(tmp_path.iterdir())] == [
+        "t.curriculum.npz",
+        "t.pkl",
+    ]
 
 
 class FakeRun:

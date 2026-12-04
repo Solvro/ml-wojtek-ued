@@ -4,6 +4,8 @@ in-training eval curve."""
 
 import dataclasses
 import json
+import os
+import tempfile
 from collections import defaultdict
 from collections.abc import Mapping
 from pathlib import Path
@@ -114,8 +116,21 @@ class TraceRecorder:
         return out
 
     def save(self, path: Path) -> None:
+        """Stage beside `path`, then rename: an interrupted save leaves
+        `path` as it was."""
         arrays: dict[str, Any] = self.arrays()
-        np.savez_compressed(path, **arrays)
+        fd, staged = tempfile.mkstemp(
+            dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
+        )
+        try:
+            with os.fdopen(fd, "wb") as file:
+                np.savez_compressed(file, **arrays)
+                file.flush()
+                os.fsync(file.fileno())
+            os.replace(staged, path)
+        except BaseException:
+            Path(staged).unlink(missing_ok=True)
+            raise
 
 
 def load_trace(path: Path) -> CurriculumTrace:

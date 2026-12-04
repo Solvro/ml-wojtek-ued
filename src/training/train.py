@@ -77,11 +77,13 @@ def save_checkpoint(
         return
     path = Path(cfg.checkpoint_dir) / f"{cfg.name}.pkl"
     path.parent.mkdir(parents=True, exist_ok=True)
+    # a replaced checkpoint must not keep the previous run's trace
+    trace_path(path).unlink(missing_ok=True)
     brax_model.save_params(str(path), ctx.student.inference_params())
     write_record(path, robot_record(cfg, ctx.env.base))
     if summary is not None:
         write_summary(path, summary)
-    if trace is not None and len(trace):
+    if trace is not None:
         trace.save(trace_path(path))
 
 
