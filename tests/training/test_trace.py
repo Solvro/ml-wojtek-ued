@@ -237,6 +237,8 @@ def broken(arrays: dict[str, np.ndarray], change: str) -> dict[str, Any]:
         "other_columns": {"columns": columns[:-1]},
         "float_rows": {"rows": rows.astype(float)},
         "list_meta": {"meta": np.array("[1]")},
+        "broken_meta": {"meta": np.array("[")},
+        "object_regret": {"regret": arrays["regret"].astype(object)},
     }[change]
 
 
@@ -252,6 +254,8 @@ def broken(arrays: dict[str, np.ndarray], change: str) -> dict[str, Any]:
         ("other_columns", "field columns is float64"),
         ("float_rows", "field rows is float64"),
         ("list_meta", "field meta is not a JSON object"),
+        ("broken_meta", "field meta is not JSON"),
+        ("object_regret", "field regret: Object arrays cannot be loaded"),
     ],
 )
 def test_loader_rejects_a_layout_the_recorder_does_not_write(

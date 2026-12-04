@@ -169,9 +169,28 @@ def load_trace(path: Path) -> CurriculumTrace:
             raise ValueError(
                 f"{path}: Terrain-CL field(s) {terrain} without {lacking}"
             )
-        arrays = {name: npz[name] for name in (*REQUIRED, *terrain)}
+        arrays = {
+            name: member(path, npz, name) for name in (*REQUIRED, *terrain)
+        }
     check_layout(path, arrays)
     return to_trace(arrays)
+
+
+def member(path: Path, npz: Any, name: str) -> np.ndarray:
+    try:
+        return npz[name]
+    except ValueError as error:  # an object array, pickle disabled
+        raise ValueError(f"{path}: field {name}: {error}") from error
+
+
+def parse_meta(path: Path, meta: np.ndarray) -> dict[str, Any]:
+    try:
+        config = json.loads(str(meta))
+    except json.JSONDecodeError as error:
+        raise ValueError(f"{path}: field meta is not JSON: {error}") from error
+    if not isinstance(config, dict):
+        raise TypeError(f"{path}: field meta is not a JSON object")
+    return config
 
 
 def check_layout(path: Path, arrays: dict[str, np.ndarray]) -> None:
@@ -212,8 +231,7 @@ def check_layout(path: Path, arrays: dict[str, np.ndarray]) -> None:
             raise ValueError(
                 f"{path}: field {name} is {arrays[name].dtype}, not float64"
             )
-    if not isinstance(json.loads(str(arrays["meta"])), dict):
-        raise TypeError(f"{path}: field meta is not a JSON object")
+    parse_meta(path, arrays["meta"])
 
 
 def to_trace(arrays: dict[str, np.ndarray]) -> CurriculumTrace:
