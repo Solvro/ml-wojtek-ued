@@ -30,6 +30,7 @@ backend: auto
 # env steps; the benchmark trains 300000000
 num_timesteps: 300000000
 checkpoint_dir: artifacts/checkpoints
+num_snapshots: 10 # evenly spaced policy checkpoints, 0 to disable
 # also write <name>.curriculum.npz there: the per-iteration curriculum
 curriculum_trace: true
 export_dir: artifacts/export
