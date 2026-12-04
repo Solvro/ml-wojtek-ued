@@ -261,7 +261,9 @@ Two things must follow the swap, or the level only exists on paper:
   (`HFieldGeometry`, `env/height_lookup.py`) and points every spawn-table entry
   (`origin_xy`) at the env's `tile_xy`. At reset, each entry in `pad_h`
   takes the surface height at that tile centre, so a raised or lowered pad
-  preserves the robot's commanded height above ground. Requires an arena
+  preserves the robot's commanded height above ground. Param, grid and eval
+  suite generators keep every spawn pad at neutral height, so only hand-made
+  levels with a raised or lowered pad change the reset height. Requires an arena
   whose lookup is the single heightfield's grid (the `accel` arenas); otherwise
   it fails fast.
 - **Warp physics** — MJWarp's collision kernel indexes `hfield_data` without
