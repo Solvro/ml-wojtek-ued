@@ -128,11 +128,21 @@ def terrain_iteration(ctx: TrainContext) -> dict[str, Any]:
     lanes = ctx.terrain
     if lanes is None:
         raise ValueError("terrain_iteration needs mode.curriculum=terrain_cl")
+    rows = lanes.rows
     out = run_levels(ctx, lanes.levels(), train=True)
     outcome = LaneOutcome(
         out["lane_success"], out["lane_travel"], out["lane_cmd_distance"]
     )
-    return {**out, **lanes.advance(outcome, ctx.rng), "replay": 1}
+    stats, moves = lanes.advance(outcome, ctx.rng)
+    return {
+        **out,
+        **stats,
+        "replay": 1,
+        "lane_row": rows,
+        "lane_promote": moves.promote,
+        "lane_demote": moves.demote,
+        "lane_top_reset": moves.top_reset,
+    }
 
 
 def paired_iteration(ctx: TrainContext, it: int) -> dict[str, Any]:

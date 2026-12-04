@@ -8,6 +8,7 @@ from training.terrain_cl import (
     TOP_ROW,
     LaneOutcome,
     TerrainLanes,
+    move_stats,
     next_rows,
 )
 
@@ -19,25 +20,28 @@ def outcome(
 
 
 def test_half_the_envs_succeeding_promotes() -> None:
-    rows, stats = next_rows(
+    rows, moves = next_rows(
         np.array([3, 3]),
         outcome([0.5, 0.49], [9.0, 9.0], [1.0, 1.0]),
         np.random.default_rng(0),
     )
     assert rows.tolist() == [4, 3]
+    assert moves.promote.tolist() == [True, False]
+    stats = move_stats(moves)
     assert stats["terrain_cl/promote_frac"] == 0.5
     assert stats["terrain_cl/demote_frac"] == 0.0
 
 
 def test_short_travel_demotes_unless_promoted() -> None:
     # commanded 2 m: below 1 m of travel demotes, success outranks it
-    rows, stats = next_rows(
+    rows, moves = next_rows(
         np.array([3, 3, 3]),
         outcome([0.0, 0.0, 0.6], [0.99, 1.0, 0.1], [2.0, 2.0, 2.0]),
         np.random.default_rng(0),
     )
     assert rows.tolist() == [2, 3, 4]
-    assert stats["terrain_cl/demote_frac"] == pytest.approx(1 / 3)
+    assert moves.demote.tolist() == [True, False, False]
+    assert move_stats(moves)["terrain_cl/demote_frac"] == pytest.approx(1 / 3)
 
 
 def test_demotion_clips_at_row_zero() -> None:
@@ -49,23 +53,24 @@ def test_demotion_clips_at_row_zero() -> None:
 
 def test_promotion_past_the_top_row_resets_to_a_random_row() -> None:
     n = 2000
-    rows, stats = next_rows(
+    rows, moves = next_rows(
         np.full(n, TOP_ROW),
         LaneOutcome(np.ones(n), np.zeros(n), np.ones(n)),
         np.random.default_rng(0),
     )
-    assert stats["terrain_cl/top_reset_frac"] == 1.0
+    assert moves.top_reset.all()
+    assert move_stats(moves)["terrain_cl/top_reset_frac"] == 1.0
     assert set(rows.tolist()) == set(range(TOP_ROW + 1))
 
 
 def test_top_row_stays_without_promotion() -> None:
-    rows, stats = next_rows(
+    rows, moves = next_rows(
         np.array([TOP_ROW]),
         outcome([0.2], [5.0], [1.0]),
         np.random.default_rng(0),
     )
     assert rows.tolist() == [TOP_ROW]
-    assert stats["terrain_cl/top_reset_frac"] == 0.0
+    assert not moves.top_reset.any()
 
 
 @pytest.mark.parametrize("kind", ["param", "grid"])
@@ -102,8 +107,10 @@ def test_advance_logs_the_rows_it_ran_then_moves() -> None:
     space = make_level_space("param", HFieldConfig(), 2, 0.1)
     lanes = TerrainLanes(space, np.random.default_rng(0), 2)
     lanes.rows = np.array([2, 4])
-    stats = lanes.advance(
+    stats, moves = lanes.advance(
         outcome([1.0, 0.0], [0.0, 0.0], [1.0, 1.0]), np.random.default_rng(0)
     )
     assert stats["terrain_cl/row_mean"] == 3.0
+    assert stats["terrain_cl/promote_frac"] == 0.5
+    assert moves.promote.tolist() == [True, False]
     assert lanes.rows.tolist() == [3, 3]

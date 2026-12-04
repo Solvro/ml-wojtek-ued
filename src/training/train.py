@@ -44,8 +44,8 @@ def iteration_log(
     regret = np.asarray(out.pop("regret"))
     out["level_roughness_m"] = float(np.mean(out.pop("lane_roughness")))
     out.update(level_composition(ctx.space, out.pop("levels")))
-    lane_keys = ("lane_success", "lane_travel", "lane_cmd_distance")
-    for key in ("lane_returns", "lane_episode_return", "score", *lane_keys):
+    # per-lane arrays stay out of the row
+    for key in [k for k in out if k.startswith("lane_")] + ["score"]:
         out.pop(key)
     scores = buffer.scores
     return {
