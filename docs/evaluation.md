@@ -58,6 +58,22 @@ on).
     `param_uniform_levels` (levels x genome).
 - SLURM: `slurm/eval_brax.sbatch` (same task layout as `brax_ued.sbatch`).
 
+### Evaluating a snapshot
+
+```bash
+snapshot_dir=run.snapshots/0123456789abcdef0123456789abcdef
+just eval "checkpoint=artifacts/checkpoints/$snapshot_dir/run_snapshot_12.snapshot" out_dir=artifacts/evals
+```
+
+Use the run's `snapshot_dir` from wandb or trace metadata for the path.
+Keep the matching `.robot.yaml` beside the policy and pass the same robot,
+gains, scale, network, arena, level space, backend, threshold and level
+length used for training. With the default name the example writes
+`run_snapshot_12_eval.{json,npz}`. Final policies use
+`<run>_final_eval`. The paper results loader reads only final names ending
+in `_seed<N>_final_eval`, and the eval script rejects that suffix for a
+snapshot.
+
 ## Sim2sim
 
 Entry point `scripts/eval_sim2sim.py`; code in `src/evaluation/sim2sim.py`

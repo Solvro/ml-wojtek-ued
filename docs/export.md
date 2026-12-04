@@ -31,7 +31,7 @@ in one file:
 |---|---|---|
 | `defaults` | `override /robot`, `/mode`, `/level_space` | the option names; they must match the values below (`robot.name`, the `mode` switches, `level_space.kind`). A group choice on the CLI (`robot=go1`, `mode=sfl`) is refused by `train-export`: the file's values win over the option, so edit them (`mode.score=learnability` as a value override works) |
 | robot | `robot.name` | wojtek, go1, barkour, spot, go2 |
-| run | `name`, `seed`, `backend`, `num_timesteps`, `checkpoint_dir`, `curriculum_trace`, `export_dir`, wandb `entity` / `project` / `tags` | `name` names the wandb run, the checkpoint and `artifacts/export/<name>/` |
+| run | `name`, `seed`, `backend`, `num_timesteps`, `checkpoint_dir`, `num_snapshots`, `curriculum_trace`, `export_dir`, wandb `entity` / `project` / `tags` | `name` names the wandb run, the checkpoint and `artifacts/export/<name>/` |
 | training levels | `num_lanes`, `envs_per_lane`, `level_steps`, `min_travel`, `eval_*` | `level_steps` is a multiple of `ppo.unroll_length` |
 | terrain | `arena.*`, `level_space.*` | difficulty envelope: `arena.amplitude`, `coarse_n`, `pad_*`, ..., `level_space.kind`, ACCEL edit strength |
 | UED algorithm | `mode.*` | the switches `curriculum`, `mutation`, `score`, `generator`, `bc` (allowed options in the comments), then the numeric parameters (`replay_prob`, `buffer_size`, `generator_scale`, `grow_max`, PAIRED / BC settings) and the Terrain-CL control fields (`donor`, `schedule_start`, `schedule_end`) |

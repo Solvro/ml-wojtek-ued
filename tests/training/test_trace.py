@@ -11,9 +11,15 @@ from config.hfield_config import HFieldConfig
 from hfield.level_space import LevelSpace, make_level_space
 from training import curricula
 from training import trace as trace_module
+from training.evaluate import EvalBatch
 from training.terrain_cl import TOP_ROW, TerrainLanes
 from training.trace import (
+    ANTAGONIST,
+    EPISODES,
+    FALLS,
     LANE_KEYS,
+    LINEAGE,
+    SNAPSHOTS,
     CurriculumTrace,
     TraceRecorder,
     load_trace,
@@ -342,3 +348,91 @@ def test_saved_trace_has_the_umask_mode(
     finally:
         os.umask(previous)
     assert path.stat().st_mode & 0o777 == 0o666 & ~umask
+
+
+def capture_recorder() -> TraceRecorder:
+    rng = np.random.default_rng(42)
+    space = space_of("param")
+    recorder = TraceRecorder(
+        {"mode": {"curriculum": "paired_evo"}}, None, False
+    )
+    levels = space.uniform(rng, 3)
+    for it in range(2):
+        out = lane_outputs(levels, rng)
+        out.update(
+            replay=it,
+            lane_level_id=np.arange(3),
+            lane_parent_id=np.array([-1, -1, 0]),
+            lane_origin=np.array([0, 0, 2] if it == 0 else [1, 1, 1], "u1"),
+            lane_fall_rate=np.array([0, 0.5, 1]),
+            lane_prot_mean_return=rng.normal(size=3),
+            lane_antag_max_return=rng.normal(size=3),
+            lane_antag_success=np.array([1.0, 0.0, 0.0]),
+            lane_antag_travel=rng.uniform(size=3),
+        )
+        recorder.add(out, (it + 1) * STEPS)
+        episodes = [
+            EvalBatch(
+                d,
+                levels * d,
+                rng.random((3, 2)) < 0.5,
+                rng.normal(size=(3, 2)).astype(np.float32),
+            )
+            for d in (0.25, 0.5)
+        ]
+        recorder.add_eval(it, (it + 1) * STEPS, EVAL, episodes)
+    recorder.add_snapshot(1, 2 * STEPS)
+    return recorder
+
+
+def test_capture_round_trip_and_legacy_groups(tmp_path: Path) -> None:
+    recorder = capture_recorder()
+    trace = save_and_load(recorder, tmp_path)
+    arrays = recorder.arrays()
+    fields = (*ANTAGONIST, *LINEAGE, *FALLS, *EPISODES, *SNAPSHOTS)
+    for key in fields:
+        value = getattr(trace, key)
+        np.testing.assert_array_equal(value, arrays[key])
+        assert not value.flags.writeable
+    assert arrays["eval_levels"].shape == (2, 3, 9)
+    assert (
+        arrays["eval_travel"].shape == arrays["eval_fell"].shape == (2, 2, 3, 2)
+    )
+    np.testing.assert_array_equal(arrays["snapshot_iteration"], [1])
+    np.testing.assert_array_equal(arrays["snapshot_env_steps"], [2 * STEPS])
+    path = trace_path(tmp_path / "run.pkl")
+    rewrite(path, {key: None for key in fields})
+    legacy = load_trace(path)
+    assert all(getattr(legacy, key) is None for key in fields)
+
+
+@pytest.mark.parametrize(
+    ("field", "replacement", "match"),
+    [
+        ("lane_antag_travel", None, "without .*lane_antag_travel"),
+        ("lane_parent_id", None, "without .*lane_parent_id"),
+        ("eval_difficulties", None, "without .*eval_difficulties"),
+        ("snapshot_iteration", None, "without .*snapshot_iteration"),
+        ("lane_fall_rate", np.zeros((2, 2)), "field lane_fall_rate"),
+        ("lane_antag_success", np.zeros(2), "field lane_antag_success"),
+        ("lane_level_id", np.zeros((2, 3)), "field lane_level_id"),
+        ("eval_travel", np.zeros((2, 3, 2, 2)), "field eval_travel"),
+        ("snapshot_env_steps", np.zeros(2, int), "field snapshot_env_steps"),
+    ],
+)
+def test_capture_group_layout(
+    tmp_path: Path, field: str, replacement: np.ndarray | None, match: str
+) -> None:
+    path = tmp_path / "trace.npz"
+    capture_recorder().save(path)
+    rewrite(path, {field: replacement})
+    with pytest.raises(ValueError, match=match):
+        load_trace(path)
+
+
+def test_trace_refuses_to_pair_episodes_from_different_levels() -> None:
+    recorder = capture_recorder()
+    outcomes = np.zeros((3, 2))
+    other = EvalBatch(0.25, np.zeros((3, 9)), outcomes.astype(bool), outcomes)
+    with pytest.raises(ValueError, match="eval levels changed at iteration 2"):
+        recorder.add_eval(2, 3 * STEPS, EVAL, [other, other])

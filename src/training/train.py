@@ -4,17 +4,22 @@ from typing import Any
 
 import numpy as np
 import wandb
-from brax.io import model as brax_model
 
 from config.schema import TrainConfig, as_dict
-from robots.record import robot_record, write_record
 from training.budget import iteration_steps
 from training.buffer import LevelBuffer
 from training.build import build, check_config
 from training.context import TrainContext
 from training.curricula import PAIRED, run_iteration
-from training.evaluate import evaluate
+from training.evaluate import EvalBatch, evaluate
 from training.metrics import level_composition
+from training.provenance import run_provenance
+from training.snapshots import (
+    save_policy,
+    save_snapshot,
+    snapshot_directory,
+    snapshot_schedule,
+)
 from training.summary import SummaryWindow, TrainingSummary, write_summary
 from training.trace import TraceRecorder, trace_path
 
@@ -57,14 +62,16 @@ def iteration_log(
     }
 
 
-def make_recorder(ctx: TrainContext) -> TraceRecorder | None:
+def make_recorder(
+    ctx: TrainContext, config: dict[str, Any]
+) -> TraceRecorder | None:
     """The curriculum trace when it will be written beside the checkpoint."""
     cfg = ctx.cfg
     if not (cfg.curriculum_trace and cfg.checkpoint_dir):
         return None
     lanes = ctx.terrain or ctx.control
     columns = None if lanes is None else lanes.columns
-    return TraceRecorder(as_dict(cfg), columns, ctx.terrain is not None)
+    return TraceRecorder(config, columns, ctx.terrain is not None)
 
 
 def save_checkpoint(
@@ -76,34 +83,49 @@ def save_checkpoint(
     if not cfg.checkpoint_dir:
         return
     path = Path(cfg.checkpoint_dir) / f"{cfg.name}.pkl"
-    path.parent.mkdir(parents=True, exist_ok=True)
     # a replaced checkpoint must not keep the previous run's trace
     trace_path(path).unlink(missing_ok=True)
-    brax_model.save_params(str(path), ctx.student.inference_params())
-    write_record(path, robot_record(cfg, ctx.env.base))
+    save_policy(ctx, path)
     if summary is not None:
         write_summary(path, summary)
     if trace is not None and len(trace):
         trace.save(trace_path(path))
 
 
+def record_eval(
+    ctx: TrainContext, it: int, env_steps: int, trace: TraceRecorder | None
+) -> dict[str, float]:
+    episodes: list[EvalBatch] | None = [] if trace is not None else None
+    metrics = evaluate(ctx, np.random.default_rng(EVAL_SEED), episodes)
+    if trace is not None:
+        trace.add_eval(it, env_steps, metrics, episodes)
+    return metrics
+
+
 def train(cfg: TrainConfig, mode_name: str) -> None:
     check_config(cfg)
+    snapshots = snapshot_schedule(cfg)
+    directory = snapshot_directory(cfg.name) if snapshots else None
     launch = time.time()
     # its checks (arena, donor) fail before a wandb run exists
     ctx = build(cfg)
+    config = as_dict(cfg)
+    config["snapshot_dir"] = str(directory) if directory is not None else None
+    config["provenance"] = run_provenance(
+        ctx.env.base._backend, ctx.student.params.policy
+    )
     run = wandb.init(
         entity=cfg.entity or None,
         project=cfg.project,
         name=cfg.name,
         tags=["brax-ued", mode_name, cfg.robot.name, *cfg.tags],
-        config=as_dict(cfg),
+        config=config,
     )
     buffer = LevelBuffer(cfg.mode.buffer_size)
     steps = StepCounter(cfg)
     it, start = 0, time.time()
     window = SummaryWindow()
-    trace = make_recorder(ctx)
+    trace = make_recorder(ctx, config)
     while steps.env_steps < cfg.num_timesteps:
         out = run_iteration(ctx, buffer, it)
         steps.add(out["replay"])
@@ -122,10 +144,11 @@ def train(cfg: TrainConfig, mode_name: str) -> None:
         }
         last = steps.env_steps >= cfg.num_timesteps
         if it % cfg.eval_every == 0 or last:
-            metrics = evaluate(ctx, np.random.default_rng(EVAL_SEED))
-            log.update(metrics)
+            log.update(record_eval(ctx, it, steps.env_steps, trace))
+        if directory is not None and it in snapshots:
+            save_snapshot(ctx, directory, it)
             if trace is not None:
-                trace.add_eval(it, steps.env_steps, metrics)
+                trace.add_snapshot(it, steps.env_steps)
         run.log(log)
         rounded = {
             k: round(v, 3) if isinstance(v, float) else v

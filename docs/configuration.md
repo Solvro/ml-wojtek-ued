@@ -21,7 +21,7 @@ python src/scripts/brax_ued.py --cfg job mode=dr name=x   # print the composed c
   jax work. `???` in YAML = required on the command line.
 - **Record**: `hydra.job.chdir: false`; `hydra.run.dir` is
   `artifacts/hydra/${run_name:}` (train / eval / sim2sim; a missing
-  `name=` fails with "name is required ... pass name=<run name>") or
+  training or sim2sim `name=` fails with "name is required ... pass name=<run name>") or
   `artifacts/hydra/<entry point>/<timestamp>`; its `.hydra/config.yaml` is the
   composed config of the run. Checkpoint / eval / video paths are the
   config's own (`checkpoint_dir`, `out_dir`, `out`), relative to the launch
@@ -242,6 +242,7 @@ body; command-line overrides win. `template.yaml` is the starting point
 | `eval_levels` | `512` | uniform levels per eval difficulty |
 | `min_travel` | `1.0` | m (Wojtek units) from spawn for a success |
 | `checkpoint_dir` | `null` | no checkpoint when null; `train-export` requires it |
+| `num_snapshots` | `10` | evenly spaced inference policies in `<checkpoint_dir>/<name>.snapshots/<run-id>/`, capped at the iteration count. Zero disables snapshots |
 | `curriculum_trace` | `true` | write `<checkpoint_dir>/<name>.curriculum.npz`, the per-iteration, per-lane curriculum ([training.md](training.md#curriculum-trace)); nothing without a `checkpoint_dir` |
 | `export_dir` | `artifacts/export` | `train-export` writes `<export_dir>/<name>/` |
 | `tags` | `[]` | extra wandb tags (always: `brax-ued`, curriculum, robot) |
@@ -275,7 +276,7 @@ history ([training.md](training.md#curriculum-trace)).
 
 | field | default | meaning |
 |---|---|---|
-| `checkpoint` | `???` | the `.pkl` of a run |
+| `checkpoint` | `???` | the final `.pkl` of a run |
 | `config` | `null` | a composed config YAML (a run's `.hydra/config.yaml`, an export's `config.yaml`) whose values replace the composed ones, except `checkpoint_dir`, `export_dir`; it holds the mode, so `mode=` is not needed with it |
 
 The training config comes from `policy=<name>`, from `config=`, or from
@@ -293,8 +294,8 @@ record's `backend` is the config value.
 
 | field | default | meaning |
 |---|---|---|
-| `checkpoint` | `???` | `brax_ued.py` `.pkl` params |
-| `name` | `???` | wandb run name; `<out_dir>/<name>.{json,npz}` |
+| `checkpoint` | `???` | final `.pkl` or intermediate `.snapshot` inference params |
+| `name` | derived from `checkpoint` | `<stem>_final_eval` for final policies and `<stem>_eval` for snapshots. Used for wandb and `<out_dir>/<name>.{json,npz}` |
 | `out_dir` | `???` | |
 | `entity` / `project` | `""` / `wojtek-benchmark-iclr` | |
 | `backend` | `auto` | score on the backend the run trained on |
@@ -310,7 +311,7 @@ record's `backend` is the config value.
 
 ### `sim2sim.yaml` — `Sim2SimConfig`
 
-As `eval.yaml` minus `backend` (always jax: `CpuPhysics` steps the jax env's
+Requires an explicit `name`. As `eval.yaml` minus `backend` (always jax: `CpuPhysics` steps the jax env's
 data layout), `level_space` (always `param`), `alphas` and `tags`;
 `num_levels` `256`, `chunk_envs` `1024`.
 

@@ -10,9 +10,12 @@ from collections import defaultdict
 from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from training.evaluate import EvalBatch
 
 # per-lane float outputs of an iteration, as `run_iteration` returns them
 LANE_KEYS = (
@@ -47,6 +50,17 @@ REQUIRED = (
 )
 ROWS = ("columns", "rows")
 MOVES = tuple(MOVE_KEYS)
+LINEAGE = ("lane_level_id", "lane_parent_id", "lane_origin")
+ANTAGONIST = (
+    "lane_prot_mean_return",
+    "lane_antag_max_return",
+    "lane_antag_success",
+    "lane_antag_travel",
+)
+FALLS = ("lane_fall_rate",)
+EPISODES = ("eval_difficulties", "eval_levels", "eval_fell", "eval_travel")
+SNAPSHOTS = ("snapshot_iteration", "snapshot_env_steps")
+OPTIONAL = (ROWS, MOVES, LINEAGE, ANTAGONIST, FALLS, EPISODES, SNAPSHOTS)
 
 
 def trace_path(checkpoint: Path) -> Path:
@@ -79,6 +93,21 @@ class CurriculumTrace:
     demote: np.ndarray | None
     top_reset: np.ndarray | None
 
+    lane_level_id: np.ndarray | None = None
+    lane_parent_id: np.ndarray | None = None
+    lane_origin: np.ndarray | None = None
+    lane_prot_mean_return: np.ndarray | None = None
+    lane_antag_max_return: np.ndarray | None = None
+    lane_antag_success: np.ndarray | None = None
+    lane_antag_travel: np.ndarray | None = None
+    lane_fall_rate: np.ndarray | None = None
+    eval_difficulties: np.ndarray | None = None
+    eval_levels: np.ndarray | None = None
+    eval_fell: np.ndarray | None = None
+    eval_travel: np.ndarray | None = None
+    snapshot_iteration: np.ndarray | None = None
+    snapshot_env_steps: np.ndarray | None = None
+
     @property
     def iterations(self) -> int:
         return len(self.replay)
@@ -102,6 +131,9 @@ class TraceRecorder:
         )
         self.moves = moves
         self.steps: defaultdict[str, list[np.ndarray]] = defaultdict(list)
+        self.snapshots: list[tuple[int, int]] = []
+        self.eval_levels: np.ndarray | None = None
+        self.eval_difficulties: np.ndarray | None = None
         self.evals: list[tuple[int, int, dict[str, float]]] = []
 
     def __len__(self) -> int:
@@ -115,15 +147,41 @@ class TraceRecorder:
         steps["env_steps"].append(np.array(env_steps))
         for key in LANE_KEYS:
             steps[key].append(np.array(out[key], dtype=np.float64))
+        for name in (*FALLS, *ANTAGONIST, *LINEAGE):
+            if name in out:
+                steps[name].append(np.array(out[name]))
         if self.columns is not None:
             steps["rows"].append(np.array(out[ROW_KEY]))
         if self.moves:
             for name, key in MOVE_KEYS.items():
                 steps[name].append(np.array(out[key]))
 
+    def add_snapshot(self, iteration: int, env_steps: int) -> None:
+        self.snapshots.append((iteration, env_steps))
+
     def add_eval(
-        self, iteration: int, env_steps: int, metrics: dict[str, float]
+        self,
+        iteration: int,
+        env_steps: int,
+        metrics: dict[str, float],
+        episodes: list["EvalBatch"] | None = None,
     ) -> None:
+        if episodes is not None:
+            levels = np.stack([batch.levels for batch in episodes])
+            ds = np.array([batch.difficulty for batch in episodes])
+            if self.eval_levels is None:
+                self.eval_levels, self.eval_difficulties = levels, ds
+            elif not (
+                np.array_equal(self.eval_levels, levels)
+                and np.array_equal(self.eval_difficulties, ds)
+            ):
+                raise ValueError(
+                    f"eval levels changed at iteration {iteration}"
+                )
+            self.steps["eval_fell"].append(np.stack([b.fell for b in episodes]))
+            self.steps["eval_travel"].append(
+                np.stack([b.travel for b in episodes])
+            )
         self.evals.append((iteration, env_steps, dict(metrics)))
 
     def arrays(self) -> dict[str, np.ndarray]:
@@ -138,6 +196,11 @@ class TraceRecorder:
         out["eval_values"] = np.array(
             [[e[2][name] for name in names] for e in self.evals], float
         ).reshape(len(self.evals), len(names))
+        if self.eval_levels is not None and self.eval_difficulties is not None:
+            out["eval_levels"] = self.eval_levels
+            out["eval_difficulties"] = self.eval_difficulties
+        for column, key in enumerate(SNAPSHOTS):
+            out[key] = np.array([s[column] for s in self.snapshots], int)
         out["meta"] = np.array(self.meta)
         return out
 
@@ -176,21 +239,20 @@ def load_trace(path: Path) -> CurriculumTrace:
         missing = [name for name in REQUIRED if name not in npz.files]
         if missing:
             raise ValueError(f"{path}: missing field(s) {missing}")
-        rows = [name for name in ROWS if name in npz.files]
-        moves = [name for name in MOVES if name in npz.files]
-        for group, present in ((ROWS, rows), (MOVES, moves)):
-            if present and len(present) < len(group):
+        names = list(REQUIRED)
+        for group in OPTIONAL:
+            present = [name for name in group if name in npz.files]
+            if present and len(present) != len(group):
                 lacking = sorted(set(group) - set(present))
                 raise ValueError(
                     f"{path}: field(s) {present} without {lacking}"
                 )
-        if moves and not rows:
+            names.extend(present)
+        if MOVES[0] in names and ROWS[0] not in names:
             raise ValueError(
-                f"{path}: Terrain-CL moves {moves} without {list(ROWS)}"
+                f"{path}: Terrain-CL moves {list(MOVES)} without {list(ROWS)}"
             )
-        arrays = {
-            name: member(path, npz, name) for name in (*REQUIRED, *rows, *moves)
-        }
+        arrays = {name: member(path, npz, name) for name in names}
     check_layout(path, arrays)
     return to_trace(arrays)
 
@@ -210,6 +272,35 @@ def parse_meta(path: Path, meta: np.ndarray) -> dict[str, Any]:
     if not isinstance(config, dict):
         raise TypeError(f"{path}: field meta is not a JSON object")
     return config
+
+
+def check_field(
+    path: Path, name: str, array: np.ndarray, shape: tuple[int, ...], kinds: str
+) -> None:
+    if array.shape != shape or array.dtype.kind not in kinds:
+        raise ValueError(
+            f"{path}: field {name} is {array.dtype}{list(array.shape)}, "
+            f"expected kind {kinds!r} of shape {list(shape)}"
+        )
+
+
+def episode_layout(
+    path: Path,
+    arrays: dict[str, np.ndarray],
+    evals: int,
+    genome: tuple[int, ...],
+) -> dict[str, tuple[tuple[int, ...], str]]:
+    ds = arrays["eval_difficulties"].size
+    shape = arrays["eval_levels"].shape
+    if len(shape) < 2:
+        raise ValueError(f"{path}: field eval_levels has shape {shape}")
+    n = shape[1]
+    return {
+        "eval_difficulties": ((ds,), "f"),
+        "eval_levels": ((ds, n, *genome), "f"),
+        "eval_fell": ((evals, ds, n, 2), "b"),
+        "eval_travel": ((evals, ds, n, 2), "f"),
+    }
 
 
 def check_layout(path: Path, arrays: dict[str, np.ndarray]) -> None:
@@ -237,15 +328,17 @@ def check_layout(path: Path, arrays: dict[str, np.ndarray]) -> None:
         "rows": ((t, lanes), "iu"),
         **{key: ((t, lanes), "b") for key in MOVES},
     }
+    expected.update({key: ((t, lanes), "f") for key in (*ANTAGONIST, *FALLS)})
+    expected.update({key: ((t, lanes), "iu") for key in LINEAGE})
+    if "snapshot_iteration" in arrays:
+        count = arrays["snapshot_iteration"].size
+        expected.update({key: ((count,), "iu") for key in SNAPSHOTS})
+    if "eval_levels" in arrays:
+        expected.update(episode_layout(path, arrays, evals, genome))
     for name, array in arrays.items():
-        shape, kinds = expected[name]
-        if array.shape != shape or array.dtype.kind not in kinds:
-            raise ValueError(
-                f"{path}: field {name} is {array.dtype}{list(array.shape)}, "
-                f"expected kind {kinds!r} of shape {list(shape)}"
-            )
+        check_field(path, name, array, *expected[name])
     # the genome seeds a param level's noise: a narrower float changes it
-    for name in ("levels", "columns"):
+    for name in ("levels", "columns", "eval_levels"):
         if name in arrays and arrays[name].dtype != np.float64:
             raise ValueError(
                 f"{path}: field {name} is {arrays[name].dtype}, not float64"
@@ -264,7 +357,7 @@ def to_trace(arrays: dict[str, np.ndarray]) -> CurriculumTrace:
     arrays = {name: read_only(array) for name, array in arrays.items()}
     names = arrays["eval_names"].tolist()
     values = arrays["eval_values"]
-    terrain = {name: arrays.get(name) for name in (*ROWS, *MOVES)}
+    optional = {name: arrays.get(name) for group in OPTIONAL for name in group}
     return CurriculumTrace(
         config=frozen(json.loads(str(arrays["meta"]))),
         levels=arrays["levels"],
@@ -276,7 +369,7 @@ def to_trace(arrays: dict[str, np.ndarray]) -> CurriculumTrace:
         eval=MappingProxyType(
             {name: values[:, i] for i, name in enumerate(names)}
         ),
-        **terrain,
+        **optional,
     )
 
 
