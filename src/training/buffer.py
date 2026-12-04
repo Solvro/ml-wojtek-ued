@@ -11,6 +11,9 @@ class LevelBuffer:
         self.temperature = temperature
         self.staleness = staleness
         self.levels: list[np.ndarray] = []
+        self.level_ids = np.empty(0, dtype=np.int64)
+        self.parent_ids = np.empty(0, dtype=np.int64)
+        self.next_id = 0
         self.scores = np.zeros(0)
         self.last_seen = np.zeros(0)
         self.roughness = np.zeros(0)
@@ -27,7 +30,17 @@ class LevelBuffer:
         now: int,
         roughness: np.ndarray,
         returns: np.ndarray,
-    ) -> None:
+        parent_ids: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """Return the new levels' run-unique IDs, including any evicted."""
+        ids = np.arange(
+            self.next_id, self.next_id + len(levels), dtype=np.int64
+        )
+        self.next_id += len(levels)
+        if parent_ids is None:
+            parent_ids = np.full_like(ids, -1)
+        self.level_ids = np.concatenate([self.level_ids, ids])
+        self.parent_ids = np.concatenate([self.parent_ids, parent_ids])
         self.levels.extend(levels)
         self.scores = np.concatenate([self.scores, scores])
         seen = np.full(len(scores), now)
@@ -37,10 +50,13 @@ class LevelBuffer:
         if len(self.levels) > self.capacity:
             keep = np.argsort(self.scores)[-self.capacity :]
             self.levels = [self.levels[i] for i in keep]
+            self.level_ids = self.level_ids[keep]
+            self.parent_ids = self.parent_ids[keep]
             self.scores = self.scores[keep]
             self.last_seen = self.last_seen[keep]
             self.roughness = self.roughness[keep]
             self.last_return = self.last_return[keep]
+        return ids
 
     def sample(self, rng: np.random.Generator, n: int, now: int) -> np.ndarray:
         ranks = np.empty(len(self), dtype=int)

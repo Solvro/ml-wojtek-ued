@@ -46,6 +46,7 @@ class TrainContext:
     eval_unroll: Unroll
     # ACCEL mutations queued for the next explore iteration
     children: np.ndarray
+    child_parent_ids: np.ndarray
     # Terrain-CL's lanes, None elsewhere
     terrain: TerrainLanes | None
     # a Terrain-CL control's lanes (training/controls.py), None elsewhere

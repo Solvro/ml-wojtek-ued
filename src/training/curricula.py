@@ -55,14 +55,25 @@ def run_pair(
     antagonist = run_levels(
         ctx, levels, train, student=antag, teacher=prot, bc_coef=antag_coef
     )
-    regret = paired_regret(out["lane_returns"], antagonist["lane_returns"])
+    prot_returns = out["lane_returns"]
+    antag_returns = antagonist["lane_returns"]
+    regret = paired_regret(prot_returns, antag_returns)
     prot_bc_kl = out.pop("bc_kl")
     return {
         **out,
+        **{
+            f"antag_{key}": value
+            for key, value in antagonist.items()
+            if key.startswith("ppo/")
+        },
         "score": regret,
+        "lane_prot_mean_return": prot_returns.mean(axis=1),
+        "lane_antag_max_return": antag_returns.max(axis=1),
+        "lane_antag_success": antagonist["lane_success"],
+        "lane_antag_travel": antagonist["lane_travel"],
         "paired_regret_mean": float(regret.mean()),
-        "prot_return": float(out["lane_returns"].mean()),
-        "antag_return": float(antagonist["lane_returns"].mean()),
+        "prot_return": float(prot_returns.mean()),
+        "antag_return": float(antag_returns.mean()),
         "antag_forward_vel": antagonist["forward_vel"],
         "prot_bc_kl": prot_bc_kl,
         "antag_bc_kl": antagonist["bc_kl"],
@@ -111,18 +122,40 @@ def accel_iteration(
         out = score_levels(ctx, levels, True, it, buffer.last_return[idx])
         returns = out["lane_episode_return"]
         buffer.update(idx, out["score"], it, returns)
+        level_ids = buffer.level_ids[idx]
         mutates = (Curriculum.accel, Curriculum.paired_evo)
         if cfg.mode.curriculum in mutates:
             ctx.children = np.stack([mutate(ctx, level) for level in levels])
-        return {**out, "replay": 1, **buffer.stats()}
+            ctx.child_parent_ids = level_ids
+        return {
+            **out,
+            "replay": 1,
+            "lane_level_id": level_ids,
+            "lane_parent_id": buffer.parent_ids[idx],
+            "lane_origin": np.ones(len(levels), dtype=np.uint8),
+            **buffer.stats(),
+        }
     new = explore_levels(ctx, cfg.num_lanes - len(ctx.children))
     queued = len(ctx.children)
     levels = np.concatenate([ctx.children, new]) if queued else new
+    parents = np.concatenate(
+        [ctx.child_parent_ids, np.full(len(new), -1, np.int64)]
+    )
     ctx.children = np.zeros((0, *ctx.space.shape))
+    ctx.child_parent_ids = np.empty(0, dtype=np.int64)
     out = score_levels(ctx, levels, False, it, unvisited(len(levels)))
     returns = out["lane_episode_return"]
-    buffer.add(levels, out["score"], it, out["lane_roughness"], returns)
-    return {**out, "replay": 0, **buffer.stats()}
+    level_ids = buffer.add(
+        levels, out["score"], it, out["lane_roughness"], returns, parents
+    )
+    return {
+        **out,
+        "replay": 0,
+        "lane_level_id": level_ids,
+        "lane_parent_id": parents,
+        "lane_origin": np.where(parents == -1, 0, 2).astype(np.uint8),
+        **buffer.stats(),
+    }
 
 
 def terrain_iteration(ctx: TrainContext) -> dict[str, Any]:

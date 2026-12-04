@@ -120,6 +120,7 @@ def build(cfg: TrainConfig) -> TrainContext:
         unroll=make_unroll(env, student.make_policy, dr_in_axes),
         eval_unroll=make_unroll(eval_env, student.make_policy, None),
         children=np.zeros((0, *space.shape)),
+        child_parent_ids=np.empty(0, dtype=np.int64),
         terrain=terrain,
         control=control,
     )
