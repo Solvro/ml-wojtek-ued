@@ -192,7 +192,10 @@ compared with `terrain_cl` at equal `num_timesteps`.
   env and before the wandb run), each naming the fix:
   - a donor mode without `mode.donor`; `mode.donor` on any other
     curriculum; `schedule_start` / `schedule_end` outside `[0, 1]`;
-  - a missing donor file, or one `load_trace` refuses;
+  - a missing donor file, or one `load_trace` refuses; `replay` flags
+    other than 0 and 1; a recorded `robot` that is not a mapping, or whose
+    `name` is not a robot or whose `scale` is invalid (the path and the
+    key named);
   - the donor's recorded config differs from the run's in what renders a
     genome or sizes an iteration (`controls.donor_clashes`):
     `robot.name`, the effective robot scale (`robot.scale`, else the
@@ -205,11 +208,15 @@ compared with `terrain_cl` at equal `num_timesteps`.
   - Free to differ: the student side (`ppo`, `network`,
     `mode.student_entropy_coef`, `seed`) and ACCEL's mutation strength
     (`level_space.n_edits`, `edit_scale`), which no control uses.
-- Seeds: a `cl_yoked` run at its donor's `seed` reproduces the donor: the
-  curriculum's numpy rng does not feed the student, so the jax key stream
-  and every logged training and eval value (Terrain-CL's move stats aside)
-  equal the donor's. That is a determinism check (the CPU smoke test holds
-  it exactly), not an error; for the experiment the seeds must differ
+- Seeds: a `cl_yoked` run at its donor's `seed` reproduces the donor's
+  student: the curriculum's numpy rng does not feed it, so the jax key
+  stream, the policy and the lane outcomes equal the donor's. On a
+  Terrain-CL donor with the same student and eval settings every logged
+  training and eval value does too (Terrain-CL's move stats aside); on a
+  buffered donor (ACCEL, PLR, PAIRED+Evo) the buffer metrics are absent or
+  differ, since Yoked keeps no buffer. That is a determinism check (the CPU
+  smoke test holds it exactly on a Terrain-CL donor), not an error; for the
+  experiment the seeds must differ
   (`slurm/brax_ued.sbatch` shifts the donor's seed,
   [slurm.md](slurm.md#task-layout)).
 - Logged: `terrain_cl/row_mean`, `/row_p10`, `/row_p90` of the rows run, as
