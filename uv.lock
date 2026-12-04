@@ -1897,6 +1897,8 @@ dependencies = [
     { name = "pandas" },
     { name = "playground" },
     { name = "rliable" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "scipy", version = "1.18.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "wandb" },
     { name = "warp-lang" },
 ]
@@ -1930,6 +1932,8 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0.0" },
     { name = "rliable", specifier = "==1.2.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.16.2" },
+    { name = "scipy", marker = "python_full_version < '3.12'", specifier = "==1.17.1" },
+    { name = "scipy", marker = "python_full_version >= '3.12'", specifier = "==1.18.0" },
     { name = "wandb", specifier = ">=0.28.2" },
     { name = "warp-lang", specifier = "==1.13.0" },
 ]

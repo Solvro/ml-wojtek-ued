@@ -50,9 +50,9 @@ just paper-tables eval_dir=<evals> \
 
 ## Paper statistics
 
-Entry point `scripts/paper_stats.py`; code in `src/paper/stats.py`,
-`stats_plots.py`. The rliable protocol (Agarwal et al. 2021) via the
-`rliable` package.
+The `scripts/paper_stats.py` entry point runs the rliable protocol
+(Agarwal et al. 2021) in `src/paper/stats.py` and `stats_plots.py`,
+and per-robot Welch contrasts in `src/paper/contrasts.py`.
 
 ```sh
 just paper-stats eval_dir=<evals>
@@ -115,6 +115,45 @@ just paper-stats eval_dir=<evals>
   robots), mostly the 144 IQM / mean bootstraps (`reps`). 10000 resamples
   move no CI end by more than 0.003 against 50000 (rliable's default);
   with 5 seeds a per-robot bootstrap has only 126 distinct resamples.
+
+### Per-robot method contrasts
+
+`contrasts.json` and the bare booktabs table `contrasts.tex` report the raw
+mean difference for each configured pair, robot and metric. Positive values
+favour the first method. Each method contributes every seed with a finite
+score, even when the methods have different seed counts. The JSON records
+the two counts and means, and lists missing comparisons under `skipped`.
+The contrast files are written before rliable normalisation, so they are
+available even when every method on a robot has the same mean.
+
+- `different` means the two-sided Welch test gives `p < 0.05`. The table
+  reports the difference and its 95 % confidence interval.
+- `equivalent` means the larger of the two one-sided Welch p-values
+  (`tost_p`) is below 0.05. The corresponding 90 % confidence interval
+  lies strictly inside the preset bounds (default ±0.03, three success
+  percentage points).
+- Both flags can hold when a small difference is estimated precisely.
+  When both tests run and neither flag holds, the result is inconclusive.
+  A group with a single seed yields counts, means and the difference only.
+  When both sample variances are zero, both intervals collapse to the
+  observed difference. The limiting two-sided p-value is 1 for a tie and
+  0 otherwise. TOST gives 0 inside the margin, 0.5 on it and 1 outside.
+
+To include learning speed, pass the history dump from the figures recipe.
+
+```sh
+just paper-figures dump_history=artifacts/paper/history.json
+just paper-stats eval_dir=<evals> history=artifacts/paper/history.json
+```
+
+- `auc/eval/d0.25/success_rate` and `auc/eval/d0.5/success_rate` are mean
+  success during training. Each robot uses one step budget for all methods
+  and seeds, from zero to the earliest last evaluation among its loaded
+  runs with usable history (`auc_end_steps` in the JSON).
+- Each run uses its first score through the first evaluation, then linear
+  interpolation between measured scores. Trapezoidal integration includes
+  the interpolated endpoint and divides by the shared step budget, giving
+  a success fraction. A missing history file skips the AUC metrics.
 
 ## Paper figures
 
