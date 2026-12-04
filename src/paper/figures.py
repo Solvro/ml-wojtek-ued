@@ -38,6 +38,7 @@ SMOOTH = 9
 _TAB10 = plt.get_cmap("tab10")
 _EXTRA = ("black", "goldenrod", "darkviolet", "darkslategray")
 _CONTROLS = ("lightcoral", "salmon", "firebrick", "maroon")
+CONTROL_LABELS = {label for m, label in METHODS.items() if m.startswith("cl_")}
 COLORS = dict(
     zip(
         METHODS,
@@ -126,6 +127,32 @@ def _band(ax: Any, grid: np.ndarray, ys: np.ndarray, method: str) -> None:
     )
 
 
+def _legend(fig: Any, axes: Any, bottom: float, **pad: float) -> None:
+    """The methods legend under the axes. The benchmark's methods alone:
+    seven columns in the bottom `bottom` of the figure. With Terrain-CL's
+    controls: as many columns (at most seven) as fit the figure's width,
+    and the height they take."""
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    ncol = 7
+    legend = fig.legend(
+        handles, labels, loc="lower center", ncol=ncol, fontsize=8
+    )
+    if CONTROL_LABELS.isdisjoint(labels):
+        fig.tight_layout(rect=(0, bottom, 1, 1), **pad)
+        return
+    renderer = fig.canvas.get_renderer()
+    while (
+        ncol > 1 and legend.get_window_extent(renderer).width > fig.bbox.width
+    ):
+        legend.remove()
+        ncol -= 1
+        legend = fig.legend(
+            handles, labels, loc="lower center", ncol=ncol, fontsize=8
+        )
+    height = legend.get_window_extent(renderer).height / fig.bbox.height
+    fig.tight_layout(rect=(0, max(bottom, height + 0.01), 1, 1), **pad)
+
+
 def plot_curves(
     history: dict[str, Any], prefixes: dict[str, str], out: Path
 ) -> None:
@@ -151,9 +178,7 @@ def plot_curves(
             ax.set_ylabel("success (%)", fontsize=8)
             ax.tick_params(labelsize=7)
             ax.grid(alpha=0.3)
-    handles, labels = axes[0, 0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="lower center", ncol=7, fontsize=8)
-    fig.tight_layout(rect=(0, 0.1, 1, 1))
+    _legend(fig, axes, 0.1)
     fig.savefig(out / "curves.pdf")
     plt.close(fig)
 
@@ -196,9 +221,7 @@ def plot_composition(
                 ax.set_ylabel(ROBOT_LABEL[robot], fontsize=9)
             if i == len(robots) - 1:
                 ax.set_xlabel("env steps (M)", fontsize=7)
-    handles, labels = axes[0, 0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="lower center", ncol=7, fontsize=8)
-    fig.tight_layout(rect=(0, 0.06, 1, 1), w_pad=0.3)
+    _legend(fig, axes, 0.06, w_pad=0.3)
     fig.savefig(out / "composition.pdf")
     plt.close(fig)
 
