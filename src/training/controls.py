@@ -163,11 +163,27 @@ def load_donor(cfg: TrainConfig, space: LevelSpace) -> CurriculumTrace | None:
     return donor
 
 
-def recorded_robot(config: Mapping[str, Any]) -> RobotConfig:
+def recorded_robot(config: Mapping[str, Any], path: Path) -> RobotConfig:
     """The robot a trace's run used, as far as the terrain and the level
     length depend on it."""
-    robot = config.get("robot", {})
-    return RobotConfig(name=Robot(robot.get("name")), scale=robot.get("scale"))
+    robot = config.get("robot")
+    if not isinstance(robot, Mapping) or robot.get("name") not in set(Robot):
+        key, value = "robot", robot
+        if isinstance(robot, Mapping):
+            key, value = "robot.name", robot.get("name")
+        raise ValueError(
+            f"mode.donor={path}: its meta has {key}={value!r}, not one of "
+            f"{', '.join(Robot)}: use a donor trace that train() wrote"
+        )
+    recorded = RobotConfig(name=Robot(robot["name"]), scale=robot.get("scale"))
+    try:
+        robot_scale(recorded)
+    except (TypeError, ValueError) as error:
+        raise ValueError(
+            f"mode.donor={path}: its meta robot.scale: {error}; use a donor "
+            "trace that train() wrote"
+        ) from None
+    return recorded
 
 
 def thawed(value: Any) -> Any:
@@ -180,7 +196,7 @@ def thawed(value: Any) -> Any:
 
 
 def donor_clashes(
-    cfg: TrainConfig, space: LevelSpace, donor: CurriculumTrace
+    cfg: TrainConfig, space: LevelSpace, donor: CurriculumTrace, path: Path
 ) -> list[str]:
     """What renders a genome or sizes an iteration differently in the
     donor and this run: robot and its effective scale, level space kind and
@@ -188,7 +204,7 @@ def donor_clashes(
     level. Student-side settings (`ppo`, `network`, entropy, seed) may
     differ."""
     config, run = donor.config, as_dict(cfg)
-    robot = recorded_robot(config)
+    robot = recorded_robot(config, path)
     _, lanes, *shape = donor.levels.shape
     # field -> (donor's, this run's)
     pairs = {
@@ -221,7 +237,13 @@ def check_donor(
     cfg: TrainConfig, space: LevelSpace, donor: CurriculumTrace, path: Path
 ) -> None:
     config, curriculum = donor.config, cfg.mode.curriculum
-    clashes = donor_clashes(cfg, space, donor)
+    flags = sorted({int(v) for v in np.unique(donor.replay)} - {0, 1})
+    if flags:
+        raise ValueError(
+            f"mode.donor={path}: field replay holds {flags}, not 0/1 train "
+            "flags: use a donor trace that train() wrote"
+        )
+    clashes = donor_clashes(cfg, space, donor, path)
     if clashes:
         raise ValueError(
             f"mode.donor={path} does not match this run (donor vs run: "

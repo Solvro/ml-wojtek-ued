@@ -1,3 +1,4 @@
+import json
 import math
 from collections.abc import Callable
 from pathlib import Path
@@ -502,6 +503,59 @@ def test_load_donor_announces_a_longer_donor(
         note = capsys.readouterr().out
         assert "holds 40 iterations; this run executes 20" in note
         assert f"{mode} uses the donor's first 20 only" in note
+
+
+def test_load_donor_rejects_replay_flags_off_0_1(
+    compose_cfg: Compose, tmp_path: Path
+) -> None:
+    cfg = run_cfg(compose_cfg, "accel")
+    levels = np.full((ITERATIONS, LANES, 9), 0.5)
+    flags = np.ones(ITERATIONS, int)
+    flags[[0, 3]] = [-1, 2]
+    path = tmp_path / "accel.curriculum.npz"
+    write_trace(path, cfg, levels, replay=flags)
+    run = run_cfg(compose_cfg, "cl_yoked", f"mode.donor={path}")
+    with pytest.raises(
+        ValueError, match=r"field replay holds \[-1, 2\]"
+    ) as error:
+        load_donor(run, train_space(run))
+    assert str(path) in str(error.value)
+
+
+def rewrite_robot(path: Path, robot: Any) -> None:
+    """Replace the trace's recorded `robot` (None drops `robot.name`)."""
+    with np.load(path) as npz:
+        arrays = {name: npz[name] for name in npz.files}
+    meta = json.loads(str(arrays["meta"]))
+    if robot is None:
+        del meta["robot"]["name"]
+    else:
+        meta["robot"] = robot
+    arrays["meta"] = np.array(json.dumps(meta))
+    with path.open("wb") as file:
+        np.savez(file, **arrays)
+
+
+@pytest.mark.parametrize(
+    ("robot", "match"),
+    [
+        (None, "robot.name=None, not one of wojtek"),
+        ({"name": "atlas"}, "robot.name='atlas', not one of"),
+        ("go1", "robot='go1', not one of"),
+        ({"name": "go1", "scale": -1.0}, "robot.scale: robot.scale=-1.0"),
+    ],
+)
+def test_load_donor_names_malformed_robot_metadata(
+    compose_cfg: Compose, tmp_path: Path, robot: Any, match: str
+) -> None:
+    path = tmp_path / "d.curriculum.npz"
+    terrain_donor(compose_cfg, path)
+    rewrite_robot(path, robot)
+    run = run_cfg(compose_cfg, "cl_yoked", f"mode.donor={path}")
+    with pytest.raises(ValueError, match=match) as error:
+        load_donor(run, train_space(run))
+    assert str(path) in str(error.value)
+    assert "use a donor trace that train() wrote" in str(error.value)
 
 
 def test_load_donor_names_a_missing_file(
