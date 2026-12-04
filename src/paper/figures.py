@@ -32,10 +32,30 @@ HISTORY_WORKERS = 16
 # composition is logged every iteration and PLR alternates replay and new
 # levels, so it is smoothed with a running mean over this many grid points
 SMOOTH = 9
-# tab10 has ten colours for fourteen methods; the PAIRED family is dashed
+# tab10 has ten colours for fourteen methods; the PAIRED family is dashed.
+# Terrain-CL's controls (after Terrain-CL in METHODS) take shades of its
+# red and are dotted, so the other methods keep their colours
 _TAB10 = plt.get_cmap("tab10")
 _EXTRA = ("black", "goldenrod", "darkviolet", "darkslategray")
-COLORS = dict(zip(METHODS, [*map(_TAB10, range(10)), *_EXTRA], strict=True))
+_CONTROLS = ("lightcoral", "salmon", "firebrick", "maroon")
+COLORS = dict(
+    zip(
+        METHODS,
+        [
+            *map(_TAB10, range(4)),
+            *_CONTROLS,
+            *map(_TAB10, range(4, 10)),
+            *_EXTRA,
+        ],
+        strict=True,
+    )
+)
+
+
+def line_style(method: str) -> str:
+    if method.startswith("paired"):
+        return "--"
+    return ":" if method.startswith("cl_") else "-"
 
 
 def _scan(run: Any, keys: tuple[str, ...]) -> dict[str, list[float]]:
@@ -97,7 +117,7 @@ def _smooth(ys: np.ndarray) -> np.ndarray:
 
 def _band(ax: Any, grid: np.ndarray, ys: np.ndarray, method: str) -> None:
     color = COLORS[method]
-    style = "--" if method.startswith("paired") else "-"
+    style = line_style(method)
     ax.plot(
         grid, ys.mean(axis=0), style, color=color, lw=1.2, label=METHODS[method]
     )
