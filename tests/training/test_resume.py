@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from config.schema import as_dict
+from paper.runs import load_runs
 from training.buffer import LevelBuffer
 from training.build import train_space
 from training.context import KeyStream, Streams, TrainContext
@@ -57,6 +58,7 @@ def test_fraction_targets_cross_env_budget(
         ("mode=paired", "antagonist"),
         ("seed=13", "seed"),
         ("name=parent", "name"),
+        ("name=ued_go1_terrain_cl_seed1", "_fork_<intervention>"),
     ],
 )
 def test_refused_forks(
@@ -93,6 +95,26 @@ def test_compatible_forks(
     assert replaces_curriculum(as_dict(parent), child) == override.startswith(
         "mode="
     )
+
+
+def test_paper_skips_the_fork_evaluation(
+    compose_cfg: Callable[..., Any], tmp_path: Path
+) -> None:
+    parent = compose_cfg(
+        "train", "mode=terrain_cl", "name=ued_go1_terrain_cl_seed0"
+    )
+    fork = compose_cfg(
+        "train",
+        "mode=terrain_cl",
+        f"name={parent.name}_fork_lower_lr",
+        "fork_from=state",
+    )
+    check_request(as_dict(parent), fork)
+    for name in (parent.name, fork.name):
+        (tmp_path / f"{name}_final_eval.json").write_text("{}")
+        np.savez(tmp_path / f"{name}_final_eval.npz")
+    runs = load_runs(tmp_path, "go1", "ued_go1")
+    assert [(run.method, run.seed) for run in runs] == [("terrain_cl", 0)]
 
 
 def test_rng_round_trip() -> None:

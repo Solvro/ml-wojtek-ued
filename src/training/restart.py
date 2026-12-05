@@ -1,6 +1,7 @@
 """Compatibility of an explicit restart or counterfactual fork."""
 
 import os
+import re
 from collections.abc import Iterator
 from typing import Any
 
@@ -28,6 +29,12 @@ def check_request(parent: dict[str, Any], cfg: TrainConfig) -> None:
         intent = f"resume={cfg.resume}"
     else:
         intent = f"fork_from={cfg.fork_from}"
+        if re.search(r"_seed\d+\Z", cfg.name):
+            raise ValueError(
+                f"{intent}: name={cfg.name!r} is reserved for an independent "
+                "run. Name the fork <parent>_fork_<intervention>, e.g. "
+                f"{parent['name']}_fork_lower_lr"
+            )
         if os.path.normpath(cfg.name) == os.path.normpath(parent["name"]):
             raise ValueError(
                 f"{intent}: choose a name distinct from the parent"

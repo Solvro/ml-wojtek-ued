@@ -264,10 +264,11 @@ just train mode=terrain_cl name=parent_fork_lower_lr checkpoint_dir=artifacts/ch
   differ. The CPU acceptance tests compare the uninterrupted and restarted
   policy bytes, trace measurements and non-timing wandb rows exactly.
 - **Fork.** `fork_from` requires the parent's seed, a distinct run name and
-  budget remaining after the saved iteration. Append the intervention
-  after the parent's seed, e.g. `ued_go1_terrain_cl_seed2_fork_lower_lr`.
-  The paper tooling's `<prefix>_<method>_seed<k>` pattern excludes this
-  suffix, so the fork cannot count as another independent seed.
+  budget remaining after the saved iteration. Names ending in `_seed<k>`
+  are reserved for independent runs and fail at fork startup. Use
+  `<parent>_fork_<intervention>`, e.g. `ued_go1_terrain_cl_seed2_fork_lower_lr`.
+  Evaluate it as `<fork name>_final_eval`, keeping the intervention suffix.
+  The paper loader matches only `<prefix>_<method>_seed<k>_final_eval`.
   Both students keep their policy, value function, Adam moments and
   observation normalizer when the target needs them. A single-student
   target continues the PAIRED protagonist. The random streams, counters,
