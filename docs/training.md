@@ -248,48 +248,68 @@ path identifies the exact restart point.
 ```bash
 just train mode=terrain_cl name=parent checkpoint_dir=artifacts/checkpoints
 # STATE is a trusted .state file printed by the run above.
-just train mode=terrain_cl name=continued checkpoint_dir=artifacts/checkpoints "resume=$STATE"
-just train mode=cl_yoked name=yoked checkpoint_dir=artifacts/checkpoints "resume=$STATE" \
+just train mode=terrain_cl name=parent checkpoint_dir=artifacts/checkpoints "resume=$STATE"
+just train mode=cl_yoked name=parent_fork_yoked checkpoint_dir=artifacts/checkpoints "fork_from=$STATE" \
   mode.donor=artifacts/checkpoints/parent.curriculum.npz
-just train mode=terrain_cl name=lower_lr checkpoint_dir=artifacts/checkpoints "resume=$STATE" \
+just train mode=terrain_cl name=parent_fork_lower_lr checkpoint_dir=artifacts/checkpoints "fork_from=$STATE" \
   ppo.learning_rate=0.0001
 ```
 
-- **Resume.** Supply the original training settings. The saved Hydra config
-  determines compatibility. Each student's policy, value function, Adam
-  moments, and observation normalizer resume along with the JAX key stream,
-  NumPy generator, counters, summary window and trace. The curriculum
-  continues with its rows and columns, replay buffer (including returns,
-  scores, ages and lineage), queued children and parents, donor control
-  inputs or PAIRED adversary. A resumed control can use the copy of the
-  donor data in the state even if the donor trace has moved. The CPU
-  acceptance tests compare the uninterrupted and resumed policy bytes,
-  trace measurements and non-timing wandb rows exactly.
-- **Fork.** A change in the training config, including PPO or entropy,
-  constructs the new curriculum at the saved iteration with the saved
-  random streams. Both students continue when both are needed. A
-  single-student target continues the PAIRED protagonist. The summary and
-  counters include the parent prefix. Donor controls use the donor at the
-  absolute iteration. Scheduled controls use cumulative budget progress.
-  Trace metadata `fork` gives the next iteration, source state path and
-  parent run name. Wandb records the child configuration.
+- **Restart.** `resume` continues the saved configuration, including its
+  name, seed, evaluation and save schedules. Only `checkpoint_dir` and
+  `export_dir` may change. The two state-file options describe the current
+  invocation. Supply at most one. A mismatch lists each differing key and
+  its saved and requested values before the training environment is built.
+  A restart warns when the saved and running revisions are both known and
+  differ. The CPU acceptance tests compare the uninterrupted and restarted
+  policy bytes, trace measurements and non-timing wandb rows exactly.
+- **Fork.** `fork_from` requires the parent's seed, a distinct run name and
+  budget remaining after the saved iteration. Append the intervention
+  after the parent's seed, e.g. `ued_go1_terrain_cl_seed2_fork_lower_lr`.
+  The paper tooling's `<prefix>_<method>_seed<k>` pattern excludes this
+  suffix, so the fork cannot count as another independent seed.
+  Both students keep their policy, value function, Adam moments and
+  observation normalizer when the target needs them. A single-student
+  target continues the PAIRED protagonist. The random streams, counters,
+  summary window and trace prefix carry over. Trace metadata `fork`
+  records the next iteration, source state path and parent name.
+- **Curriculum continuity.** A student-side change (`ppo.*`,
+  `mode.student_entropy_coef`, or the BC settings) keeps the parent's
+  lanes, buffer with scores, returns and lineage, queued children and
+  PAIRED adversary. The following differences rebuild the curriculum
+  from the saved random streams at the saved iteration:
+  - A different `mode.curriculum`.
+  - For ACCEL, PLR and PAIRED+Evo, a change to `mode.replay_prob`,
+    `buffer_size` or `score`. For ACCEL and PAIRED+Evo this also includes
+    `mode.mutation`, `generator`, `grow_max` for grow mutations,
+    `generator_scale` for the easy generator, or `level_space.n_edits`
+    and `level_space.edit_scale`.
+  - For DR-Easy, `mode.generator_scale`. For learned PAIRED,
+    `mode.latent_dim`, `gen_learning_rate` or `gen_entropy_coef`.
+  - For donor controls, `mode.donor`. For Scheduled, `mode.schedule_start`
+    or `mode.schedule_end`.
+  - All other compatible differences keep the curriculum. Controls use the
+    absolute iteration and the requested budget for their time schedule
+    or row histogram. Yoked reloads the donor from its saved absolute path
+    and checks its SHA-256 digest. Matched and Static retain the donor's
+    columns and rows in the state.
 - **Compatibility.** Robot configuration, network, arena, level-space kind,
-  number of lanes, envs per lane and level length must match to restore
-  the policy and interpret the history. A single-student state lacks the
-  antagonist required by PAIRED. A fork needs budget remaining after the
-  saved iteration. Enabling tracing requires an existing trace prefix.
+  lane count, envs per lane and level length must match. A single-student
+  state lacks the antagonist required by PAIRED. Enabling tracing requires
+  a saved trace prefix.
 - **Outputs.** Each invocation starts a new wandb run under `name`.
   Its wandb step is the absolute iteration.
-  Renaming a run or changing tracking, output paths or save schedules
-  preserves the training trajectory. Use a distinct name to keep both
-  final policies. Continued traces record the full level and outcome
+  Continued traces record the full level and outcome
   history. Fields belonging to only one regime, or with different fixed
   columns/eval levels, appear under `segment_0/`, `segment_1/`, etc.
   `load_trace(...).segments` exposes each segment's start iteration,
   configuration (`meta`) and those fields. Groups with common coverage
   keep their ordinary trace keys. Snapshot paths identify the policies
   from each invocation. Keep earlier snapshot files when copying a state.
-  Paths to them are recalculated relative to the new checkpoint directory.
+  Restart resolves saved references from the original absolute checkpoint
+  directory and rewrites them relative to the new output. When moving a
+  checkpoint tree, keep the old snapshot paths reachable (for example via
+  a mount or symlink).
 - **Files.** A full state is a Python pickle containing the training
   objects. Load trusted state files with the same code and package
   versions. Final `.pkl` and intermediate `.snapshot` files contain
@@ -300,17 +320,22 @@ ACCEL student, default network, 256 lanes, trace on, 512 eval levels. The
 estimate uses serialized prefixes with a full 4,000-level buffer and 256
 queued children at every save. Smaller buffers and empty queues use less.
 
-| run | completed iterations at saves | `param` | `grid` |
-|---|---|---:|---:|
-| Wojtek, 300M | 31, 62, 92 | 24 MB | 109 MB |
-| Go1, 1B | 102, 204, 306 | 43 MB | 268 MB |
+| run | completed iterations at saves | ACCEL `param` | ACCEL `grid` | Yoked donor references, all three saves¹ | Grid donor level copies avoided² |
+|---|---|---:|---:|---:|---:|
+| Wojtek, 300M | 31, 62, 92 | 24 MB | 109 MB | <0.003 MB | 128 MB |
+| Go1, 1B | 102, 204, 306 | 43 MB | 268 MB | <0.003 MB | 423 MB |
+
+¹ Donor input only, for paths under 800 bytes. Each state stores a path
+and SHA-256 digest. The student's parameters and its own trace prefix
+still contribute to total Yoked state size.
+² Three copies of the full donor levels at 123 or 407 iterations × 256
+lanes × 169 grid values × 8 bytes.
 
 Each student contributes roughly three policy checkpoints of data per save
 (parameters and two Adam moments). A full grid buffer contains 5.4 MB of
 genomes per save, plus IDs, scores, returns and timestamps. Each saved
-trace includes that iteration's entire prefix. Yoked control states also
-carry the donor levels. PAIRED stores the second student and, in learned
-PAIRED, the generator and its optimizer.
+trace includes that iteration's entire prefix. PAIRED stores the second
+student and, in learned PAIRED, the generator and its optimizer.
 
 ## Policy snapshots
 

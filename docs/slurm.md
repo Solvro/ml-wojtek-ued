@@ -69,12 +69,14 @@ RESUME=/absolute/path/to/iteration-00000062.state \
 
 The task starts a fresh wandb run and continues the saved step counters.
 The array index identifies the method and seed, so submit one task for
-each selected state file.
+each selected state file. `RESUME` requests a strict restart. A wrong method
+or seed fails at startup. For jobs likely to reach the wall-time limit,
+set denser `state_fractions` in the training config before freezing `SRC`
+and submitting the initial array.
 
 ## Per-robot budgets
 
-| robot | `RESUME` | — | full training state of the selected array task | train |
-| `NUM_TIMESTEPS` | `BACKEND` | why |
+| robot | `NUM_TIMESTEPS` | `BACKEND` | why |
 |---|---|---|---|
 | `wojtek` | `300000000` | `warp` (`auto` resolves to it on a GPU) | the default; 263k env steps/s ([training.md](training.md#throughput)) |
 | `go1`, `go2`, `barkour`, `spot` | `1000000000` | `jax` | foot contacts diverge on warp ([robots.md](robots.md)); `backend=warp` is refused |
