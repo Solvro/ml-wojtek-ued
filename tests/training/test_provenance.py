@@ -5,7 +5,9 @@ import tarfile
 from pathlib import Path
 
 import jax.numpy as jnp
+import pytest
 
+from training import provenance
 from training.provenance import SOURCE_ROOT, run_provenance, source_revision
 
 
@@ -72,3 +74,33 @@ def test_live_and_archived_commit(tmp_path: Path) -> None:
     assert source_revision(frozen) == (commit, False)
     (frozen / stamp).unlink()
     assert source_revision(frozen) == (None, None)
+
+
+@pytest.mark.parametrize("failure", ["missing_git", "git_refused"])
+def test_unknown_commit_warns_once_and_preserves_runtime(
+    failure: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # An unreadable checkout, e.g. git's shared-ownership check.
+    (tmp_path / ".git").mkdir()
+    monkeypatch.setattr(provenance, "SOURCE_ROOT", tmp_path)
+    if failure == "missing_git":
+        monkeypatch.setenv("PATH", str(tmp_path))
+    else:
+        # A .git directory without a repository makes git exit nonzero.
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    param = jnp.zeros(1)
+    facts = run_provenance("jax", {"params": param})
+    assert (facts["git_commit"], facts["git_dirty"]) == (None, None)
+    assert facts["device"] == str(param.device)
+    assert facts["versions"]["jax"]
+    assert (
+        len([r for r in caplog.records if r.name == provenance.__name__]) == 1
+    )
+    assert "commit is unknown" in caplog.text
+
+
+def test_missing_package_version_is_unknown() -> None:
+    assert provenance.installed_version("absent-quadruped-test-package") is None

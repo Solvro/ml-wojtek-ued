@@ -71,6 +71,8 @@ turned into Hydra overrides.
   build verifies the stamp, and training records it with `git_dirty=false`.
   In a checkout training obtains the revision and dirty flag from that
   checkout, including tracked changes and untracked, non-ignored files.
+  If training cannot read a revision, it logs a startup warning and
+  records null `git_commit` and `git_dirty` in wandb and the trace.
 - `conf/` and `assets/` are resolved from `SRC/..`
   ([configuration.md](configuration.md)).
 - Assets are built once by `build_assets.sbatch`; the array tasks start
