@@ -1,3 +1,4 @@
+import io
 from typing import Any, NamedTuple
 
 import equinox as eqx
@@ -38,6 +39,16 @@ class Adversary:
             lambda g, z, keys: jax.vmap(g)(z, keys)[:2]
         )
         self.step = eqx.filter_jit(self._step)
+
+    def state(self) -> bytes:
+        stream = io.BytesIO()
+        eqx.tree_serialise_leaves(stream, (self.generator, self.opt_state))
+        return stream.getvalue()
+
+    def restore(self, state: bytes) -> None:
+        self.generator, self.opt_state = eqx.tree_deserialise_leaves(
+            io.BytesIO(state), (self.generator, self.opt_state)
+        )
 
     def _loss(
         self, generator: LevelGenerator, batch: AdversaryBatch

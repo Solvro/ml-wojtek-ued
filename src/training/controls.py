@@ -5,7 +5,7 @@ results."""
 
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 
@@ -57,7 +57,14 @@ def scheduled_rows(
     return (low + (rng.random(lanes) < target - low)).astype(int)
 
 
-def row_rule(cfg: TrainConfig, donor: CurriculumTrace | None) -> RowRule:
+class ControlState(NamedTuple):
+    columns: np.ndarray | None
+    levels: np.ndarray | None
+    replay: np.ndarray | None
+    rows: np.ndarray | None
+
+
+def row_rule(cfg: TrainConfig, rows: np.ndarray | None) -> RowRule:
     curriculum, lanes = cfg.mode.curriculum, cfg.num_lanes
     if curriculum == Curriculum.cl_scheduled:
         start, end = cfg.mode.schedule_start, cfg.mode.schedule_end
@@ -69,7 +76,6 @@ def row_rule(cfg: TrainConfig, donor: CurriculumTrace | None) -> RowRule:
             return scheduled_rows(d, lanes, rng)
 
         return scheduled
-    rows = None if donor is None else donor.rows
     if rows is None:
         raise ValueError(f"mode.curriculum={curriculum} needs donor rows")
     if curriculum == Curriculum.cl_yoked:
@@ -90,21 +96,25 @@ class ControlLanes:
         space: LevelSpace,
         rng: np.random.Generator,
         donor: CurriculumTrace | None,
+        state: ControlState | None = None,
     ) -> None:
         self.space = space
-        self.columns: np.ndarray | None = None
-        if donor is None:
-            self.columns = space.uniform(rng, cfg.num_lanes)
-        elif donor.columns is not None:
-            self.columns = np.array(donor.columns)
         yoked = cfg.mode.curriculum == Curriculum.cl_yoked
-        # Yoked runs the donor's levels as stored, rows or not, and trains
-        # on the iterations the donor trained on
-        self.replayed = donor.levels if yoked and donor else None
-        self.replay = donor.replay if yoked and donor else None
-        self.rule: RowRule | None = None
-        if not (yoked and donor and donor.rows is None):
-            self.rule = row_rule(cfg, donor)
+        if state is None:
+            columns = (
+                space.uniform(rng, cfg.num_lanes)
+                if donor is None
+                else donor.columns
+            )
+            state = ControlState(
+                columns,
+                donor.levels if yoked and donor else None,
+                donor.replay if yoked and donor else None,
+                donor.rows if donor else None,
+            )
+        self.state = state
+        self.columns, self.replayed, self.replay, rows = state
+        self.rule = None if yoked and rows is None else row_rule(cfg, rows)
 
     def trains(self, it: int) -> bool:
         """Whether the student's PPO updates on iteration `it`: always,
