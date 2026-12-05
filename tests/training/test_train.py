@@ -261,7 +261,8 @@ class FakeRun:
         self.logs: list[dict[str, Any]] = []
         self.summary: dict[str, Any] = {}
 
-    def log(self, row: dict[str, Any]) -> None:
+    def log(self, row: dict[str, Any], *, step: int, commit: bool) -> None:
+        assert step == row["iteration"] and commit
         self.logs.append(row)
 
     def finish(self) -> None:

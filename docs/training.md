@@ -279,6 +279,7 @@ just train mode=terrain_cl name=lower_lr checkpoint_dir=artifacts/checkpoints "r
   antagonist required by PAIRED. A fork needs budget remaining after the
   saved iteration. Enabling tracing requires an existing trace prefix.
 - **Outputs.** Each invocation starts a new wandb run under `name`.
+  Its wandb step is the absolute iteration.
   Renaming a run or changing tracking, output paths or save schedules
   preserves the training trajectory. Use a distinct name to keep both
   final policies. Continued traces record the full level and outcome

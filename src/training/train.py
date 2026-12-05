@@ -207,7 +207,7 @@ def train(cfg: TrainConfig, mode_name: str) -> None:
             path = save_snapshot(ctx, directory, it)
             if trace is not None and path is not None:
                 trace.add_snapshot(it, steps.env_steps, path)
-        run.log(log)
+        run.log(log, step=it, commit=True)
         rounded = {
             k: round(v, 3) if isinstance(v, float) else v
             for k, v in log.items()
