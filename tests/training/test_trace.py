@@ -527,3 +527,27 @@ def test_mode_selects_lane_fields(
     del out[missing]
     with pytest.raises(KeyError, match=missing):
         recorder.add(out, 2 * STEPS)
+
+
+def test_fork_keeps_parent_moves_and_child_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recorder, outs, lanes = record_terrain_cl(space_of("param"), monkeypatch)
+    config = {
+        "mode": {"curriculum": "cl_yoked"},
+        "fork": {"iteration": ITERATIONS},
+    }
+    fork = TraceRecorder(config, lanes.columns, False)
+    fork.history = recorder.segments()
+    fork.add(outs[-1], STEPS * (ITERATIONS + 1))
+    fork.add_eval(ITERATIONS, STEPS * (ITERATIONS + 1), EVAL)
+    joined = save_and_load(fork, tmp_path)
+    assert joined.rows is not None
+    np.testing.assert_array_equal(
+        joined.rows[:ITERATIONS], recorder.arrays()["rows"]
+    )
+    assert joined.promote is None
+    np.testing.assert_array_equal(
+        joined.segments[0]["promote"], recorder.arrays()["promote"]
+    )
+    assert joined.segments[1]["start"] == ITERATIONS

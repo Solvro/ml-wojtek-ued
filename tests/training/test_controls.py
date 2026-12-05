@@ -578,3 +578,30 @@ def test_load_donor_reads_no_donor_elsewhere(compose_cfg: Compose) -> None:
     for mode in ("terrain_cl", "cl_scheduled", "dr"):
         run = run_cfg(compose_cfg, mode)
         assert load_donor(run, train_space(run)) is None
+
+
+@pytest.mark.parametrize(
+    "mode", ["cl_yoked", "cl_matched", "cl_static", "cl_scheduled"]
+)
+def test_control_state_restores_without_donor(
+    compose_cfg: Compose, tmp_path: Path, mode: str
+) -> None:
+    import pickle
+
+    path = tmp_path / "donor.curriculum.npz"
+    _, space = terrain_donor(compose_cfg, path)
+    cfg = run_cfg(compose_cfg, mode)
+    donor = None
+    if mode != "cl_scheduled":
+        cfg.mode.donor = str(path)
+        donor = load_donor(cfg, space)
+    lanes = ControlLanes(cfg, space, np.random.default_rng(42), donor)
+    path.unlink()
+    restored = ControlLanes(
+        cfg,
+        space,
+        np.random.default_rng(1),
+        None,
+        pickle.loads(pickle.dumps(lanes.state)),
+    )
+    np.testing.assert_equal(replay(lanes), replay(restored))

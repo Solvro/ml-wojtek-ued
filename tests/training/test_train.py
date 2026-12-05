@@ -564,3 +564,90 @@ def test_controls_cpu_smoke(
             np.testing.assert_array_equal(
                 trace.levels[t], space.shrink(columns, rows[t] / TOP_ROW)
             )
+
+
+@pytest.mark.slow
+@pytest.mark.usefixtures("compile_cache")
+@pytest.mark.parametrize(
+    "mode", ["terrain_cl", "accel_lp", "paired", "paired_evo", "cl_scheduled"]
+)
+def test_full_state_continues_cpu_training(
+    mode: str,
+    compose_cfg: Compose,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    def train(name: str, *overrides: str) -> FakeRun:
+        cfg = compose_cfg(
+            "train",
+            f"mode={mode}",
+            *TINY,
+            f"checkpoint_dir={tmp_path}",
+            f"name={name}",
+            "num_timesteps=2560",
+            "state_fractions=[0.5]",
+            *overrides,
+        )
+        run = FakeRun()
+        monkeypatch.setattr(train_module.wandb, "init", lambda **_: run)
+        train_module.train(cfg, mode)
+        return run
+
+    parent = train("parent")
+    (state,) = (tmp_path / "parent.states").glob("*/iteration-00000002.state")
+    resumed = train("resumed", f"resume={state}")
+    np.testing.assert_equal(
+        without_timing(resumed.logs), without_timing(parent.logs[2:])
+    )
+    assert (tmp_path / "resumed.pkl").read_bytes() == (
+        tmp_path / "parent.pkl"
+    ).read_bytes()
+    with (
+        np.load(tmp_path / "parent.curriculum.npz") as original,
+        np.load(tmp_path / "resumed.curriculum.npz") as restored,
+    ):
+        assert set(original.files) == set(restored.files)
+        for key in set(original.files) - {"meta", "snapshot_path"}:
+            np.testing.assert_array_equal(original[key], restored[key])
+        if "snapshot_path" in original.files:
+            for a, b in zip(
+                original["snapshot_path"],
+                restored["snapshot_path"],
+                strict=True,
+            ):
+                assert (tmp_path / a).read_bytes() == (
+                    tmp_path / b
+                ).read_bytes()
+    if mode == "terrain_cl":
+        fresh = train("fresh", "state_fractions=[]")
+        assert without_timing(fresh.logs) == without_timing(parent.logs)
+        assert (tmp_path / "fresh.pkl").read_bytes() == (
+            tmp_path / "parent.pkl"
+        ).read_bytes()
+        fork = train(
+            "fork",
+            f"resume={state}",
+            "mode=cl_yoked",
+            f"mode.donor={tmp_path}/parent.curriculum.npz",
+        )
+        trace = load_trace(tmp_path / "fork.curriculum.npz")
+        donor = load_trace(tmp_path / "parent.curriculum.npz")
+        assert trace.config["fork"] == {
+            "iteration": 2,
+            "state": str(state),
+            "parent": "parent",
+        }
+        np.testing.assert_array_equal(trace.levels, donor.levels)
+        expected = [
+            {k: v for k, v in row.items() if k not in MOVE_STATS}
+            for row in without_timing(parent.logs[2:])
+        ]
+        np.testing.assert_equal(without_timing(fork.logs), expected)
+
+    if mode == "paired":
+        single = train("single", f"resume={state}", "mode=dr")
+        trace = load_trace(tmp_path / "single.curriculum.npz")
+        assert trace.config["fork"]["parent"] == "parent"
+        assert "lane_antag_success" in trace.segments[0]
+        assert trace.lane_antag_success is None
+        assert single.logs[0]["sim_steps"] == parent.logs[1]["sim_steps"] + 640
