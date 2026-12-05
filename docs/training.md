@@ -262,15 +262,15 @@ just train mode=terrain_cl name=lower_lr checkpoint_dir=artifacts/checkpoints "r
   continues with its rows and columns, replay buffer (including returns,
   scores, ages and lineage), queued children and parents, donor control
   inputs or PAIRED adversary. A resumed control can use the copy of the
-  donor data in the state even if the donor trace has moved. Matching
-  settings on the same backend reproduce the uninterrupted policy, trace
-  measurements and non-timing wandb rows.
+  donor data in the state even if the donor trace has moved. The CPU
+  acceptance tests compare the uninterrupted and resumed policy bytes,
+  trace measurements and non-timing wandb rows exactly.
 - **Fork.** A change in the training config, including PPO or entropy,
   constructs the new curriculum at the saved iteration with the saved
   random streams. Both students continue when both are needed. A
   single-student target continues the PAIRED protagonist. The summary and
   counters include the parent prefix. Donor controls use the donor at the
-  absolute iteration; scheduled controls use cumulative budget progress.
+  absolute iteration. Scheduled controls use cumulative budget progress.
   Trace metadata `fork` gives the next iteration, source state path and
   parent run name. Wandb records the child configuration.
 - **Compatibility.** Robot configuration, network, arena, level-space kind,
@@ -309,7 +309,7 @@ Each student contributes roughly three policy checkpoints of data per save
 (parameters and two Adam moments). A full grid buffer contains 5.4 MB of
 genomes per save, plus IDs, scores, returns and timestamps. Each saved
 trace includes that iteration's entire prefix. Yoked control states also
-carry the donor levels; PAIRED stores the second student and, in learned
+carry the donor levels. PAIRED stores the second student and, in learned
 PAIRED, the generator and its optimizer.
 
 ## Policy snapshots

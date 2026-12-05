@@ -59,11 +59,12 @@ Training prints the path of each completed state under
 `$PDW/artifacts/brax_ued/<run>.states/<invocation>/`. Choose the highest
 `iteration-*.state` from the interrupted invocation. Resubmit its array
 index with the original environment (including `SRC`, robot, budget,
-method list, seed range and donor settings). For example, for task 4:
+method list, seed range and donor settings). To resume task 4, pass the
+state path to that submission.
 
 ```bash
-export RESUME=/absolute/path/to/iteration-00000062.state
-sbatch --array=4 --export=ALL slurm/brax_ued.sbatch
+RESUME=/absolute/path/to/iteration-00000062.state \
+  sbatch --array=4 --export=ALL slurm/brax_ued.sbatch
 ```
 
 The task starts a fresh wandb run and continues the saved step counters.
