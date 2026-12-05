@@ -66,7 +66,13 @@ turned into Hydra overrides.
 ## Frozen copy
 
 - Jobs run `$SRC/scripts/...` from a copy of `src conf assets` made with
-  `git archive`, so edits after submission do not reach queued jobs.
+  `git archive HEAD src conf assets`. Git expands the `export-subst` marker
+  in `src/training/archive-commit` with that exact revision. The asset
+  build verifies the stamp, and training records it with `git_dirty=false`.
+  In a checkout training obtains the revision and dirty flag from that
+  checkout, including tracked changes and untracked, non-ignored files.
+  If training cannot read a revision, it logs a startup warning and
+  records null `git_commit` and `git_dirty` in wandb and the trace.
 - `conf/` and `assets/` are resolved from `SRC/..`
   ([configuration.md](configuration.md)).
 - Assets are built once by `build_assets.sbatch`; the array tasks start
@@ -84,7 +90,7 @@ changes:
 | `#SBATCH --partition`, `--gres` | GPU partition / GPU type (`build_assets`, `eval_sim2sim`: a CPU partition) |
 | `#SBATCH --output`, `--error` | log directory (SLURM does not create it) |
 | `REPO` | clone with the synced `.venv` (default; job variable) |
-| `PDW` | work dir: checkpoints `artifacts/brax_ued/` (`<run>.pkl`, `.train.yaml`, `.robot.yaml`, `.curriculum.npz`), evals `runs/final_eval/`, `runs/sim2sim/` |
+| `PDW` | work dir: checkpoints `artifacts/brax_ued/` (`<run>.pkl`, `.train.yaml`, `.robot.yaml`, `.curriculum.npz`, and `<run>.snapshots/` with policy and robot-record pairs), evals `runs/final_eval/`, `runs/sim2sim/` |
 | `WB_ENTITY`, `WB_PROJECT` | wandb entity / project (`WB_PROJECT` default) (also `ENTITY`, `PROJECT` in `src/paper/runs.py`) |
 
 ## Environment the scripts export

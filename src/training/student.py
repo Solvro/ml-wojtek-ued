@@ -65,8 +65,8 @@ class Student:
         key: jax.Array,
         teacher: Teacher | None,
         bc_coef: float | None,
-    ) -> None:
-        self.params, self.opt_state, self.normalizer, _ = self.update(
+    ) -> types.Metrics:
+        self.params, self.opt_state, self.normalizer, metrics = self.update(
             self.params,
             self.opt_state,
             self.normalizer,
@@ -75,6 +75,7 @@ class Student:
             teacher=teacher,
             bc_coef=jnp.float32(bc_coef or 0.0),
         )
+        return metrics
 
     def _bc_kl(
         self,

@@ -36,6 +36,7 @@ def accel_ctx(compose_cfg: Compose, mode: str) -> Any:
         rng=np.random.default_rng(0),
         space=space,
         children=np.zeros((0, 2)),
+        child_parent_ids=np.empty(0, dtype=np.int64),
     )
 
 
@@ -79,3 +80,53 @@ def test_fresh_explore_levels_score_zero_under_lp(
     monkeypatch.setattr(curricula, "run_levels", fake_run_levels([0.3, 0.9]))
     out = curricula.accel_iteration(ctx, LevelBuffer(8), 0)
     np.testing.assert_array_equal(out["score"], [0.0, 0.0])
+
+
+def test_buffered_lineage_survives_queue_replacement_and_eviction(
+    compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx = accel_ctx(compose_cfg, "accel")
+    buffer = LevelBuffer(2)
+    scores = iter(([4, 6], [4, 6], [5, 5], [12, 10], [10, 12], [13, 14]))
+
+    def rollout(_: Any, levels: np.ndarray, train: bool) -> dict[str, Any]:
+        return {
+            "score": np.array(next(scores)),
+            "lane_episode_return": np.zeros(2),
+            "lane_roughness": np.zeros(2),
+        }
+
+    monkeypatch.setattr(curricula, "run_levels", rollout)
+    draws = iter(([0, 1], [1, 1], [0, 1]))
+    monkeypatch.setattr(buffer, "sample", lambda *_: np.array(next(draws)))
+
+    def iteration(it: int, replay: bool) -> dict[str, Any]:
+        ctx.cfg.mode.replay_prob = float(replay)
+        return curricula.accel_iteration(ctx, buffer, it)
+
+    fresh = iteration(0, False)
+    roots = fresh["lane_level_id"]
+    assert roots[0] != roots[1]
+    np.testing.assert_array_equal(fresh["lane_parent_id"], [-1, -1])
+    np.testing.assert_array_equal(fresh["lane_origin"], [0, 0])
+    first_replay = iteration(1, True)
+    np.testing.assert_array_equal(first_replay["lane_level_id"], roots)
+    np.testing.assert_array_equal(first_replay["lane_parent_id"], [-1, -1])
+    np.testing.assert_array_equal(first_replay["lane_origin"], [1, 1])
+    iteration(2, True)  # replaces the first queue with two siblings
+    children = iteration(3, False)
+    siblings = children["lane_level_id"]
+    np.testing.assert_array_equal(children["lane_parent_id"], roots[[1, 1]])
+    np.testing.assert_array_equal(children["lane_origin"], [2, 2])
+
+    # Both roots were evicted. The lower-scoring sibling is now first.
+    replay = iteration(4, True)
+    np.testing.assert_array_equal(replay["lane_level_id"], siblings[::-1])
+    np.testing.assert_array_equal(replay["lane_parent_id"], roots[[1, 1]])
+    np.testing.assert_array_equal(replay["lane_origin"], [1, 1])
+    grandchildren = iteration(5, False)
+    np.testing.assert_array_equal(
+        grandchildren["lane_parent_id"], siblings[::-1]
+    )
+    np.testing.assert_array_equal(grandchildren["lane_origin"], [2, 2])
+    assert len(set(np.r_[roots, siblings, grandchildren["lane_level_id"]])) == 6

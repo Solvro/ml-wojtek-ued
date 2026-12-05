@@ -8,11 +8,22 @@ import jax
 import numpy as np
 import pytest
 
-from training import curricula
+from config.schema import as_dict
+from evaluation.rollout import load_params
+from robots.record import read_record
+from training import curricula, snapshots
 from training import train as train_module
 from training.build import train_space
+from training.student import Student
 from training.terrain_cl import TOP_ROW
-from training.trace import LANE_KEYS, CurriculumTrace, load_trace, trace_path
+from training.trace import (
+    FALLS,
+    LANE_KEYS,
+    CurriculumTrace,
+    TraceRecorder,
+    load_trace,
+    trace_path,
+)
 
 Compose = Callable[..., Any]
 
@@ -25,6 +36,7 @@ TINY = (
     "eval_levels=2",
     "eval_every=1",
     "num_timesteps=1500",
+    "num_snapshots=2",
     "mode.buffer_size=8",
     "backend=jax",
 )
@@ -33,19 +45,25 @@ TINY = (
 @pytest.fixture(scope="module")
 def compile_cache(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
     # the variants share most of their programs (env, eval, the unroll)
+    previous = jax.config.values["jax_compilation_cache_dir"]
     jax.config.update(
-        "jax_compilation_cache_dir", str(tmp_path_factory.mktemp("jax_cache"))
+        "jax_compilation_cache_dir",
+        previous or str(tmp_path_factory.mktemp("jax_cache")),
     )
     jax.config.update("jax_persistent_cache_min_compile_time_secs", 0.0)
     yield
-    jax.config.update("jax_compilation_cache_dir", None)
+    jax.config.update("jax_compilation_cache_dir", previous)
 
 
 # wall-clock columns, the only ones that differ between identical runs
 TIMING = ("steps_per_sec", "elapsed_s")
 
 
-def run_trace(tmp_path: Path, run: "FakeRun") -> CurriculumTrace:
+def run_trace(
+    tmp_path: Path,
+    run: "FakeRun",
+    snapshot_iterations: tuple[int, ...] = (1, 2),
+) -> CurriculumTrace:
     """The trace the run `name=t` wrote, checked against its wandb rows."""
     trace = load_trace(tmp_path / "t.curriculum.npz")
     assert trace.iterations == len(run.logs)
@@ -63,24 +81,134 @@ def run_trace(tmp_path: Path, run: "FakeRun") -> CurriculumTrace:
         np.testing.assert_array_equal(values, [row[name] for row in evals])
     assert trace.levels.shape[:2] == (len(run.logs), 2)
     assert trace.score.shape == (len(run.logs), 2)
-    np.testing.assert_allclose(
-        trace.regret.mean(axis=1),
-        [row["regret_mean"] for row in run.logs],
-        rtol=1e-6,
+    # The trace stores regret in float64. The wandb mean was reduced in
+    # the rollout's dtype before conversion to a Python float.
+    rollout_dtype = (
+        np.float64 if jax.config.values["jax_enable_x64"] else np.float32
     )
+    np.testing.assert_array_equal(
+        trace.regret.astype(rollout_dtype).mean(axis=1),
+        [row["regret_mean"] for row in run.logs],
+    )
+    check_snapshots(trace, tmp_path, snapshot_iterations)
+    check_capture(trace, run.logs)
     assert trace.config["name"] == "t"
     return trace
 
 
+def check_snapshots(
+    trace: CurriculumTrace, directory: Path, iterations: tuple[int, ...]
+) -> None:
+    np.testing.assert_array_equal(trace.snapshot_iteration, iterations)
+    np.testing.assert_array_equal(
+        trace.snapshot_env_steps, trace.env_steps[list(iterations)]
+    )
+    assert set(iterations) <= set(trace.eval_iteration)
+    final = directory / "t.pkl"
+    assert trace.snapshot_path is not None
+    for iteration, relative in zip(
+        iterations, trace.snapshot_path, strict=True
+    ):
+        assert not Path(relative).is_absolute()
+        path = directory / relative
+        assert path.name == f"t_snapshot_{iteration}.snapshot"
+        assert read_record(path) == read_record(final) is not None
+        cfg: Any = SimpleNamespace(checkpoint=str(path))
+        assert len(load_params(cfg)) > 0
+    assert (
+        directory / trace.snapshot_path[-1]
+    ).read_bytes() == final.read_bytes()
+
+
+def check_eval_means(trace: CurriculumTrace) -> None:
+    np.testing.assert_array_equal(
+        trace.eval_episode_iteration, trace.eval_iteration
+    )
+    assert trace.eval_difficulties is not None and trace.eval_levels is not None
+    assert trace.eval_levels.shape == (4, 2, 9)
+    assert trace.eval_fell is not None and trace.eval_travel is not None
+    # TINY uses Wojtek's 1 m success threshold.
+    success = ~trace.eval_fell & (trace.eval_travel >= 1.0)
+    for d, difficulty in enumerate(trace.eval_difficulties):
+        tag = f"eval/d{difficulty}"
+        for metric, raw in (
+            ("mean_travel", trace.eval_travel),
+            ("fall_rate", trace.eval_fell),
+            ("success_rate", success),
+        ):
+            np.testing.assert_array_equal(
+                raw[:, d].mean(axis=(1, 2)), trace.eval[f"{tag}/{metric}"]
+            )
+
+
+def check_capture(trace: CurriculumTrace, logs: list[dict[str, Any]]) -> None:
+    check_eval_means(trace)
+    assert trace.config["provenance"]["backend"] == "jax"
+    assert trace.lane_fall_rate is not None
+    assert np.all((trace.lane_fall_rate >= 0) & (trace.lane_fall_rate <= 1))
+    assert np.all(trace.lane_success <= 1 - trace.lane_fall_rate)
+    mode = trace.config["mode"]["curriculum"]
+    paired = mode in ("paired", "paired_evo")
+    buffered = mode in ("accel", "plr", "paired_evo")
+    assert (trace.lane_level_id is not None) == buffered
+    if buffered:
+        check_lineage(trace)
+    assert (trace.lane_antag_max_return is not None) == paired
+    if paired:
+        assert trace.lane_prot_mean_return is not None
+        assert trace.lane_antag_max_return is not None
+        np.testing.assert_array_equal(
+            trace.score,
+            np.maximum(
+                trace.lane_antag_max_return - trace.lane_prot_mean_return, 0
+            ),
+        )
+    for row in logs:
+        for prefix, present in (("ppo/", True), ("antag_ppo/", paired)):
+            metrics = {k: v for k, v in row.items() if k.startswith(prefix)}
+            if present and row["replay"]:
+                for key in ("policy_loss", "v_loss", "entropy_loss"):
+                    assert math.isfinite(metrics[prefix + key])
+            else:
+                assert not metrics
+
+
+def check_lineage(trace: CurriculumTrace) -> None:
+    # Seed 34 at replay_prob=0.5 explores, replays both distinct levels,
+    # then explores one child per replayed lane.
+    ids, parents, origins = (
+        trace.lane_level_id,
+        trace.lane_parent_id,
+        trace.lane_origin,
+    )
+    assert ids is not None and parents is not None and origins is not None
+    np.testing.assert_array_equal(trace.replay, [0, 1, 0])
+    np.testing.assert_array_equal(origins, [[0, 0], [1, 1], [2, 2]])
+    assert (parents[:2] == -1).all()
+    assert len(set(ids[[0, 2]].ravel())) == 4
+    assert set(ids[0]) == set(ids[1])
+    initial = dict(zip(ids[0], trace.levels[0], strict=True))
+    for level_id, genome in zip(ids[1], trace.levels[1], strict=True):
+        np.testing.assert_array_equal(genome, initial[level_id])
+    np.testing.assert_array_equal(parents[2], ids[1])
+    # Param mutations preserve the parent's terrain-noise seed.
+    np.testing.assert_array_equal(
+        trace.levels[2, :, -1], trace.levels[1, :, -1]
+    )
+
+
 def test_replaced_checkpoint_keeps_no_other_runs_trace(
-    compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    compose_cfg: Compose,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     def save_params(path: str, params: Any) -> None:
         Path(path).write_text(str(params))
 
-    monkeypatch.setattr(train_module.brax_model, "save_params", save_params)
-    monkeypatch.setattr(train_module, "robot_record", lambda *_: None)
-    monkeypatch.setattr(train_module, "write_record", lambda *_: None)
+    monkeypatch.setattr(snapshots.brax_model, "save_params", save_params)
+    monkeypatch.setattr(snapshots, "robot_record", lambda *_: None)
+    monkeypatch.setattr(snapshots, "write_record", lambda *_: None)
     checkpoint = tmp_path / "t.pkl"
 
     def save(
@@ -99,9 +227,9 @@ def test_replaced_checkpoint_keeps_no_other_runs_trace(
         ctx: Any = SimpleNamespace(
             cfg=cfg, env=env, student=student, terrain=None, control=None
         )
-        recorder = train_module.make_recorder(ctx)
+        recorder = train_module.make_recorder(ctx, as_dict(cfg))
         if recorder is not None and record:
-            lanes = {key: np.zeros(2) for key in LANE_KEYS}
+            lanes = {key: np.zeros(2) for key in (*LANE_KEYS, *FALLS)}
             recorder.add({**lanes, "levels": np.zeros((2, 9)), "replay": 1}, 1)
         train_module.save_checkpoint(ctx, None, recorder)
         assert checkpoint.read_text() == str(seed)
@@ -116,6 +244,13 @@ def test_replaced_checkpoint_keeps_no_other_runs_trace(
     assert third is not None and third.config["seed"] == 3
     # a recorder that recorded nothing publishes nothing
     assert save(4, record=False) is None
+
+    def disk_full(_recorder: TraceRecorder, _path: Path) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(TraceRecorder, "save", disk_full)
+    assert save(5) is None
+    assert "Could not save curriculum trace" in caplog.text
     assert [p.name for p in tmp_path.iterdir()] == ["t.pkl"]
 
 
@@ -129,6 +264,78 @@ class FakeRun:
 
     def finish(self) -> None:
         pass
+
+
+def observe_paired_updates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[list[dict[str, float]], list[Any]]:
+    """Keep both students' update metrics and the policy at each iteration."""
+    expected: list[dict[str, float]] = []
+    policies: list[Any] = []
+    run_iteration = train_module.run_iteration
+    train_step = Student.train_step
+
+    def observe(ctx: Any, buffer: Any, it: int) -> Any:
+        updates: dict[Student, list[Any]] = {
+            ctx.student: [],
+            ctx.antagonist: [],
+        }
+
+        def step(student: Student, *args: Any, **kwargs: Any) -> Any:
+            metrics = train_step(student, *args, **kwargs)
+            updates[student].append(jax.device_get(metrics))
+            return metrics
+
+        with monkeypatch.context() as patch:
+            patch.setattr(Student, "train_step", step)
+            result = run_iteration(ctx, buffer, it)
+        row = {}
+        for prefix, student in (
+            ("ppo", ctx.student),
+            ("antag_ppo", ctx.antagonist),
+        ):
+            first, second = updates[student]
+            for key in first:
+                row[f"{prefix}/{key}"] = float(
+                    np.mean([first[key], second[key]])
+                )
+        expected.append(row)
+        policies.append(jax.device_get(ctx.student.inference_params()))
+        return result
+
+    monkeypatch.setattr(train_module, "run_iteration", observe)
+    return expected, policies
+
+
+def check_observed_updates(
+    trace: CurriculumTrace,
+    directory: Path,
+    logs: list[dict[str, Any]],
+    expected: list[dict[str, float]],
+    policies: list[Any],
+) -> None:
+    for row, means in zip(logs, expected, strict=True):
+        assert {
+            k: v for k, v in row.items() if k.startswith(("ppo/", "antag_ppo/"))
+        } == means
+    assert (
+        trace.snapshot_iteration is not None and trace.snapshot_path is not None
+    )
+    for it, relative in zip(
+        trace.snapshot_iteration, trace.snapshot_path, strict=True
+    ):
+        cfg: Any = SimpleNamespace(checkpoint=str(directory / relative))
+        actual = load_params(cfg)
+        jax.tree.map(np.testing.assert_array_equal, actual, policies[it])
+        # A stale snapshot would contain a different, earlier policy network.
+        assert any(
+            not np.array_equal(old, new)
+            for old, new in zip(
+                jax.tree.leaves(policies[it - 1][1]),
+                jax.tree.leaves(actual[1]),
+                strict=True,
+            )
+        )
 
 
 @pytest.mark.slow
@@ -151,6 +358,15 @@ def test_paired_variant_cpu_smoke(
 ) -> None:
     run = FakeRun()
     monkeypatch.setattr(train_module.wandb, "init", lambda **_: run)
+    observed = None
+    overrides: tuple[str, ...] = ()
+    if bc == "bi":
+        # Two unrolls for each student. Evals at 0, 2, 3 move the
+        # first snapshot target (1) to 2, after a distinct PPO update.
+        overrides = ("level_steps=40", "num_timesteps=5000", "eval_every=2")
+        observed = observe_paired_updates(monkeypatch)
+    if mode_name == "paired_evo":
+        overrides = ("seed=34", "mode.replay_prob=0.5")
     cfg = compose_cfg(
         "train",
         f"mode={mode_name}",
@@ -158,10 +374,13 @@ def test_paired_variant_cpu_smoke(
         "name=t",
         f"checkpoint_dir={tmp_path}",
         *TINY,
+        *overrides,
     )
     train_module.train(cfg, mode_name)
-    assert len(run.logs) == 3
-    trace = run_trace(tmp_path, run)
+    assert len(run.logs) == (4 if observed else 3)
+    trace = run_trace(tmp_path, run, (2, 3) if observed else (1, 2))
+    if observed is not None:
+        check_observed_updates(trace, tmp_path, run.logs, *observed)
     assert trace.config["mode"]["curriculum"] == mode_name
     assert trace.rows is None
     for row in run.logs:
@@ -198,6 +417,8 @@ def test_terrain_cl_and_accel_lp_cpu_smoke(
     run = FakeRun()
     monkeypatch.setattr(train_module.wandb, "init", lambda **_: run)
     overrides = (f"mode={mode_name}", "name=t", *TINY)
+    if mode_name == "accel_lp":
+        overrides += ("seed=34", "mode.replay_prob=0.5")
     cfg = compose_cfg("train", *overrides, f"checkpoint_dir={tmp_path}")
     train_module.train(cfg, mode_name)
     assert len(run.logs) == 3
@@ -299,6 +520,8 @@ def test_controls_cpu_smoke(
     other = train("cl_yoked", "other", "seed=1", yoked)
     other_trace = load_trace(tmp_path / "other.curriculum.npz")
     np.testing.assert_array_equal(other_trace.levels, donor.levels)
+    assert other_trace.eval_levels is not None and donor.eval_levels is not None
+    np.testing.assert_array_equal(other_trace.eval_levels, donor.eval_levels)
     assert [row["reward_per_step"] for row in other.logs] != [
         row["reward_per_step"] for row in donor_run.logs
     ]

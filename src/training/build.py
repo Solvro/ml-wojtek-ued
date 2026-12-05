@@ -1,7 +1,7 @@
 import jax
 import numpy as np
 
-from config.schema import BC, Curriculum, Score, TrainConfig
+from config.schema import BC, PAIRED, Curriculum, Score, TrainConfig
 from env.factory import check_wojtek_arena, make_env, tile_reset
 from hfield.level_space import LevelSpace, make_level_space
 from hfield.tiles import TileLayout
@@ -9,7 +9,6 @@ from robots.scale import hfield_config, level_steps, min_travel, robot_scale
 from training.adversary import Adversary
 from training.context import KeyStream, TrainContext
 from training.controls import CONTROLS, ControlLanes, check_controls, load_donor
-from training.curricula import PAIRED
 from training.student import Student
 from training.terrain_cl import TerrainLanes
 from training.unroll import make_unroll
@@ -120,6 +119,7 @@ def build(cfg: TrainConfig) -> TrainContext:
         unroll=make_unroll(env, student.make_policy, dr_in_axes),
         eval_unroll=make_unroll(eval_env, student.make_policy, None),
         children=np.zeros((0, *space.shape)),
+        child_parent_ids=np.empty(0, dtype=np.int64),
         terrain=terrain,
         control=control,
     )
