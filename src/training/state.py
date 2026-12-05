@@ -100,6 +100,7 @@ class TrainingState:
     trace: TraceRecorder | None
     checkpoint_parent: Path
     commit: str | None = None
+    git_dirty: bool | None = None
 
     @classmethod
     def read(cls, cfg: TrainConfig) -> "TrainingState":
@@ -116,9 +117,11 @@ class TrainingState:
             ) from error
         if not isinstance(state, cls):
             raise TypeError(f"{option}={path} is not a full training state")
-        if state.commit is None and state.trace is not None:
+        if state.trace is not None:
             provenance = json.loads(state.trace.meta).get("provenance", {})
-            state.commit = provenance.get("git_commit")
+            state.commit = state.commit or provenance.get("git_commit")
+            if state.git_dirty is None:
+                state.git_dirty = provenance.get("git_dirty")
         check_request(state.config, cfg)
         if cfg.curriculum_trace and cfg.checkpoint_dir and state.trace is None:
             raise ValueError(
@@ -142,14 +145,20 @@ class TrainingState:
                     f"fork_from={cfg.fork_from}: would overwrite {original}"
                 )
 
-    def check_commit(self, cfg: TrainConfig, current: str | None) -> None:
-        if cfg.resume and self.commit and current and current != self.commit:
+    def check_commit(
+        self, cfg: TrainConfig, current: str | None, dirty: bool | None
+    ) -> None:
+        different = self.commit and current and current != self.commit
+        if cfg.resume and (different or self.git_dirty or dirty):
             logging.getLogger(__name__).warning(
-                "resume=%s was written by %s, running %s. Equality with the "
-                "uninterrupted run is not guaranteed.",
+                "resume=%s was written by %s (git_dirty=%s), running %s "
+                "(git_dirty=%s). Equality with the uninterrupted run "
+                "is not guaranteed.",
                 cfg.resume,
                 self.commit,
+                self.git_dirty,
                 current,
+                dirty,
             )
 
     def restore(
@@ -177,7 +186,7 @@ def save_state(
     elapsed: float,
     window: SummaryWindow,
     trace: TraceRecorder | None,
-    commit: str | None,
+    provenance: dict[str, Any],
 ) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     state = TrainingState(
@@ -191,7 +200,8 @@ def save_state(
         window,
         trace,
         directory.parent.parent.resolve(),
-        commit,
+        provenance["git_commit"],
+        provenance["git_dirty"],
     )
     path = directory / f"iteration-{counters.iteration:08d}.state"
     with atomic_file(path) as file:

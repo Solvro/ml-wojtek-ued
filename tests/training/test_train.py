@@ -10,13 +10,14 @@ import jax
 import numpy as np
 import pytest
 
-from config.schema import as_dict
+from config.schema import TrainConfig, as_dict
 from evaluation.rollout import load_params
 from robots.record import read_record
 from training import curricula, snapshots
 from training import train as train_module
 from training.build import train_space
 from training.controls import ControlLanes
+from training.state import TrainingState
 from training.student import Student
 from training.summary import read_summary
 from training.terrain_cl import TOP_ROW
@@ -618,6 +619,29 @@ def compare_continuation(
             assert shared == (it < cut)
 
 
+def check_dirty_warnings(
+    saved: TrainingState,
+    restart_cfg: TrainConfig,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    for writer_dirty, reader_dirty in (
+        (True, False),
+        (False, True),
+        (True, True),
+    ):
+        caplog.clear()
+        saved.git_dirty = writer_dirty
+        saved.check_commit(restart_cfg, saved.commit, reader_dirty)
+        assert len(caplog.records) == 1
+        assert (
+            f"written by {saved.commit} (git_dirty={writer_dirty})"
+            in caplog.text
+        )
+        assert (
+            f"running {saved.commit} (git_dirty={reader_dirty})" in caplog.text
+        )
+
+
 @pytest.mark.slow
 @pytest.mark.usefixtures("compile_cache")
 @pytest.mark.parametrize(
@@ -681,16 +705,20 @@ def test_full_state_continues_cpu_training(
     if mode == "terrain_cl":
         with state.open("rb") as file:
             saved = pickle.load(file)
-        commit = load_trace(tmp_path / "parent.curriculum.npz").config[
+        provenance = load_trace(tmp_path / "parent.curriculum.npz").config[
             "provenance"
-        ]["git_commit"]
+        ]
+        commit = provenance["git_commit"]
+        assert saved.git_dirty == provenance["git_dirty"]
         assert saved.commit == commit
         restart_cfg = compose_cfg(
             "train", "mode=terrain_cl", "name=parent", f"resume={state}"
         )
         saved.commit = commit or "test-writer-commit"
-        saved.check_commit(restart_cfg, saved.commit)
-        saved.check_commit(restart_cfg, "different-revision")
+        caplog.clear()
+        saved.git_dirty = False
+        saved.check_commit(restart_cfg, saved.commit, False)
+        saved.check_commit(restart_cfg, "different-revision", False)
         warnings = [
             r.message
             for r in caplog.records
@@ -701,6 +729,8 @@ def test_full_state_continues_cpu_training(
             and saved.commit in warnings[0]
             and "different-revision" in warnings[0]
         )
+        check_dirty_warnings(saved, restart_cfg, caplog)
+
         fresh = train("fresh", "state_fractions=[]")
         assert without_timing(fresh.logs) == without_timing(parent.logs)
         assert (tmp_path / "fresh.pkl").read_bytes() == (

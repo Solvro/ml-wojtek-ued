@@ -139,7 +139,10 @@ def start_session(
         ctx.env.base._backend, ctx.student.params.policy
     )
     if state is not None:
-        state.check_commit(cfg, config["provenance"]["git_commit"])
+        provenance = config["provenance"]
+        state.check_commit(
+            cfg, provenance["git_commit"], provenance["git_dirty"]
+        )
     if state is not None and fork:
         config["fork"] = {
             "iteration": state.counters.iteration,
@@ -240,7 +243,7 @@ def train(cfg: TrainConfig, mode_name: str) -> None:
                 time.time() - launch,
                 window,
                 trace,
-                config["provenance"]["git_commit"],
+                config["provenance"],
             )
     summary = window.summary(steps.env_steps, time.time() - launch)
     save_checkpoint(ctx, summary, trace)
