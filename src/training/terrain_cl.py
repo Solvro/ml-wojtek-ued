@@ -68,6 +68,12 @@ class TerrainLanes:
         self.columns = space.uniform(rng, lanes)
         self.rows = rng.integers(0, MAX_INIT_ROW + 1, lanes)
 
+    def state(self) -> tuple[np.ndarray, np.ndarray]:
+        return self.columns, self.rows
+
+    def restore(self, state: tuple[np.ndarray, np.ndarray]) -> None:
+        self.columns, self.rows = state
+
     def levels(self) -> np.ndarray:
         return self.space.shrink(self.columns, self.rows / TOP_ROW)
 

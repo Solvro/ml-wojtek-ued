@@ -43,6 +43,7 @@ turned into Hydra overrides.
 | `PREFIX` | `ued` | run-name prefix | all three |
 | `SPACE` | `param` | `conf/level_space` option | train, `eval_brax` |
 | `BACKEND` | `auto` | `auto` / `jax` / `warp` | train, `eval_brax` |
+| `RESUME` | — | full training state of the selected array task | train |
 | `NUM_TIMESTEPS` | `300000000` | env steps (`num_timesteps`) | train |
 | `DONOR_MODE` | `terrain_cl` | the donor controls' donor run mode | train |
 | `DONOR_SHIFT` | `1` | donor seed = this task's seed shifted cyclically by it within the array's seeds; not a multiple of `NSEEDS` | train |
@@ -51,6 +52,27 @@ turned into Hydra overrides.
 | `REPO` | `$HOME/workspace/ml-wojtek-ued` | clone with the synced `.venv` | all three |
 | `WB_PROJECT` | `wojtek-benchmark-iclr` | wandb project | all three |
 | `EVAL_DIR` | `runs/final_eval` | eval output dir under `PDW` | `eval_brax` |
+
+## Resume a timed-out array task
+
+Training prints the path of each completed state under
+`$PDW/artifacts/brax_ued/<run>.states/<invocation>/`. Choose the highest
+`iteration-*.state` from the interrupted invocation. Resubmit its array
+index with the original environment (including `SRC`, robot, budget,
+method list, seed range and donor settings). To resume task 4, pass the
+state path to that submission.
+
+```bash
+RESUME=/absolute/path/to/iteration-00000062.state \
+  sbatch --array=4 --export=ALL slurm/brax_ued.sbatch
+```
+
+The task starts a fresh wandb run and continues the saved step counters.
+The array index identifies the method and seed, so submit one task for
+each selected state file. `RESUME` requests a strict restart. A wrong method
+or seed fails at startup. For jobs likely to reach the wall-time limit,
+set denser `state_fractions` in the training config before freezing `SRC`
+and submitting the initial array.
 
 ## Per-robot budgets
 
@@ -90,7 +112,7 @@ changes:
 | `#SBATCH --partition`, `--gres` | GPU partition / GPU type (`build_assets`, `eval_sim2sim`: a CPU partition) |
 | `#SBATCH --output`, `--error` | log directory (SLURM does not create it) |
 | `REPO` | clone with the synced `.venv` (default; job variable) |
-| `PDW` | work dir: checkpoints `artifacts/brax_ued/` (`<run>.pkl`, `.train.yaml`, `.robot.yaml`, `.curriculum.npz`, and `<run>.snapshots/` with policy and robot-record pairs), evals `runs/final_eval/`, `runs/sim2sim/` |
+| `PDW` | work dir: checkpoints `artifacts/brax_ued/` (`<run>.pkl`, `.train.yaml`, `.robot.yaml`, `.curriculum.npz`, `<run>.states/`, and `<run>.snapshots/` with policy and robot-record pairs), evals `runs/final_eval/`, `runs/sim2sim/` |
 | `WB_ENTITY`, `WB_PROJECT` | wandb entity / project (`WB_PROJECT` default) (also `ENTITY`, `PROJECT` in `src/paper/runs.py`) |
 
 ## Environment the scripts export

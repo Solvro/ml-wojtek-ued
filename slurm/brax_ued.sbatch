@@ -86,6 +86,9 @@ cl_yoked | cl_matched | cl_static)
   OVERRIDES+=("mode.donor=$CKPT/$DONOR_RUN.curriculum.npz")
   ;;
 esac
+if [[ -n "${RESUME:-}" ]]; then
+  OVERRIDES+=("resume=$RESUME")
+fi
 echo "job ${SLURM_JOB_ID} task ${SLURM_ARRAY_TASK_ID} on ${SLURM_JOB_NODELIST}: $RUN"
 
 uv run --no-sync python "$SRC/scripts/brax_ued.py" "${OVERRIDES[@]}" \

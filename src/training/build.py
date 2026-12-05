@@ -7,8 +7,14 @@ from hfield.level_space import LevelSpace, make_level_space
 from hfield.tiles import TileLayout
 from robots.scale import hfield_config, level_steps, min_travel, robot_scale
 from training.adversary import Adversary
-from training.context import KeyStream, TrainContext
-from training.controls import CONTROLS, ControlLanes, check_controls, load_donor
+from training.context import KeyStream, Streams, TrainContext
+from training.controls import (
+    CONTROLS,
+    ControlLanes,
+    ControlState,
+    DonorReference,
+    check_controls,
+)
 from training.student import Student
 from training.terrain_cl import TerrainLanes
 from training.unroll import make_unroll
@@ -54,12 +60,21 @@ def train_space(cfg: TrainConfig) -> LevelSpace:
     )
 
 
-def build(cfg: TrainConfig) -> TrainContext:
+def build(
+    cfg: TrainConfig,
+    control_state: ControlState | DonorReference | None = None,
+    fork_streams: Streams | None = None,
+) -> TrainContext:
     robot, backend = cfg.robot, cfg.backend
     space = train_space(cfg)
     config = space.config
     # a donor that does not fit fails before any env is built
-    donor = load_donor(cfg, space)
+    rng = np.random.default_rng(cfg.seed)
+    if fork_streams is not None:
+        rng.bit_generator.state = fork_streams.numpy
+    control = None
+    if cfg.mode.curriculum in CONTROLS:
+        control = ControlLanes(cfg, space, rng, control_state)
     check_wojtek_arena(robot.name, config)
     layout = TileLayout(config)
     if cfg.num_lanes > layout.n_tiles:
@@ -90,18 +105,16 @@ def build(cfg: TrainConfig) -> TrainContext:
         if paired
         else None
     )
+    if fork_streams is not None:
+        next_key.restore(fork_streams.key)
     adversary = None
     if cfg.mode.curriculum == Curriculum.paired:
         adversary = Adversary(cfg.mode, space.gen_shape, next_key())
     _, dr_in_axes = env.sample_dr(jax.random.key(0), num_envs)
     reset = jax.jit(jax.vmap(env.reset, in_axes=(0, None, dr_in_axes, 0)))
-    rng = np.random.default_rng(cfg.seed)
     terrain = None
     if cfg.mode.curriculum == Curriculum.terrain_cl:
         terrain = TerrainLanes(space, rng, cfg.num_lanes)
-    control = None
-    if cfg.mode.curriculum in CONTROLS:
-        control = ControlLanes(cfg, space, rng, donor)
 
     return TrainContext(
         cfg=cfg,

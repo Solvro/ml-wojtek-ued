@@ -1,4 +1,6 @@
+import json
 import math
+import pickle
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,13 +10,16 @@ import jax
 import numpy as np
 import pytest
 
-from config.schema import as_dict
+from config.schema import TrainConfig, as_dict
 from evaluation.rollout import load_params
 from robots.record import read_record
 from training import curricula, snapshots
 from training import train as train_module
 from training.build import train_space
+from training.controls import ControlLanes
+from training.state import TrainingState
 from training.student import Student
+from training.summary import read_summary
 from training.terrain_cl import TOP_ROW
 from training.trace import (
     FALLS,
@@ -259,7 +264,8 @@ class FakeRun:
         self.logs: list[dict[str, Any]] = []
         self.summary: dict[str, Any] = {}
 
-    def log(self, row: dict[str, Any]) -> None:
+    def log(self, row: dict[str, Any], *, step: int, commit: bool) -> None:
+        assert step == row["iteration"] and commit
         self.logs.append(row)
 
     def finish(self) -> None:
@@ -564,3 +570,252 @@ def test_controls_cpu_smoke(
             np.testing.assert_array_equal(
                 trace.levels[t], space.shrink(columns, rows[t] / TOP_ROW)
             )
+
+
+def compare_continuation(
+    parent: FakeRun,
+    resumed: FakeRun,
+    source: Path,
+    destination: Path,
+    cut: int,
+) -> None:
+    np.testing.assert_equal(
+        without_timing(resumed.logs),
+        without_timing([row for row in parent.logs if row["iteration"] >= cut]),
+    )
+    for name in ("final/sim_steps", "final/student_train_steps"):
+        assert resumed.summary[name] == parent.summary[name]
+    a = read_summary(source / "parent.pkl")
+    b = read_summary(destination / "parent.pkl")
+    assert a is not None and b is not None
+    assert {k: v for k, v in vars(a).items() if k != "wall_time_s"} == {
+        k: v for k, v in vars(b).items() if k != "wall_time_s"
+    }
+    assert (destination / "parent.pkl").read_bytes() == (
+        source / "parent.pkl"
+    ).read_bytes()
+    with (
+        np.load(source / "parent.curriculum.npz") as original,
+        np.load(destination / "parent.curriculum.npz") as restored,
+    ):
+        assert set(original.files) == set(restored.files)
+        parent_meta = json.loads(str(original["meta"]))
+        child_meta = json.loads(str(restored["meta"]))
+        for key in ("resume", "snapshot_dir", "checkpoint_dir"):
+            parent_meta.pop(key)
+            child_meta.pop(key)
+        assert parent_meta == child_meta
+        for key in set(original.files) - {"meta", "snapshot_path"}:
+            np.testing.assert_array_equal(original[key], restored[key])
+        for it, old, new in zip(
+            original["snapshot_iteration"],
+            original["snapshot_path"],
+            restored["snapshot_path"],
+            strict=True,
+        ):
+            previous, continued = source / old, destination / new
+            assert previous.read_bytes() == continued.read_bytes()
+            shared = previous.resolve() == continued.resolve()
+            assert shared == (it < cut)
+
+
+def check_fork_donor_rows(
+    control: str, lanes: ControlLanes, donor: CurriculumTrace
+) -> None:
+    assert donor.rows is not None
+    np.testing.assert_array_equal(lanes.columns, donor.columns)
+    counts = np.bincount(donor.rows.ravel(), minlength=TOP_ROW + 1)
+    frequencies = counts / donor.rows.size
+    actual_rng = np.random.default_rng(1)
+    oracle_rng = np.random.default_rng(1)
+    for it, donor_rows in enumerate(donor.rows):
+        _, actual = lanes.iteration(it, actual_rng)
+        expected = (
+            oracle_rng.permutation(donor_rows)
+            if control == "cl_matched"
+            else oracle_rng.choice(TOP_ROW + 1, len(donor_rows), p=frequencies)
+        )
+        np.testing.assert_array_equal(actual, expected)
+
+
+def check_dirty_warnings(
+    saved: TrainingState,
+    restart_cfg: TrainConfig,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    for writer_dirty, reader_dirty in (
+        (True, False),
+        (False, True),
+        (True, True),
+    ):
+        caplog.clear()
+        saved.git_dirty = writer_dirty
+        saved.check_commit(restart_cfg, saved.commit, reader_dirty)
+        assert len(caplog.records) == 1
+        assert (
+            f"written by {saved.commit} (git_dirty={writer_dirty})"
+            in caplog.text
+        )
+        assert (
+            f"running {saved.commit} (git_dirty={reader_dirty})" in caplog.text
+        )
+
+
+@pytest.mark.slow
+@pytest.mark.usefixtures("compile_cache")
+@pytest.mark.parametrize(
+    "mode", ["terrain_cl", "accel_lp", "paired", "paired_evo", "cl_scheduled"]
+)
+def test_full_state_continues_cpu_training(
+    mode: str,
+    compose_cfg: Compose,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def train(name: str, *overrides: str) -> FakeRun:
+        cfg = compose_cfg(
+            "train",
+            f"mode={mode}",
+            "backend=jax",
+            "num_lanes=2",
+            "envs_per_lane=2",
+            "level_steps=4",
+            "ppo.unroll_length=2",
+            "ppo.num_minibatches=2",
+            "ppo.num_updates_per_batch=2",
+            "eval_levels=2",
+            "eval_every=2" if mode == "accel_lp" else "eval_every=1",
+            "num_snapshots=3" if mode == "accel_lp" else "num_snapshots=2",
+            "mode.buffer_size=3",
+            f"checkpoint_dir={tmp_path}",
+            f"name={name}",
+            "num_timesteps=128" if mode == "accel_lp" else "num_timesteps=64",
+            "state_fractions=[.25,.5,.75]"
+            if mode == "accel_lp"
+            else "state_fractions=[0.5]",
+            *overrides,
+        )
+        run = FakeRun()
+        monkeypatch.setattr(train_module.wandb, "init", lambda **_: run)
+        train_module.train(cfg, mode)
+        return run
+
+    parent = train("parent")
+    (state,) = (tmp_path / "parent.states").glob("*/iteration-00000002.state")
+    destination = tmp_path / "restart"
+    resumed = train(
+        "parent", f"resume={state}", f"checkpoint_dir={destination}"
+    )
+    compare_continuation(parent, resumed, tmp_path, destination, 2)
+    if mode == "accel_lp":
+        # The resumed invocation itself writes the last state at iteration 6.
+        (last,) = (destination / "parent.states").glob(
+            "*/iteration-00000006.state"
+        )
+        with last.open("rb") as file:
+            buffer = pickle.load(file).curriculum.buffer
+        assert len(buffer) == buffer.capacity == 3 and buffer.next_id > 3
+        grandchild = tmp_path / "chained"
+        chained = train(
+            "parent", f"resume={last}", f"checkpoint_dir={grandchild}"
+        )
+        compare_continuation(resumed, chained, destination, grandchild, 6)
+    if mode == "terrain_cl":
+        with state.open("rb") as file:
+            saved = pickle.load(file)
+        provenance = load_trace(tmp_path / "parent.curriculum.npz").config[
+            "provenance"
+        ]
+        commit = provenance["git_commit"]
+        assert saved.git_dirty == provenance["git_dirty"]
+        assert saved.commit == commit
+        restart_cfg = compose_cfg(
+            "train", "mode=terrain_cl", "name=parent", f"resume={state}"
+        )
+        saved.commit = commit or "test-writer-commit"
+        caplog.clear()
+        saved.git_dirty = False
+        saved.check_commit(restart_cfg, saved.commit, False)
+        saved.check_commit(restart_cfg, "different-revision", False)
+        warnings = [
+            r.message
+            for r in caplog.records
+            if "uninterrupted run" in r.message
+        ]
+        assert (
+            len(warnings) == 1
+            and saved.commit in warnings[0]
+            and "different-revision" in warnings[0]
+        )
+        check_dirty_warnings(saved, restart_cfg, caplog)
+
+        fresh = train("fresh", "state_fractions=[]")
+        assert without_timing(fresh.logs) == without_timing(parent.logs)
+        assert (tmp_path / "fresh.pkl").read_bytes() == (
+            tmp_path / "parent.pkl"
+        ).read_bytes()
+        fork = train(
+            "fork",
+            f"fork_from={state}",
+            "mode=cl_yoked",
+            f"mode.donor={tmp_path}/parent.curriculum.npz",
+        )
+        trace = load_trace(tmp_path / "fork.curriculum.npz")
+        donor = load_trace(tmp_path / "parent.curriculum.npz")
+        assert trace.config["fork"] == {
+            "iteration": 2,
+            "state": str(state),
+            "parent": "parent",
+        }
+        np.testing.assert_array_equal(trace.levels, donor.levels)
+        expected = [
+            {k: v for k, v in row.items() if k not in MOVE_STATS}
+            for row in without_timing(parent.logs[2:])
+        ]
+        np.testing.assert_equal(without_timing(fork.logs), expected)
+    if mode in ("terrain_cl", "accel_lp"):
+        cut = 4 if mode == "accel_lp" else 2
+        (switch_state,) = (tmp_path / "parent.states").glob(
+            f"*/iteration-{cut:08d}.state"
+        )
+        switched = train(
+            "parent_fork_lower_lr",
+            f"fork_from={switch_state}",
+            "ppo.learning_rate=.001",
+        )
+        regime = load_trace(tmp_path / "parent_fork_lower_lr.curriculum.npz")
+        original = load_trace(tmp_path / "parent.curriculum.npz")
+        assert regime.config["fork"]["iteration"] == cut
+        assert regime.config["ppo"]["learning_rate"] == 0.001
+        assert switched.logs[0]["env_steps"] == parent.logs[cut]["env_steps"]
+        np.testing.assert_array_equal(regime.levels[cut], original.levels[cut])
+        assert regime.replay[cut] == original.replay[cut] == 1
+        assert (tmp_path / "parent_fork_lower_lr.pkl").read_bytes() != (
+            tmp_path / "parent.pkl"
+        ).read_bytes()
+        if mode == "terrain_cl":
+            np.testing.assert_array_equal(regime.columns, original.columns)
+            for control in ("cl_matched", "cl_static"):
+                cfg = compose_cfg(
+                    "train",
+                    f"mode={control}",
+                    "name=control",
+                    "num_lanes=2",
+                    "envs_per_lane=2",
+                    "level_steps=4",
+                    "num_timesteps=64",
+                    f"mode.donor={tmp_path}/parent_fork_lower_lr.curriculum.npz",
+                )
+                lanes = ControlLanes(
+                    cfg, train_space(cfg), np.random.default_rng(42)
+                )
+                check_fork_donor_rows(control, lanes, regime)
+
+    if mode == "paired":
+        single = train("single", f"fork_from={state}", "mode=dr")
+        trace = load_trace(tmp_path / "single.curriculum.npz")
+        assert trace.config["fork"]["parent"] == "parent"
+        assert "lane_antag_success" in trace.segments[0]
+        assert trace.lane_antag_success is None
+        assert single.logs[0]["sim_steps"] == parent.logs[1]["sim_steps"] + 16

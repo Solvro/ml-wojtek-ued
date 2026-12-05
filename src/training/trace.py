@@ -6,16 +6,17 @@ import dataclasses
 import json
 import logging
 import os
-import tempfile
 from collections import defaultdict
 from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, BinaryIO
 
 import numpy as np
 
 from config.schema import BUFFERED, PAIRED
+from training.atomic import atomic_file
+from training.trace_segments import join_segments
 
 if TYPE_CHECKING:
     from training.evaluate import EvalBatch
@@ -124,6 +125,8 @@ class CurriculumTrace:
     snapshot_env_steps: np.ndarray | None = None
     snapshot_path: np.ndarray | None = None
 
+    segments: tuple[Mapping[str, np.ndarray], ...] = ()
+
     @property
     def iterations(self) -> int:
         return len(self.replay)
@@ -141,6 +144,7 @@ class TraceRecorder:
         """`columns`: the lanes' columns of a row-based curriculum, whose
         iterations then carry `lane_row`; `moves`: they also carry
         Terrain-CL's moves."""
+        self.history: list[dict[str, np.ndarray]] = []
         self.meta = json.dumps(config)
         self.columns = (
             None if columns is None else np.array(columns, dtype=np.float64)
@@ -160,7 +164,9 @@ class TraceRecorder:
         self.evals: list[tuple[int, int, dict[str, float]]] = []
 
     def __len__(self) -> int:
-        return len(self.steps["replay"])
+        return len(self.steps["replay"]) + sum(
+            len(s["replay"]) for s in self.history
+        )
 
     def add(self, out: dict[str, Any], env_steps: int) -> None:
         """One iteration's `run_iteration` output, before it is logged."""
@@ -177,6 +183,34 @@ class TraceRecorder:
         if self.moves:
             for name, key in MOVE_KEYS.items():
                 steps[name].append(np.array(out[key]))
+
+    def continue_from(
+        self,
+        parent: "TraceRecorder",
+        source: Path,
+        destination: Path,
+        *,
+        fork: bool,
+    ) -> "TraceRecorder":
+        """Carry the prefix and its policy references to a new checkpoint."""
+        if source != destination:
+
+            def relative(path: Path | str) -> Path:
+                return Path(os.path.relpath(source / path, destination))
+
+            parent.snapshots = [
+                (it, steps, relative(path))
+                for it, steps, path in parent.snapshots
+            ]
+            for segment in parent.history:
+                segment["snapshot_path"] = np.array(
+                    [str(relative(p)) for p in segment["snapshot_path"]], str
+                )
+        if fork:
+            self.history = parent.segments()
+            return self
+        parent.meta = self.meta
+        return parent
 
     def add_snapshot(self, iteration: int, env_steps: int, path: Path) -> None:
         self.snapshots.append((iteration, env_steps, path))
@@ -212,7 +246,16 @@ class TraceRecorder:
         self.steps["eval_travel"].append(np.stack([b.travel for b in episodes]))
 
     def arrays(self) -> dict[str, np.ndarray]:
-        """The npz contents."""
+        if not self.history:
+            return self.segment()
+        return join_segments(self.segments(), OPTIONAL)
+
+    def segments(self) -> list[dict[str, np.ndarray]]:
+        suffix = [self.segment()] if self.steps.get("replay") else []
+        return [*self.history, *suffix]
+
+    def segment(self) -> dict[str, np.ndarray]:
+        """Arrays recorded during one curriculum regime."""
         out = {name: np.stack(rows) for name, rows in self.steps.items()}
         if self.columns is not None:
             out["columns"] = self.columns
@@ -242,53 +285,55 @@ class TraceRecorder:
         """Stage beside `path`, then rename: an interrupted save leaves
         `path` as it was."""
         arrays: dict[str, Any] = self.arrays()
-        fd, staged = tempfile.mkstemp(
-            dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
-        )
-        try:
-            # mkstemp makes the file private: give it the mode an ordinary
-            # creation would, so the group can read published donors
-            os.fchmod(fd, 0o666 & ~current_umask())
-            with os.fdopen(fd, "wb") as file:
-                np.savez_compressed(file, **arrays)
-                file.flush()
-                os.fsync(file.fileno())
-            os.replace(staged, path)
-        except BaseException:
-            Path(staged).unlink(missing_ok=True)
-            raise
+        with atomic_file(path) as file:
+            np.savez_compressed(file, **arrays)
 
 
-def current_umask() -> int:
-    mask = os.umask(0)
-    os.umask(mask)
-    return mask
-
-
-def load_trace(path: Path) -> CurriculumTrace:
+def load_trace(path: Path, file: BinaryIO | None = None) -> CurriculumTrace:
     """The trace at `path`. Raises ValueError (TypeError for a `meta` that
     is not a JSON object) naming the path and field when its layout is not
     one `TraceRecorder` writes; reads only the fields it returns."""
-    with np.load(path, allow_pickle=False) as npz:
-        missing = [name for name in REQUIRED if name not in npz.files]
-        if missing:
-            raise ValueError(f"{path}: missing field(s) {missing}")
-        names = list(REQUIRED)
-        for group in OPTIONAL:
-            present = [name for name in group if name in npz.files]
-            if present and len(present) != len(group):
-                lacking = sorted(set(group) - set(present))
-                raise ValueError(
-                    f"{path}: field(s) {present} without {lacking}"
-                )
-            names.extend(present)
-        if MOVES[0] in names and ROWS[0] not in names:
-            raise ValueError(
-                f"{path}: Terrain-CL moves {list(MOVES)} without {list(ROWS)}"
-            )
+    with np.load(file if file is not None else path, allow_pickle=False) as npz:
+        names = trace_fields(path, set(npz.files))
         arrays = {name: member(path, npz, name) for name in names}
-    check_layout(path, arrays)
-    return to_trace(arrays)
+        segments = []
+        for i in range(len(npz.files)):
+            prefix = f"segment_{i}/"
+            if prefix + "start" not in npz.files:
+                break
+            segments.append(
+                MappingProxyType(
+                    {
+                        key: read_only(member(path, npz, prefix + key))
+                        for key in (
+                            "start",
+                            "meta",
+                            *(k for g in OPTIONAL for k in g),
+                        )
+                        if prefix + key in npz.files
+                    }
+                )
+            )
+    check_layout(path, arrays, segmented=bool(segments))
+    return to_trace(arrays, tuple(segments))
+
+
+def trace_fields(path: Path, fields: set[str]) -> list[str]:
+    missing = [name for name in REQUIRED if name not in fields]
+    if missing:
+        raise ValueError(f"{path}: missing field(s) {missing}")
+    names = list(REQUIRED)
+    for group in OPTIONAL:
+        present = [name for name in group if name in fields]
+        if present and len(present) != len(group):
+            lacking = sorted(set(group) - set(present))
+            raise ValueError(f"{path}: field(s) {present} without {lacking}")
+        names.extend(present)
+    if MOVES[0] in names and ROWS[0] not in names:
+        raise ValueError(
+            f"{path}: Terrain-CL moves {list(MOVES)} without {list(ROWS)}"
+        )
+    return names
 
 
 def member(path: Path, npz: Any, name: str) -> np.ndarray:
@@ -362,7 +407,9 @@ def capture_layout(
     return expected
 
 
-def check_layout(path: Path, arrays: dict[str, np.ndarray]) -> None:
+def check_layout(
+    path: Path, arrays: dict[str, np.ndarray], *, segmented: bool = False
+) -> None:
     levels = arrays["levels"]
     if levels.ndim < 3:
         raise ValueError(
@@ -398,16 +445,24 @@ def check_layout(path: Path, arrays: dict[str, np.ndarray]) -> None:
             raise ValueError(
                 f"{path}: field {name} is {arrays[name].dtype}, not float64"
             )
-    mode = parse_meta(path, arrays["meta"]).get("mode")
+    config = parse_meta(path, arrays["meta"])
+    mode = config.get("mode")
     curriculum = mode.get("curriculum") if isinstance(mode, dict) else None
     # its controls trace rows alone; Terrain-CL's moves are its decisions
-    if curriculum == "terrain_cl" and not all(m in arrays for m in MOVES):
+    if (
+        curriculum == "terrain_cl"
+        and not segmented
+        and not all(m in arrays for m in MOVES)
+    ):
         raise ValueError(
             f"{path}: a terrain_cl trace without its moves {list(MOVES)}"
         )
 
 
-def to_trace(arrays: dict[str, np.ndarray]) -> CurriculumTrace:
+def to_trace(
+    arrays: dict[str, np.ndarray],
+    segments: tuple[Mapping[str, np.ndarray], ...] = (),
+) -> CurriculumTrace:
     """Read-only views of the npz contents (`TraceRecorder.arrays`)."""
     arrays = {name: read_only(array) for name, array in arrays.items()}
     names = arrays["eval_names"].tolist()
@@ -415,6 +470,7 @@ def to_trace(arrays: dict[str, np.ndarray]) -> CurriculumTrace:
     optional = {name: arrays.get(name) for group in OPTIONAL for name in group}
     return CurriculumTrace(
         config=frozen(json.loads(str(arrays["meta"]))),
+        segments=segments,
         levels=arrays["levels"],
         replay=arrays["replay"],
         env_steps=arrays["env_steps"],

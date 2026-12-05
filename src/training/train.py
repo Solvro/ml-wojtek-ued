@@ -1,13 +1,14 @@
+import json
 import logging
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import wandb
 
-from config.schema import PAIRED, TrainConfig, as_dict
-from training.budget import iteration_steps
+from config.schema import TrainConfig, as_dict
 from training.buffer import LevelBuffer
 from training.build import build, check_config
 from training.context import TrainContext
@@ -15,11 +16,19 @@ from training.curricula import run_iteration
 from training.evaluate import EvalBatch, evaluate
 from training.metrics import level_composition
 from training.provenance import run_provenance
+from training.restart import replaces_curriculum
 from training.snapshots import (
     save_policy,
     save_snapshot,
     snapshot_directory,
     snapshot_schedule,
+)
+from training.state import (
+    Counters,
+    TrainingState,
+    save_state,
+    state_directory,
+    state_schedule,
 )
 from training.summary import SummaryWindow, TrainingSummary, write_summary
 from training.trace import TraceRecorder, trace_path
@@ -27,20 +36,15 @@ from training.trace import TraceRecorder, trace_path
 EVAL_SEED = 1234
 
 
-class StepCounter:
-    def __init__(self, cfg: TrainConfig) -> None:
-        self.per_iteration = iteration_steps(cfg)
-        # the PAIRED antagonist simulates (and trains on) the same levels
-        self.sims_per_iteration = 2 if cfg.mode.curriculum in PAIRED else 1
-        self.env_steps = 0
-        self.sim_steps = 0
-        self.student_train_steps = 0
-
-    def add(self, replay: int) -> None:
-        self.env_steps += self.per_iteration
-        self.sim_steps += self.sims_per_iteration * self.per_iteration
-        # replay == 1 exactly when the student's PPO updated on this data
-        self.student_train_steps += replay * self.per_iteration
+@dataclass
+class Session:
+    ctx: TrainContext
+    config: dict[str, Any]
+    buffer: LevelBuffer
+    steps: Counters
+    window: SummaryWindow
+    trace: TraceRecorder | None
+    elapsed: float
 
 
 def iteration_log(
@@ -110,18 +114,85 @@ def record_eval(
     return metrics
 
 
-def train(cfg: TrainConfig, mode_name: str) -> None:
-    check_config(cfg)
-    snapshots = snapshot_schedule(cfg)
-    directory = snapshot_directory(cfg.name) if snapshots else None
-    launch = time.time()
-    # its checks (arena, donor) fail before a wandb run exists
-    ctx = build(cfg)
+def start_session(
+    cfg: TrainConfig, directory: Path | None, state: TrainingState | None
+) -> Session:
+    fork = cfg.fork_from is not None
+    replace = (
+        state is not None and fork and replaces_curriculum(state.config, cfg)
+    )
+    ctx = build(
+        cfg,
+        control_state=state.curriculum.control
+        if state and not replace
+        else None,
+        fork_streams=state.streams if state and replace else None,
+    )
+    buffer = (
+        state.restore(ctx, replace)
+        if state
+        else LevelBuffer(cfg.mode.buffer_size)
+    )
     config = as_dict(cfg)
     config["snapshot_dir"] = str(directory) if directory is not None else None
     config["provenance"] = run_provenance(
         ctx.env.base._backend, ctx.student.params.policy
     )
+    if state is not None:
+        provenance = config["provenance"]
+        state.check_commit(
+            cfg, provenance["git_commit"], provenance["git_dirty"]
+        )
+    if state is not None and fork:
+        config["fork"] = {
+            "iteration": state.counters.iteration,
+            "state": str(Path(str(cfg.fork_from)).resolve()),
+            "parent": state.config["name"],
+        }
+    elif state is not None and state.trace is not None:
+        parent_meta = json.loads(state.trace.meta)
+        if "fork" in parent_meta:
+            config["fork"] = parent_meta["fork"]
+    trace = make_recorder(ctx, config)
+    if state is None:
+        return Session(
+            ctx,
+            config,
+            buffer,
+            Counters(),
+            SummaryWindow(),
+            trace,
+            0.0,
+        )
+    if trace is not None and state.trace is not None:
+        checkpoint = Path(str(cfg.checkpoint_dir)) / f"{cfg.name}.pkl"
+        trace = trace.continue_from(
+            state.trace,
+            state.checkpoint_parent,
+            checkpoint.parent.resolve(),
+            fork=fork,
+        )
+    return Session(
+        ctx, config, buffer, state.counters, state.window, trace, state.elapsed
+    )
+
+
+def train(cfg: TrainConfig, mode_name: str) -> None:
+    state = (
+        TrainingState.read(cfg)
+        if cfg.resume is not None or cfg.fork_from is not None
+        else None
+    )
+    check_config(cfg)
+    saves = state_schedule(cfg)
+    states = state_directory(cfg) if saves else None
+    snapshots = snapshot_schedule(cfg)
+    directory = snapshot_directory(cfg.name) if snapshots else None
+    launch = time.time()
+    session = start_session(cfg, directory, state)
+    del state
+    launch -= session.elapsed
+    ctx, config = session.ctx, session.config
     run = wandb.init(
         entity=cfg.entity or None,
         project=cfg.project,
@@ -129,14 +200,13 @@ def train(cfg: TrainConfig, mode_name: str) -> None:
         tags=["brax-ued", mode_name, cfg.robot.name, *cfg.tags],
         config=config,
     )
-    buffer = LevelBuffer(cfg.mode.buffer_size)
-    steps = StepCounter(cfg)
-    it, start = 0, time.time()
-    window = SummaryWindow()
-    trace = make_recorder(ctx, config)
+    buffer, steps = session.buffer, session.steps
+    trace, window = session.trace, session.window
+    start, initial_steps = time.time(), steps.env_steps
     while steps.env_steps < cfg.num_timesteps:
+        it = steps.iteration
         out = run_iteration(ctx, buffer, it)
-        steps.add(out["replay"])
+        steps.add(cfg, out["replay"])
         if trace is not None:
             trace.add(out, steps.env_steps)
         row = iteration_log(ctx, out, buffer)
@@ -145,7 +215,8 @@ def train(cfg: TrainConfig, mode_name: str) -> None:
             "env_steps": steps.env_steps,
             "iteration": it,
             **row,
-            "steps_per_sec": steps.env_steps / (time.time() - start),
+            "steps_per_sec": (steps.env_steps - initial_steps)
+            / (time.time() - start),
             "sim_steps": steps.sim_steps,
             "student_train_steps": steps.student_train_steps,
             "elapsed_s": time.time() - launch,
@@ -157,13 +228,23 @@ def train(cfg: TrainConfig, mode_name: str) -> None:
             path = save_snapshot(ctx, directory, it)
             if trace is not None and path is not None:
                 trace.add_snapshot(it, steps.env_steps, path)
-        run.log(log)
+        run.log(log, step=it, commit=True)
         rounded = {
             k: round(v, 3) if isinstance(v, float) else v
             for k, v in log.items()
         }
         print(rounded, flush=True)
-        it += 1
+        if states is not None and steps.iteration in saves:
+            save_state(
+                states,
+                ctx,
+                buffer,
+                steps,
+                time.time() - launch,
+                window,
+                trace,
+                config["provenance"],
+            )
     summary = window.summary(steps.env_steps, time.time() - launch)
     save_checkpoint(ctx, summary, trace)
     run.summary["final/elapsed_h"] = (time.time() - launch) / 3600

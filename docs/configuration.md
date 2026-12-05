@@ -242,6 +242,9 @@ body; command-line overrides win. `template.yaml` is the starting point
 | `eval_levels` | `512` | uniform levels per eval difficulty |
 | `min_travel` | `1.0` | m (Wojtek units) from spawn for a success |
 | `checkpoint_dir` | `null` | no checkpoint when null; `train-export` requires it |
+| `state_fractions` | `[0.25, 0.5, 0.75]` | save full training states after crossing these fractions of `num_timesteps` in (0, 1]. An empty list disables state saves. Requires `checkpoint_dir` |
+| `resume` | `null` | path to a full training state. Restart the same run at its next iteration ([training.md](training.md#training-states)) |
+| `fork_from` | `null` | path to a full state for a fork under a new name and the parent seed. Student-side changes preserve the curriculum ([training.md](training.md#training-states)) |
 | `num_snapshots` | `10` | number of evenly spaced snapshot targets. Each moves forward to the first evaluated iteration at or after it, with one policy per distinct iteration. Zero disables snapshots |
 | `curriculum_trace` | `true` | write `<checkpoint_dir>/<name>.curriculum.npz`, the per-iteration, per-lane curriculum ([training.md](training.md#curriculum-trace)); nothing without a `checkpoint_dir` |
 | `export_dir` | `artifacts/export` | `train-export` writes `<export_dir>/<name>/` |
