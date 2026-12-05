@@ -60,16 +60,24 @@ on).
 
 ### Evaluating a snapshot
 
+For snapshot `k` in a curriculum trace, the policy file is
+`final_checkpoint.parent / trace.snapshot_path[k]`. The saved policy is
+the one evaluated at `trace.snapshot_iteration[k]`. Match this iteration
+to `trace.eval_episode_iteration` to find its per-level outcomes.
+
+This example evaluates a snapshot of `artifacts/checkpoints/batch/run.pkl`.
+
 ```bash
-snapshot_dir=run.snapshots/0123456789abcdef0123456789abcdef
-just eval "checkpoint=artifacts/checkpoints/$snapshot_dir/run_snapshot_12.snapshot" out_dir=artifacts/evals
+snapshot_path=run.snapshots/0123456789abcdef0123456789abcdef/run_snapshot_20.snapshot
+just eval "checkpoint=artifacts/checkpoints/batch/$snapshot_path" out_dir=artifacts/evals
 ```
 
-Use the run's `snapshot_dir` from wandb or trace metadata for the path.
+Before the trace is available, find published snapshots in the wandb
+config's `snapshot_dir`, relative to the final checkpoint's parent.
 Keep the matching `.robot.yaml` beside the policy and pass the same robot,
 gains, scale, network, arena, level space, backend, threshold and level
 length used for training. With the default name the example writes
-`run_snapshot_12_eval.{json,npz}`. Final policies use
+`run_snapshot_20_eval.{json,npz}`. Final policies use
 `<run>_final_eval`. The paper results loader reads only final names ending
 in `_seed<N>_final_eval`, and the eval script rejects that suffix for a
 snapshot.

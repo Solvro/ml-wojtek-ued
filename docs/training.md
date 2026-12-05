@@ -235,22 +235,30 @@ compared with `terrain_cl` at equal `num_timesteps`.
 
 ## Policy snapshots
 
-A run with `checkpoint_dir` saves inference policies and matching robot
-records under `<name>.snapshots/<run-id>/` beside the final checkpoint.
-Each training invocation gets its own directory, recorded as `snapshot_dir`
-in wandb and the trace config. Files are named
-`<name>_snapshot_<iteration>.snapshot` (Brax pickle) and `.robot.yaml`.
-Each snapshot becomes visible after its robot record is in place. PAIRED
-saves the protagonist. The final deliverable remains `<checkpoint_dir>/<name>.pkl`.
+A run with `checkpoint_dir` can save the inference policy at in-training
+evals. PAIRED saves the protagonist. For snapshot `k`, resolve
+`trace.snapshot_path[k]` against the final checkpoint's parent directory.
+The wandb and trace config also record `snapshot_dir`, the directory for
+this training invocation, relative to the same parent. For example, with
+`name=batch/run`, the parent is `<checkpoint_dir>/batch/` and
+`snapshot_dir` is `run.snapshots/<run-id>/`. Each policy file
+(`run_snapshot_<iteration>.snapshot`, a Brax pickle) becomes visible
+after its matching `.robot.yaml` is in place.
 
-`num_snapshots` defaults to 10. For T iterations and K = min(T,
-num_snapshots), snapshot j (1 through K) is saved after zero-based
-iteration `ceil(j*T/K) - 1`. Thus 3 snapshots over 7 iterations land at
-2, 4 and 6. The last equals the final policy. Zero disables snapshots.
-Reusing a run name preserves earlier snapshots. Use separate names for
-concurrent runs so their final checkpoints and traces stay distinct. A
-snapshot already written can be scored even if the run stops before its final trace.
-See [evaluating a snapshot](evaluation.md#evaluating-a-snapshot).
+`num_snapshots` defaults to 10. Zero disables snapshots. For T iterations
+and S = min(T, num_snapshots), target j (1 through S) is the zero-based
+iteration `ceil(j*T/S) - 1`. Save at the first evaluated iteration at or
+after each target. Evals run at iteration 0, every `eval_every`
+iterations, and on the final iteration. Targets that land on the same
+eval produce one snapshot. For example, with 7 iterations, 3 targets and
+`eval_every=4`, targets 2, 4 and 6 yield snapshots at 4 and 6. The final
+scheduled snapshot equals the final policy.
+
+A snapshot I/O failure logs a warning and training continues. The trace
+indexes only successfully saved policies. Reusing a run name preserves
+earlier snapshots. Use separate names for concurrent runs so their final
+checkpoints and traces stay distinct. A published snapshot can be scored
+before the final trace exists. See [evaluating a snapshot](evaluation.md#evaluating-a-snapshot).
 
 ## Curriculum trace
 
@@ -270,10 +278,11 @@ each lane's move (`training/trace.py`).
   holds for runs one after another: concurrent runs must not share a
   `name` and `checkpoint_dir`, since their checkpoint and sidecars
   (`.robot.yaml`, `.train.yaml`, `.curriculum.npz`) would interleave.
-- Written to a temporary file in `checkpoint_dir`, then renamed into place
+- Written to a temporary file beside the checkpoint, then renamed into place
   with the mode an ordinary file creation gets (umask): an interrupted save
   leaves the previous file (or none), never a partial one. A run killed
-  before its final checkpoint writes no trace.
+  before its final checkpoint writes no trace. An I/O error writing the
+  trace logs a warning. The saved final policy and summary remain usable.
 - Read it with `training.trace.load_trace(path)`: a frozen
   `CurriculumTrace`, every array read-only, `eval` a read-only mapping,
   `config` read-only all the way down (objects as mappings, lists as
@@ -285,7 +294,9 @@ each lane's move (`training/trace.py`).
   dtype kinds must agree with the table. Invalid layouts raise ValueError,
   or TypeError when `meta` is not a JSON object.
 
-npz arrays, T = iterations run, L = `num_lanes`, E = in-training evals:
+In the table, T counts training iterations, L is `num_lanes`, E counts
+all in-training evals, V counts evals with recorded episodes, and K counts
+saved snapshots.
 
 | array | shape | meaning |
 |---|---|---|
@@ -297,26 +308,36 @@ npz arrays, T = iterations run, L = `num_lanes`, E = in-training evals:
 | `rows` | (T, L) int | Terrain-CL and its controls only: the row each lane ran |
 | `promote`, `demote`, `top_reset` | (T, L) bool | Terrain-CL only: the move decided after iteration t (`terrain_cl.LaneMoves`) |
 | `eval_iteration`, `eval_env_steps` | (E,) | iteration and `env_steps` of each in-training `evaluate()` |
-| `eval_names`, `eval_values` | (M,) str, (E, M) | the `eval/...` metrics `evaluate()` returned, one column per name (`CurriculumTrace.eval[name]` -> (E,)) |
+| `eval_names`, `eval_values` | (M,) str, (E, M) | one column per aggregate metric returned by any eval (`CurriculumTrace.eval[name]` has shape (E,)). An eval that omitted the metric has NaN in that column |
 | `lane_fall_rate` | (T, L) float | fraction of envs in the lane with at least one fall during the iteration, protagonist on PAIRED |
 | `lane_level_id`, `lane_parent_id`, `lane_origin` | (T, L) int64, int64, uint8 | buffered curricula only. A new level gets a run-unique ID on first exploration, even if immediately evicted. Its parent is the level mutated, or −1 for a fresh draw. A replay retains both IDs. Origin describes this visit (0 fresh, 1 replay, 2 child) |
 | `lane_prot_mean_return`, `lane_antag_max_return` | (T, L) float | PAIRED only. Mean protagonist and maximum antagonist cumulative rollout return across the lane's envs. `max(antagonist max − protagonist mean, 0)` reproduces `score` |
 | `lane_antag_success`, `lane_antag_travel` | (T, L) float | PAIRED only. Antagonist's success fraction and mean travel (m) |
 | `eval_difficulties`, `eval_levels` | (D,) float, (D, N, *space.shape) float64 | difficulties and ordered eval genomes, saved once. N = `eval_levels` in the config |
-| `eval_fell`, `eval_travel` | (E, D, N, 2) bool, float | whether each episode fell and its final displacement in metres. Success uses the robot-scaled minimum travel and a fall-free episode |
+| `eval_episode_iteration` | (V,) int | training iteration of each row of `eval_fell` and `eval_travel`. Match its value to `eval_iteration` for aggregate metrics or `snapshot_iteration` for a policy |
+| `eval_fell`, `eval_travel` | (V, D, N, 2) bool, float | whether each episode fell and its final displacement in metres. Success uses the robot-scaled minimum travel and a fall-free episode |
 | `snapshot_iteration`, `snapshot_env_steps` | (K,) int | zero-based iteration and cumulative protagonist env steps for each saved snapshot |
-| `meta` | () str | wandb's training config as JSON, including the relative `snapshot_dir` for this invocation (null when disabled). Its `provenance` object records `git_commit`, `git_dirty`, resolved physics `backend`, JAX `device` and `device_kind`, and `versions` for `jax`, `mujoco`, `mujoco-mjx`, `warp-lang` and `brax`. An unversioned copy without a commit stamp has null git fields |
+| `snapshot_path` | (K,) Unicode | policy filename including its invocation directory, relative to the final checkpoint's parent |
+| `meta` | () str | wandb's training config as JSON, including this invocation's `snapshot_dir` relative to the final checkpoint's parent (null when disabled). Its `provenance` object records `git_commit`, `git_dirty`, resolved physics `backend`, JAX `device` and `device_kind`, and `versions` for `jax`, `mujoco`, `mujoco-mjx`, `warp-lang` and `brax` |
 
 The loader also accepts traces without the falls, lineage, antagonist,
 episode or snapshot groups. Their attributes are `None` when absent.
-A partially present group is invalid. The same donor checks apply to both
-layouts.
+In older traces with episode arrays and no `eval_episode_iteration`, the
+rows follow `eval_iteration`. These traces may also record snapshot
+iterations and step counts without `snapshot_path`. The loader returns
+`None` for each absent field. The same donor checks apply to all layouts.
+Training logs a startup warning and records null `git_commit` and
+`git_dirty` when it cannot obtain a revision from the archive stamp or
+checkout. An unavailable package version is also recorded as null.
 
 Each in-training eval redraws the genomes from NumPy seed 1234. With the
 same level space, robot, terrain settings and number of levels, index
 `[difficulty, level]` identifies the same terrain across evals, curricula
 and run seeds. Each difficulty consumes a separate draw. The recorder
-checks the order and genomes against the first eval. The CPU smoke test
+checks the difficulties and ordered genomes against the first eval. If
+they change, it warns once and skips that eval's episode rows. The
+aggregate metrics still cover every eval, and later matching evals
+contribute episodes again. The CPU smoke test
 compares stored genomes across two training seeds. Episode reset keys
 come from the run's advancing JAX key stream, so the shared unit for
 paired comparisons is the level.

@@ -20,7 +20,9 @@ from training.controls import (
 )
 from training.terrain_cl import TOP_ROW, TerrainLanes
 from training.trace import (
+    FALLS,
     LANE_KEYS,
+    LINEAGE,
     MOVE_KEYS,
     CurriculumTrace,
     TraceRecorder,
@@ -74,7 +76,10 @@ def write_trace(
     lanes = levels.shape[1]
     recorder = TraceRecorder(as_dict(cfg), columns, rows is not None)
     for t, level in enumerate(levels):
-        out: dict[str, Any] = {key: np.zeros(lanes) for key in LANE_KEYS}
+        out: dict[str, Any] = {
+            key: np.zeros(lanes) for key in (*LANE_KEYS, *FALLS)
+        }
+        out.update({key: np.zeros(lanes, int) for key in LINEAGE})
         out.update(levels=level, replay=1 if replay is None else replay[t])
         if rows is not None:
             out["lane_row"] = rows[t]
@@ -329,7 +334,9 @@ def test_a_control_traces_rows_without_moves(
 
     def run_levels(_ctx: Any, levels: np.ndarray, train: bool) -> Any:
         assert train
-        out: dict[str, Any] = {key: np.ones(len(levels)) for key in LANE_KEYS}
+        out: dict[str, Any] = {
+            key: np.ones(len(levels)) for key in (*LANE_KEYS, *FALLS)
+        }
         return {**out, "levels": levels}
 
     monkeypatch.setattr(curricula, "run_levels", run_levels)

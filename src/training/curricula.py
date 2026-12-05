@@ -4,7 +4,13 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from config.schema import Curriculum, Generator, Mutation, Score
+from config.schema import (
+    BUFFERED,
+    Curriculum,
+    Generator,
+    Mutation,
+    Score,
+)
 from training.buffer import LevelBuffer
 from training.context import TrainContext
 from training.controls import CONTROLS
@@ -12,11 +18,6 @@ from training.iteration import run_levels
 from training.paired import bc_coefs, paired_regret
 from training.progress import learning_progress, unvisited
 from training.terrain_cl import LaneOutcome, row_stats
-
-# curricula that train a protagonist and an antagonist
-PAIRED = (Curriculum.paired, Curriculum.paired_evo)
-# curricula on ACCEL's level buffer (`accel_iteration`)
-BUFFERED = (Curriculum.accel, Curriculum.plr, Curriculum.paired_evo)
 
 
 def easy_levels(ctx: TrainContext, n: int) -> np.ndarray:

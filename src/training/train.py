@@ -1,3 +1,4 @@
+import logging
 import time
 from pathlib import Path
 from typing import Any
@@ -5,12 +6,12 @@ from typing import Any
 import numpy as np
 import wandb
 
-from config.schema import TrainConfig, as_dict
+from config.schema import PAIRED, TrainConfig, as_dict
 from training.budget import iteration_steps
 from training.buffer import LevelBuffer
 from training.build import build, check_config
 from training.context import TrainContext
-from training.curricula import PAIRED, run_iteration
+from training.curricula import run_iteration
 from training.evaluate import EvalBatch, evaluate
 from training.metrics import level_composition
 from training.provenance import run_provenance
@@ -89,7 +90,14 @@ def save_checkpoint(
     if summary is not None:
         write_summary(path, summary)
     if trace is not None and len(trace):
-        trace.save(trace_path(path))
+        try:
+            trace.save(trace_path(path))
+        except OSError as error:
+            logging.getLogger(__name__).warning(
+                "Could not save curriculum trace %s: %s",
+                trace_path(path),
+                error,
+            )
 
 
 def record_eval(
@@ -146,9 +154,9 @@ def train(cfg: TrainConfig, mode_name: str) -> None:
         if it % cfg.eval_every == 0 or last:
             log.update(record_eval(ctx, it, steps.env_steps, trace))
         if directory is not None and it in snapshots:
-            save_snapshot(ctx, directory, it)
-            if trace is not None:
-                trace.add_snapshot(it, steps.env_steps)
+            path = save_snapshot(ctx, directory, it)
+            if trace is not None and path is not None:
+                trace.add_snapshot(it, steps.env_steps, path)
         run.log(log)
         rounded = {
             k: round(v, 3) if isinstance(v, float) else v

@@ -45,6 +45,12 @@ class Curriculum(StrEnum):
     cl_scheduled = "cl_scheduled"
 
 
+# curricula that train a protagonist and an antagonist
+PAIRED = (Curriculum.paired, Curriculum.paired_evo)
+# curricula on ACCEL's level buffer (`accel_iteration`)
+BUFFERED = (Curriculum.accel, Curriculum.plr, Curriculum.paired_evo)
+
+
 class Mutation(StrEnum):
     local = "local"
     grow = "grow"

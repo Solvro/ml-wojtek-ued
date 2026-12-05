@@ -238,11 +238,11 @@ body; command-line overrides win. `template.yaml` is the starting point
 | `num_lanes` | `256` | levels per iteration, ≤ `arena.tiles²` |
 | `envs_per_lane` | `32` | envs per level |
 | `level_steps` | `300` | Wojtek's steps per iteration (Spot runs 2.6x: `robots.scale.level_steps`); the robot's count is a multiple of the 20-step unroll |
-| `eval_every` | `10` | iterations between in-training evals |
+| `eval_every` | `10` | iterations between in-training evals, starting at iteration 0. The final iteration also gets an eval |
 | `eval_levels` | `512` | uniform levels per eval difficulty |
 | `min_travel` | `1.0` | m (Wojtek units) from spawn for a success |
 | `checkpoint_dir` | `null` | no checkpoint when null; `train-export` requires it |
-| `num_snapshots` | `10` | evenly spaced inference policies in `<checkpoint_dir>/<name>.snapshots/<run-id>/`, capped at the iteration count. Zero disables snapshots |
+| `num_snapshots` | `10` | number of evenly spaced snapshot targets. Each moves forward to the first evaluated iteration at or after it, with one policy per distinct iteration. Zero disables snapshots |
 | `curriculum_trace` | `true` | write `<checkpoint_dir>/<name>.curriculum.npz`, the per-iteration, per-lane curriculum ([training.md](training.md#curriculum-trace)); nothing without a `checkpoint_dir` |
 | `export_dir` | `artifacts/export` | `train-export` writes `<export_dir>/<name>/` |
 | `tags` | `[]` | extra wandb tags (always: `brax-ued`, curriculum, robot) |

@@ -4,6 +4,7 @@ controls, Terrain-CL's moves, and the in-training eval curve."""
 
 import dataclasses
 import json
+import logging
 import os
 import tempfile
 from collections import defaultdict
@@ -13,6 +14,8 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+
+from config.schema import BUFFERED, PAIRED
 
 if TYPE_CHECKING:
     from training.evaluate import EvalBatch
@@ -59,8 +62,19 @@ ANTAGONIST = (
 )
 FALLS = ("lane_fall_rate",)
 EPISODES = ("eval_difficulties", "eval_levels", "eval_fell", "eval_travel")
-SNAPSHOTS = ("snapshot_iteration", "snapshot_env_steps")
-OPTIONAL = (ROWS, MOVES, LINEAGE, ANTAGONIST, FALLS, EPISODES, SNAPSHOTS)
+SNAPSHOTS = ("snapshot_iteration", "snapshot_env_steps", "snapshot_path")
+# The episode index and snapshot paths were added to existing groups.
+OPTIONAL = (
+    ROWS,
+    MOVES,
+    LINEAGE,
+    ANTAGONIST,
+    FALLS,
+    EPISODES,
+    ("eval_episode_iteration",),
+    SNAPSHOTS[:2],
+    ("snapshot_path",),
+)
 
 
 def trace_path(checkpoint: Path) -> Path:
@@ -105,8 +119,10 @@ class CurriculumTrace:
     eval_levels: np.ndarray | None = None
     eval_fell: np.ndarray | None = None
     eval_travel: np.ndarray | None = None
+    eval_episode_iteration: np.ndarray | None = None
     snapshot_iteration: np.ndarray | None = None
     snapshot_env_steps: np.ndarray | None = None
+    snapshot_path: np.ndarray | None = None
 
     @property
     def iterations(self) -> int:
@@ -130,10 +146,17 @@ class TraceRecorder:
             None if columns is None else np.array(columns, dtype=np.float64)
         )
         self.moves = moves
+        curriculum = config["mode"]["curriculum"]
+        self.lane_fields = (
+            *FALLS,
+            *(ANTAGONIST if curriculum in PAIRED else ()),
+            *(LINEAGE if curriculum in BUFFERED else ()),
+        )
         self.steps: defaultdict[str, list[np.ndarray]] = defaultdict(list)
-        self.snapshots: list[tuple[int, int]] = []
+        self.snapshots: list[tuple[int, int, Path]] = []
         self.eval_levels: np.ndarray | None = None
         self.eval_difficulties: np.ndarray | None = None
+        self.warned_eval_change = False
         self.evals: list[tuple[int, int, dict[str, float]]] = []
 
     def __len__(self) -> int:
@@ -147,17 +170,16 @@ class TraceRecorder:
         steps["env_steps"].append(np.array(env_steps))
         for key in LANE_KEYS:
             steps[key].append(np.array(out[key], dtype=np.float64))
-        for name in (*FALLS, *ANTAGONIST, *LINEAGE):
-            if name in out:
-                steps[name].append(np.array(out[name]))
+        for name in self.lane_fields:
+            steps[name].append(np.array(out[name]))
         if self.columns is not None:
             steps["rows"].append(np.array(out[ROW_KEY]))
         if self.moves:
             for name, key in MOVE_KEYS.items():
                 steps[name].append(np.array(out[key]))
 
-    def add_snapshot(self, iteration: int, env_steps: int) -> None:
-        self.snapshots.append((iteration, env_steps))
+    def add_snapshot(self, iteration: int, env_steps: int, path: Path) -> None:
+        self.snapshots.append((iteration, env_steps, path))
 
     def add_eval(
         self,
@@ -166,41 +188,53 @@ class TraceRecorder:
         metrics: dict[str, float],
         episodes: list["EvalBatch"] | None = None,
     ) -> None:
-        if episodes is not None:
-            levels = np.stack([batch.levels for batch in episodes])
-            ds = np.array([batch.difficulty for batch in episodes])
-            if self.eval_levels is None:
-                self.eval_levels, self.eval_difficulties = levels, ds
-            elif not (
-                np.array_equal(self.eval_levels, levels)
-                and np.array_equal(self.eval_difficulties, ds)
-            ):
-                raise ValueError(
-                    f"eval levels changed at iteration {iteration}"
-                )
-            self.steps["eval_fell"].append(np.stack([b.fell for b in episodes]))
-            self.steps["eval_travel"].append(
-                np.stack([b.travel for b in episodes])
-            )
         self.evals.append((iteration, env_steps, dict(metrics)))
+        if episodes is None:
+            return
+        ds = np.array([b.difficulty for b in episodes])
+        if self.eval_levels is None:
+            self.eval_levels = np.stack([b.levels for b in episodes])
+            self.eval_difficulties = ds
+        elif not np.array_equal(self.eval_difficulties, ds) or any(
+            not np.array_equal(levels, batch.levels)
+            for levels, batch in zip(self.eval_levels, episodes, strict=True)
+        ):
+            if not self.warned_eval_change:
+                logging.getLogger(__name__).warning(
+                    "Eval levels changed at iteration %d. Skipping episode "
+                    "capture for evaluations that differ from the first.",
+                    iteration,
+                )
+                self.warned_eval_change = True
+            return
+        self.steps["eval_episode_iteration"].append(np.array(iteration))
+        self.steps["eval_fell"].append(np.stack([b.fell for b in episodes]))
+        self.steps["eval_travel"].append(np.stack([b.travel for b in episodes]))
 
     def arrays(self) -> dict[str, np.ndarray]:
         """The npz contents."""
         out = {name: np.stack(rows) for name, rows in self.steps.items()}
         if self.columns is not None:
             out["columns"] = self.columns
-        names = sorted(self.evals[0][2]) if self.evals else []
+        names = sorted({key for _, _, row in self.evals for key in row})
         out["eval_iteration"] = np.array([e[0] for e in self.evals], int)
         out["eval_env_steps"] = np.array([e[1] for e in self.evals], int)
         out["eval_names"] = np.array(names, dtype=str)
         out["eval_values"] = np.array(
-            [[e[2][name] for name in names] for e in self.evals], float
+            [
+                [row.get(name, np.nan) for name in names]
+                for _, _, row in self.evals
+            ],
+            float,
         ).reshape(len(self.evals), len(names))
         if self.eval_levels is not None and self.eval_difficulties is not None:
             out["eval_levels"] = self.eval_levels
             out["eval_difficulties"] = self.eval_difficulties
-        for column, key in enumerate(SNAPSHOTS):
+        for column, key in enumerate(SNAPSHOTS[:2]):
             out[key] = np.array([s[column] for s in self.snapshots], int)
+        out["snapshot_path"] = np.array(
+            [str(s[2]) for s in self.snapshots], str
+        )
         out["meta"] = np.array(self.meta)
         return out
 
@@ -303,6 +337,31 @@ def episode_layout(
     }
 
 
+def capture_layout(
+    path: Path, arrays: dict[str, np.ndarray], genome: tuple[int, ...]
+) -> dict[str, tuple[tuple[int, ...], str]]:
+    expected: dict[str, tuple[tuple[int, ...], str]] = {}
+    if "snapshot_iteration" in arrays:
+        count = arrays["snapshot_iteration"].size
+        expected.update({key: ((count,), "iu") for key in SNAPSHOTS[:2]})
+        expected["snapshot_path"] = ((count,), "U")
+    elif "snapshot_path" in arrays:
+        raise ValueError(f"{path}: snapshot_path without snapshot_iteration")
+    episode_count = arrays["eval_iteration"].size
+    if "eval_episode_iteration" in arrays:
+        index = arrays["eval_episode_iteration"]
+        if "eval_levels" not in arrays or not np.array_equal(
+            index,
+            arrays["eval_iteration"][np.isin(arrays["eval_iteration"], index)],
+        ):
+            raise ValueError(f"{path}: invalid eval_episode_iteration")
+        episode_count = index.size
+        expected["eval_episode_iteration"] = ((episode_count,), "iu")
+    if "eval_levels" in arrays:
+        expected.update(episode_layout(path, arrays, episode_count, genome))
+    return expected
+
+
 def check_layout(path: Path, arrays: dict[str, np.ndarray]) -> None:
     levels = arrays["levels"]
     if levels.ndim < 3:
@@ -330,11 +389,7 @@ def check_layout(path: Path, arrays: dict[str, np.ndarray]) -> None:
     }
     expected.update({key: ((t, lanes), "f") for key in (*ANTAGONIST, *FALLS)})
     expected.update({key: ((t, lanes), "iu") for key in LINEAGE})
-    if "snapshot_iteration" in arrays:
-        count = arrays["snapshot_iteration"].size
-        expected.update({key: ((count,), "iu") for key in SNAPSHOTS})
-    if "eval_levels" in arrays:
-        expected.update(episode_layout(path, arrays, evals, genome))
+    expected.update(capture_layout(path, arrays, genome))
     for name, array in arrays.items():
         check_field(path, name, array, *expected[name])
     # the genome seeds a param level's noise: a narrower float changes it

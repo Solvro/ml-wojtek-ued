@@ -21,11 +21,18 @@ Compose = Callable[..., Any]
 
 
 @pytest.mark.parametrize(
-    ("count", "expected"),
-    [(0, set()), (1, {6}), (3, {2, 4, 6}), (10, set(range(7)))],
+    ("count", "eval_every", "expected"),
+    [
+        (0, 1, set()),
+        (1, 4, {6}),
+        (3, 1, {2, 4, 6}),
+        (3, 4, {4, 6}),
+        (10, 4, {0, 4, 6}),
+        (7, 10, {0, 6}),
+    ],
 )
 def test_snapshot_schedule(
-    compose_cfg: Compose, count: int, expected: set[int]
+    compose_cfg: Compose, count: int, eval_every: int, expected: set[int]
 ) -> None:
     cfg = compose_cfg(
         "train",
@@ -36,6 +43,7 @@ def test_snapshot_schedule(
         "envs_per_lane=1",
         "level_steps=1",
         f"num_snapshots={count}",
+        f"eval_every={eval_every}",
         "checkpoint_dir=policies",
     )
     assert snapshot_schedule(cfg) == expected
@@ -71,11 +79,16 @@ def test_eval_names_keep_snapshots_out_of_final_runs(
             check_eval_name(str(snapshot), final_name)
 
 
+@pytest.mark.parametrize("failure", ["robot_record", "policy_publish"])
 def test_rerun_and_interrupted_snapshot(
-    tmp_path: Path, compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch
+    failure: str,
+    tmp_path: Path,
+    compose_cfg: Compose,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     cfg = compose_cfg(
-        "train", "mode=dr", "name=run", f"checkpoint_dir={tmp_path}"
+        "train", "mode=dr", "name=nested/run", f"checkpoint_dir={tmp_path}"
     )
     ctx: Any = SimpleNamespace(
         cfg=cfg,
@@ -83,20 +96,33 @@ def test_rerun_and_interrupted_snapshot(
         student=SimpleNamespace(inference_params=lambda: "first policy"),
     )
     first = snapshot_directory(cfg.name)
-    save_snapshot(ctx, first, 3)
-    policy = tmp_path / first / "run_snapshot_3.snapshot"
+    relative = save_snapshot(ctx, first, 3)
+    assert relative == first / "run_snapshot_3.snapshot"
+    checkpoint_dir = tmp_path / "nested"
+    policy = checkpoint_dir / relative
     assert snapshots.brax_model.load_params(str(policy)) == "first policy"
     assert policy.with_suffix(".robot.yaml").is_file()
     second = snapshot_directory(cfg.name)
     assert first != second
 
     def interrupt(*_: Any) -> None:
-        raise OSError("record write failed")
+        raise OSError("disk full")
 
-    monkeypatch.setattr(snapshots, "write_record", interrupt)
-    with pytest.raises(OSError, match="record write failed"):
-        save_snapshot(ctx, second, 3)
-    assert not list((tmp_path / second).iterdir())
+    if failure == "robot_record":
+        monkeypatch.setattr(snapshots, "write_record", interrupt)
+    else:
+        replace = Path.replace
+
+        def fail_policy_publish(path: Path, target: Path) -> Path:
+            if target.suffix == ".snapshot":
+                raise OSError("disk full")
+            return replace(path, target)
+
+        monkeypatch.setattr(Path, "replace", fail_policy_publish)
+    assert save_snapshot(ctx, second, 3) is None
+    assert "Could not save snapshot" in caplog.text
+    assert "disk full" in caplog.text
+    assert not list((checkpoint_dir / second).iterdir())
     assert snapshots.brax_model.load_params(str(policy)) == "first policy"
 
 

@@ -40,6 +40,7 @@ def lane_outputs(
     n = len(levels)
     return {
         "levels": levels,
+        "lane_fall_rate": np.zeros(n),
         "lane_success": rng.choice([0.0, 0.5, 1.0], n),
         "lane_travel": rng.uniform(0.0, 2.0, n),
         "lane_cmd_distance": rng.uniform(0.0, 3.0, n),
@@ -190,7 +191,7 @@ def test_recorder_copies_what_it_records(
 def test_non_terrain_trace_has_no_rows(kind: str, tmp_path: Path) -> None:
     space = space_of(kind)
     rng = np.random.default_rng(0)
-    recorder = TraceRecorder({"mode": "accel"}, None, False)
+    recorder = TraceRecorder({"mode": {"curriculum": "dr"}}, None, False)
     for it in range(3):
         out = lane_outputs(space.uniform(rng, LANES), rng)
         recorder.add({**out, "replay": it % 2}, (it + 1) * STEPS)
@@ -381,7 +382,7 @@ def capture_recorder() -> TraceRecorder:
             for d in (0.25, 0.5)
         ]
         recorder.add_eval(it, (it + 1) * STEPS, EVAL, episodes)
-    recorder.add_snapshot(1, 2 * STEPS)
+    recorder.add_snapshot(1, 2 * STEPS, Path("run.snapshots/first/a.snapshot"))
     return recorder
 
 
@@ -389,7 +390,14 @@ def test_capture_round_trip_and_legacy_groups(tmp_path: Path) -> None:
     recorder = capture_recorder()
     trace = save_and_load(recorder, tmp_path)
     arrays = recorder.arrays()
-    fields = (*ANTAGONIST, *LINEAGE, *FALLS, *EPISODES, *SNAPSHOTS)
+    fields = (
+        *ANTAGONIST,
+        *LINEAGE,
+        *FALLS,
+        *EPISODES,
+        "eval_episode_iteration",
+        *SNAPSHOTS,
+    )
     for key in fields:
         value = getattr(trace, key)
         np.testing.assert_array_equal(value, arrays[key])
@@ -430,9 +438,92 @@ def test_capture_group_layout(
         load_trace(path)
 
 
-def test_trace_refuses_to_pair_episodes_from_different_levels() -> None:
+def test_changed_eval_levels_preserve_other_evaluations(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     recorder = capture_recorder()
-    outcomes = np.zeros((3, 2))
-    other = EvalBatch(0.25, np.zeros((3, 9)), outcomes.astype(bool), outcomes)
-    with pytest.raises(ValueError, match="eval levels changed at iteration 2"):
-        recorder.add_eval(2, 3 * STEPS, EVAL, [other, other])
+    original = recorder.arrays()
+    batches = [
+        EvalBatch(d, levels, fell, travel)
+        for d, levels, fell, travel in zip(
+            original["eval_difficulties"],
+            original["eval_levels"],
+            original["eval_fell"][0],
+            original["eval_travel"][0],
+            strict=True,
+        )
+    ]
+    b = batches[0]
+    recorder.add_eval(2, 3 * STEPS, {"eval/other": 0.75}, [b])
+    recorder.add_eval(
+        3, 4 * STEPS, EVAL, [b._replace(levels=-b.levels), batches[1]]
+    )
+    recorder.add_eval(4, 5 * STEPS, EVAL, batches)
+    assert sum("Eval levels changed" in r.message for r in caplog.records) == 1
+
+    trace = save_and_load(recorder, tmp_path)
+    np.testing.assert_array_equal(trace.eval_iteration, np.arange(5))
+    np.testing.assert_array_equal(trace.eval_episode_iteration, [0, 1, 4])
+    np.testing.assert_array_equal(
+        trace.eval["eval/other"], [np.nan, np.nan, 0.75, np.nan, np.nan]
+    )
+    for key, value in EVAL.items():
+        np.testing.assert_array_equal(
+            trace.eval[key], [value, value, np.nan, value, value]
+        )
+    for key in ("eval_fell", "eval_travel"):
+        np.testing.assert_array_equal(
+            getattr(trace, key), original[key][[0, 1, 0]]
+        )
+    np.testing.assert_array_equal(trace.levels, original["levels"])
+
+
+def test_snapshot_paths_keep_each_invocation(tmp_path: Path) -> None:
+    recorder = capture_recorder()
+    recorder.add_snapshot(2, 3 * STEPS, Path("run.snapshots/second/b.snapshot"))
+    trace = save_and_load(recorder, tmp_path)
+    np.testing.assert_array_equal(trace.snapshot_iteration, [1, 2])
+    np.testing.assert_array_equal(
+        trace.snapshot_path,
+        ["run.snapshots/first/a.snapshot", "run.snapshots/second/b.snapshot"],
+    )
+
+
+def test_loads_capture_with_implicit_eval_and_snapshot_indices(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "trace.npz"
+    capture_recorder().save(path)
+    rewrite(path, {"eval_episode_iteration": None, "snapshot_path": None})
+    trace = load_trace(path)
+    assert trace.eval_episode_iteration is None and trace.snapshot_path is None
+    np.testing.assert_array_equal(trace.snapshot_iteration, [1])
+    assert trace.eval_fell is not None and trace.eval_fell.shape[0] == len(
+        trace.eval_iteration
+    )
+
+
+@pytest.mark.parametrize(
+    ("curriculum", "expected"),
+    [
+        ("dr", ()),
+        ("accel", LINEAGE),
+        ("plr", LINEAGE),
+        ("paired", ANTAGONIST),
+        ("paired_evo", (*ANTAGONIST, *LINEAGE)),
+    ],
+)
+def test_mode_selects_lane_fields(
+    curriculum: str, expected: tuple[str, ...]
+) -> None:
+    groups = (*FALLS, *ANTAGONIST, *LINEAGE)
+    recorder = TraceRecorder({"mode": {"curriculum": curriculum}}, None, False)
+    out = lane_outputs(np.zeros((3, 9)), np.random.default_rng(42))
+    out.update({name: np.zeros(3) for name in groups})
+    out["replay"] = 1
+    recorder.add(out, STEPS)
+    assert set(recorder.arrays()) & set(groups) == {*FALLS, *expected}
+    missing = (expected or FALLS)[0]
+    del out[missing]
+    with pytest.raises(KeyError, match=missing):
+        recorder.add(out, 2 * STEPS)

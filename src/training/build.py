@@ -1,7 +1,7 @@
 import jax
 import numpy as np
 
-from config.schema import BC, Curriculum, Score, TrainConfig
+from config.schema import BC, PAIRED, Curriculum, Score, TrainConfig
 from env.factory import check_wojtek_arena, make_env, tile_reset
 from hfield.level_space import LevelSpace, make_level_space
 from hfield.tiles import TileLayout
@@ -9,7 +9,6 @@ from robots.scale import hfield_config, level_steps, min_travel, robot_scale
 from training.adversary import Adversary
 from training.context import KeyStream, TrainContext
 from training.controls import CONTROLS, ControlLanes, check_controls, load_donor
-from training.curricula import PAIRED
 from training.student import Student
 from training.terrain_cl import TerrainLanes
 from training.unroll import make_unroll
