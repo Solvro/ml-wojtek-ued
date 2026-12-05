@@ -14,7 +14,7 @@ from training.atomic import atomic_file
 from training.budget import iteration_steps
 from training.buffer import LevelBuffer
 from training.context import Streams, TrainContext
-from training.controls import ControlState
+from training.controls import ControlState, DonorReference
 from training.student import StudentState
 from training.summary import SummaryWindow
 from training.trace import TraceRecorder
@@ -57,7 +57,7 @@ class CurriculumState:
     children: np.ndarray
     child_parent_ids: np.ndarray
     terrain: tuple[np.ndarray, np.ndarray] | None
-    control: ControlState | None
+    control: ControlState | DonorReference | None
     adversary: bytes | None
 
     @classmethod

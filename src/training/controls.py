@@ -3,6 +3,7 @@ at a row in 0..TOP_ROW), with every iteration's rows taken from a donor
 run's curriculum trace or a time schedule, never from the student's
 results."""
 
+import hashlib
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -64,6 +65,11 @@ class ControlState(NamedTuple):
     rows: np.ndarray | None
 
 
+class DonorReference(NamedTuple):
+    path: Path
+    sha256: str
+
+
 def row_rule(cfg: TrainConfig, rows: np.ndarray | None) -> RowRule:
     curriculum, lanes = cfg.mode.curriculum, cfg.num_lanes
     if curriculum == Curriculum.cl_scheduled:
@@ -95,25 +101,43 @@ class ControlLanes:
         cfg: TrainConfig,
         space: LevelSpace,
         rng: np.random.Generator,
-        donor: CurriculumTrace | None,
-        state: ControlState | None = None,
+        state: ControlState | DonorReference | None = None,
     ) -> None:
         self.space = space
+        self.state: ControlState | DonorReference
         yoked = cfg.mode.curriculum == Curriculum.cl_yoked
-        if state is None:
+        if isinstance(state, ControlState) and not yoked:
+            inputs = state
+            self.state = state
+            if inputs.rows is not None and len(inputs.rows) < run_iterations(
+                cfg
+            ):
+                raise ValueError(
+                    "saved control has too few donor iterations for this budget"
+                )
+        else:
+            reference = state if isinstance(state, DonorReference) else None
+            donor, reference = read_donor(cfg, space, reference)
             columns = (
                 space.uniform(rng, cfg.num_lanes)
                 if donor is None
                 else donor.columns
             )
-            state = ControlState(
+            inputs = ControlState(
                 columns,
                 donor.levels if yoked and donor else None,
                 donor.replay if yoked and donor else None,
                 donor.rows if donor else None,
             )
-        self.state = state
-        self.columns, self.replayed, self.replay, rows = state
+            if isinstance(state, ControlState) and not all(
+                np.array_equal(old, new)
+                for old, new in zip(state, inputs, strict=True)
+            ):
+                raise ValueError(
+                    f"mode.donor={cfg.mode.donor} differs from saved levels"
+                )
+            self.state = reference or inputs
+        self.columns, self.replayed, self.replay, rows = inputs
         self.rule = None if yoked and rows is None else row_rule(cfg, rows)
 
     def trains(self, it: int) -> bool:
@@ -157,20 +181,37 @@ def check_controls(cfg: TrainConfig) -> None:
 
 
 def load_donor(cfg: TrainConfig, space: LevelSpace) -> CurriculumTrace | None:
-    """The donor trace a control replays, checked against this run; None
-    for every other curriculum."""
+    donor, _ = read_donor(cfg, space)
+    return donor
+
+
+def read_donor(
+    cfg: TrainConfig, space: LevelSpace, saved: DonorReference | None = None
+) -> tuple[CurriculumTrace | None, DonorReference | None]:
+    """Load and validate a control's input. Yoked pins the donor bytes."""
     if cfg.mode.curriculum not in DONOR:
-        return None
-    path = Path(str(cfg.mode.donor))
+        return None, None
+    path = saved.path if saved else Path(str(cfg.mode.donor)).absolute()
     if not path.is_file():
         raise FileNotFoundError(
             f"mode.donor={path} does not exist: train the donor with "
             "checkpoint_dir set (and curriculum_trace=true), then pass its "
             "<checkpoint_dir>/<run>.curriculum.npz"
         )
-    donor = load_trace(path)
+    reference = None
+    with path.open("rb") as file:
+        if cfg.mode.curriculum == Curriculum.cl_yoked:
+            digest = hashlib.file_digest(file, "sha256").hexdigest()
+            reference = DonorReference(path, digest)
+            if saved and digest != saved.sha256:
+                raise ValueError(
+                    f"mode.donor={path}: SHA-256 {digest} differs from "
+                    f"saved {saved.sha256}"
+                )
+            file.seek(0)
+        donor = load_trace(path, file)
     check_donor(cfg, space, donor, path)
-    return donor
+    return donor, reference
 
 
 def recorded_robot(config: Mapping[str, Any], path: Path) -> RobotConfig:

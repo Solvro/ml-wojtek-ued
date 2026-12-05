@@ -12,8 +12,8 @@ from training.controls import (
     CONTROLS,
     ControlLanes,
     ControlState,
+    DonorReference,
     check_controls,
-    load_donor,
 )
 from training.student import Student
 from training.terrain_cl import TerrainLanes
@@ -62,14 +62,19 @@ def train_space(cfg: TrainConfig) -> LevelSpace:
 
 def build(
     cfg: TrainConfig,
-    control_state: ControlState | None = None,
+    control_state: ControlState | DonorReference | None = None,
     fork_streams: Streams | None = None,
 ) -> TrainContext:
     robot, backend = cfg.robot, cfg.backend
     space = train_space(cfg)
     config = space.config
     # a donor that does not fit fails before any env is built
-    donor = None if control_state is not None else load_donor(cfg, space)
+    rng = np.random.default_rng(cfg.seed)
+    if fork_streams is not None:
+        rng.bit_generator.state = fork_streams.numpy
+    control = None
+    if cfg.mode.curriculum in CONTROLS:
+        control = ControlLanes(cfg, space, rng, control_state)
     check_wojtek_arena(robot.name, config)
     layout = TileLayout(config)
     if cfg.num_lanes > layout.n_tiles:
@@ -100,9 +105,8 @@ def build(
         if paired
         else None
     )
-    rng = np.random.default_rng(cfg.seed)
     if fork_streams is not None:
-        fork_streams.restore(next_key, rng)
+        next_key.restore(fork_streams.key)
     adversary = None
     if cfg.mode.curriculum == Curriculum.paired:
         adversary = Adversary(cfg.mode, space.gen_shape, next_key())
@@ -111,9 +115,6 @@ def build(
     terrain = None
     if cfg.mode.curriculum == Curriculum.terrain_cl:
         terrain = TerrainLanes(space, rng, cfg.num_lanes)
-    control = None
-    if cfg.mode.curriculum in CONTROLS:
-        control = ControlLanes(cfg, space, rng, donor, control_state)
 
     return TrainContext(
         cfg=cfg,

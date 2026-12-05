@@ -10,7 +10,7 @@ from collections import defaultdict
 from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, BinaryIO
 
 import numpy as np
 
@@ -289,11 +289,11 @@ class TraceRecorder:
             np.savez_compressed(file, **arrays)
 
 
-def load_trace(path: Path) -> CurriculumTrace:
+def load_trace(path: Path, file: BinaryIO | None = None) -> CurriculumTrace:
     """The trace at `path`. Raises ValueError (TypeError for a `meta` that
     is not a JSON object) naming the path and field when its layout is not
     one `TraceRecorder` writes; reads only the fields it returns."""
-    with np.load(path, allow_pickle=False) as npz:
+    with np.load(file if file is not None else path, allow_pickle=False) as npz:
         names = trace_fields(path, set(npz.files))
         arrays = {name: member(path, npz, name) for name in names}
         segments = []

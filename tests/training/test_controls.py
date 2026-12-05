@@ -15,6 +15,7 @@ from training.buffer import LevelBuffer
 from training.build import check_config, train_space
 from training.controls import (
     ControlLanes,
+    DonorReference,
     load_donor,
     scheduled_rows,
 )
@@ -113,9 +114,8 @@ def control_lanes(
     cfg = run_cfg(compose, mode, *donor_arg, *overrides)
     check_config(cfg)
     space = train_space(cfg)
-    trace = load_donor(cfg, space)
     rng = np.random.default_rng(cfg.seed)
-    return ControlLanes(cfg, space, rng, trace), cfg
+    return ControlLanes(cfg, space, rng), cfg
 
 
 def replay(
@@ -583,7 +583,7 @@ def test_load_donor_reads_no_donor_elsewhere(compose_cfg: Compose) -> None:
 @pytest.mark.parametrize(
     "mode", ["cl_yoked", "cl_matched", "cl_static", "cl_scheduled"]
 )
-def test_control_state_restores_without_donor(
+def test_restore_control_inputs(
     compose_cfg: Compose, tmp_path: Path, mode: str
 ) -> None:
     import pickle
@@ -591,17 +591,24 @@ def test_control_state_restores_without_donor(
     path = tmp_path / "donor.curriculum.npz"
     _, space = terrain_donor(compose_cfg, path)
     cfg = run_cfg(compose_cfg, mode)
-    donor = None
     if mode != "cl_scheduled":
         cfg.mode.donor = str(path)
-        donor = load_donor(cfg, space)
-    lanes = ControlLanes(cfg, space, np.random.default_rng(42), donor)
-    path.unlink()
-    restored = ControlLanes(
-        cfg,
-        space,
-        np.random.default_rng(1),
-        None,
-        pickle.loads(pickle.dumps(lanes.state)),
-    )
-    np.testing.assert_equal(replay(lanes), replay(restored))
+    lanes = ControlLanes(cfg, space, np.random.default_rng(42))
+    payload = pickle.dumps(lanes.state)
+    state = pickle.loads(payload)
+    if mode == "cl_yoked":
+        assert isinstance(state, DonorReference)
+        assert state.path == path and len(payload) < 1024
+        restored = ControlLanes(cfg, space, np.random.default_rng(1), state)
+        np.testing.assert_equal(replay(lanes), replay(restored))
+        with path.open("ab") as file:
+            file.write(b"changed")
+        with pytest.raises(ValueError, match=f"{path}.*SHA-256"):
+            ControlLanes(cfg, space, np.random.default_rng(1), state)
+        path.unlink()
+        with pytest.raises(FileNotFoundError, match=str(path)):
+            ControlLanes(cfg, space, np.random.default_rng(1), state)
+    else:
+        path.unlink()
+        restored = ControlLanes(cfg, space, np.random.default_rng(1), state)
+        np.testing.assert_equal(replay(lanes), replay(restored))
