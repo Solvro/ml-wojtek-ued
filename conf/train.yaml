@@ -21,6 +21,7 @@ eval_every: 10
 eval_levels: 512
 min_travel: 1.0
 checkpoint_dir: null
+curriculum_trace: true
 export_dir: artifacts/export
 tags: []
 
@@ -40,6 +41,9 @@ mode:
   bc: none
   bc_coef: 0.5
   bc_every: 1
+  donor: null
+  schedule_start: 0.0
+  schedule_end: 1.0
 
 # mujoco_playground's locomotion recipe
 ppo:

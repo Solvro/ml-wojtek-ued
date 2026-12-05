@@ -10,6 +10,11 @@ METHODS = {
     "dr_easy": "DR-easy",
     "dr_mixed": "DR-mixed",
     "terrain_cl": "Terrain-CL",
+    # diagnostic controls of Terrain-CL (training/controls.py)
+    "cl_static": "Static DR",
+    "cl_scheduled": "Scheduled DR",
+    "cl_matched": "Matched-Schedule",
+    "cl_yoked": "Yoked-CL",
     "plr": r"PLR$^{\perp}$",
     "sfl": "SFL",
     "accel": "ACCEL",

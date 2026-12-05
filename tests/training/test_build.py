@@ -16,6 +16,7 @@ Compose = Callable[..., Any]
         (("mode=paired_uni", "mode.bc_every=0"), "bc_every"),
         (("mode=paired_evo", "mode.score=learnability"), "PAIRED regret"),
         (("mode=paired", "level_steps=30"), "multiple"),
+        (("mode=dr", "num_timesteps=0"), "no iteration"),
     ],
 )
 def test_check_config_rejects(

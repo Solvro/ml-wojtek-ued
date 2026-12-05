@@ -3,11 +3,12 @@ import numpy as np
 
 from config.schema import BC, Curriculum, Score, TrainConfig
 from env.factory import check_wojtek_arena, make_env, tile_reset
-from hfield.level_space import make_level_space
+from hfield.level_space import LevelSpace, make_level_space
 from hfield.tiles import TileLayout
 from robots.scale import hfield_config, level_steps, min_travel, robot_scale
 from training.adversary import Adversary
 from training.context import KeyStream, TrainContext
+from training.controls import CONTROLS, ControlLanes, check_controls, load_donor
 from training.curricula import PAIRED
 from training.student import Student
 from training.terrain_cl import TerrainLanes
@@ -15,6 +16,11 @@ from training.unroll import make_unroll
 
 
 def check_config(cfg: TrainConfig) -> None:
+    if cfg.num_timesteps < 1:
+        raise ValueError(
+            f"num_timesteps={cfg.num_timesteps} runs no iteration: no "
+            "policy to checkpoint and no curriculum to trace"
+        )
     steps = level_steps(cfg.robot, cfg.level_steps)
     if steps % cfg.ppo.unroll_length:
         raise ValueError(
@@ -36,18 +42,25 @@ def check_config(cfg: TrainConfig) -> None:
             f"mode.score={mode.score} does not apply to paired_evo, whose "
             "level score is the PAIRED regret; drop the override"
         )
+    check_controls(cfg)
+
+
+def train_space(cfg: TrainConfig) -> LevelSpace:
+    return make_level_space(
+        cfg.level_space.kind,
+        hfield_config(cfg.robot, cfg.arena),
+        n_edits=cfg.level_space.n_edits,
+        edit_scale=cfg.level_space.edit_scale,
+        robot_scale=robot_scale(cfg.robot),
+    )
 
 
 def build(cfg: TrainConfig) -> TrainContext:
     robot, backend = cfg.robot, cfg.backend
-    config = hfield_config(robot, cfg.arena)
-    space = make_level_space(
-        cfg.level_space.kind,
-        config,
-        n_edits=cfg.level_space.n_edits,
-        edit_scale=cfg.level_space.edit_scale,
-        robot_scale=robot_scale(robot),
-    )
+    space = train_space(cfg)
+    config = space.config
+    # a donor that does not fit fails before any env is built
+    donor = load_donor(cfg, space)
     check_wojtek_arena(robot.name, config)
     layout = TileLayout(config)
     if cfg.num_lanes > layout.n_tiles:
@@ -87,6 +100,9 @@ def build(cfg: TrainConfig) -> TrainContext:
     terrain = None
     if cfg.mode.curriculum == Curriculum.terrain_cl:
         terrain = TerrainLanes(space, rng, cfg.num_lanes)
+    control = None
+    if cfg.mode.curriculum in CONTROLS:
+        control = ControlLanes(cfg, space, rng, donor)
 
     return TrainContext(
         cfg=cfg,
@@ -105,4 +121,5 @@ def build(cfg: TrainConfig) -> TrainContext:
         eval_unroll=make_unroll(eval_env, student.make_policy, None),
         children=np.zeros((0, *space.shape)),
         terrain=terrain,
+        control=control,
     )

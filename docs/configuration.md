@@ -111,10 +111,17 @@ each `mode/<option>.yaml` sets its switches.
 | `paired_uni` | `paired` | `bc: uni` |
 | `paired_bi` | `paired` | `bc: bi` |
 | `paired_evo` | `paired_evo` | — (`mode.bc=uni\|bi` for BC) |
+| `cl_yoked` | `cl_yoked` | — (`mode.donor` required) |
+| `cl_matched` | `cl_matched` | — (`mode.donor` required) |
+| `cl_static` | `cl_static` | — (`mode.donor` required) |
+| `cl_scheduled` | `cl_scheduled` | — (`mode.schedule_start` / `schedule_end`) |
+
+The four `cl_*` options are diagnostic controls of Terrain-CL, not
+benchmark methods ([training.md](training.md#terrain-cl-controls)).
 
 | field | default | meaning |
 |---|---|---|
-| `curriculum` | — | `dr` / `dr_easy` / `dr_mixed` / `terrain_cl` / `accel` / `plr` / `paired` / `paired_evo` ([training.md](training.md#trainer)) |
+| `curriculum` | — | `dr` / `dr_easy` / `dr_mixed` / `terrain_cl` / `accel` / `plr` / `paired` / `paired_evo` ([training.md](training.md#trainer)), or a Terrain-CL control `cl_yoked` / `cl_matched` / `cl_static` / `cl_scheduled` ([training.md](training.md#terrain-cl-controls)) |
 | `replay_prob` | `0.8` | ACCEL/PLR/PAIRED+Evo: replay probability once the buffer holds `num_lanes` levels |
 | `buffer_size` | `4000` | ACCEL/PLR/PAIRED+Evo: levels kept (highest score) |
 | `generator_scale` | `0.1` | easy generator: control points within this of flat (`dr_easy`, ACCEL explore) |
@@ -129,6 +136,9 @@ each `mode/<option>.yaml` sets its switches.
 | `bc` | `none` | PAIRED / PAIRED+Evo distillation: `none`, `uni` (protagonist <- antagonist), `bi` (also antagonist <- protagonist); other curricula fail on non-`none` |
 | `bc_coef` | `0.5` | weight of `KL(pi_teacher \|\| pi_student)` in the student loss |
 | `bc_every` | `1` | distil on iterations with `iteration % bc_every == 0` (>= 1) |
+| `donor` | `null` | `cl_yoked` / `cl_matched` / `cl_static`: path of the donor run's `<run>.curriculum.npz`, trained with this run's robot and scale, `level_space.kind`, `arena`, `num_lanes`, `envs_per_lane` and `level_steps` ([checks](training.md#terrain-cl-controls)); required there, refused (`null` only) on every other curriculum |
+| `schedule_start` | `0.0` | `cl_scheduled`: target difficulty `d` at the start of the budget, in `[0, 1]` |
+| `schedule_end` | `1.0` | `cl_scheduled`: `d` the schedule reaches at `num_timesteps`, in `[0, 1]` |
 
 ### `level_space/` — `LevelSpaceConfig`
 
@@ -224,7 +234,7 @@ body; command-line overrides win. `template.yaml` is the starting point
 | `entity` / `project` | `""` / `wojtek-benchmark-iclr` | wandb |
 | `backend` | `auto` | physics: `auto` (warp on a GPU, jax on CPU; jax for the Playground robots) / `jax` / `warp` (refused for them) |
 | `seed` | `0` | |
-| `num_timesteps` | `300000000` | env steps (protagonist only for PAIRED) |
+| `num_timesteps` | `300000000` | env steps (protagonist only for PAIRED); ≥ 1, the run stops at the first iteration that reaches it |
 | `num_lanes` | `256` | levels per iteration, ≤ `arena.tiles²` |
 | `envs_per_lane` | `32` | envs per level |
 | `level_steps` | `300` | Wojtek's steps per iteration (Spot runs 2.6x: `robots.scale.level_steps`); the robot's count is a multiple of the 20-step unroll |
@@ -232,6 +242,7 @@ body; command-line overrides win. `template.yaml` is the starting point
 | `eval_levels` | `512` | uniform levels per eval difficulty |
 | `min_travel` | `1.0` | m (Wojtek units) from spawn for a success |
 | `checkpoint_dir` | `null` | no checkpoint when null; `train-export` requires it |
+| `curriculum_trace` | `true` | write `<checkpoint_dir>/<name>.curriculum.npz`, the per-iteration, per-lane curriculum ([training.md](training.md#curriculum-trace)); nothing without a `checkpoint_dir` |
 | `export_dir` | `artifacts/export` | `train-export` writes `<export_dir>/<name>/` |
 | `tags` | `[]` | extra wandb tags (always: `brax-ued`, curriculum, robot) |
 | `ppo.*` | | brax PPO, see below |
@@ -254,7 +265,9 @@ A checkpoint (`<checkpoint_dir>/<name>.pkl`) is followed by
 `<name>.train.yaml`: means of the training metrics over the run's last 10
 iterations (the export README reads it), and `<name>.robot.yaml`: the robot
 it trained as (compiled gains, scale, success threshold), which eval and
-sim2sim check ([robots.md](robots.md#overrides-gains-and-scale)).
+sim2sim check ([robots.md](robots.md#overrides-gains-and-scale)). With
+`curriculum_trace`, also `<name>.curriculum.npz`: the run's curriculum
+history ([training.md](training.md#curriculum-trace)).
 
 ### `export.yaml` — `ExportConfig`
 

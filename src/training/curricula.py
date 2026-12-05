@@ -7,10 +7,11 @@ import numpy as np
 from config.schema import Curriculum, Generator, Mutation, Score
 from training.buffer import LevelBuffer
 from training.context import TrainContext
+from training.controls import CONTROLS
 from training.iteration import run_levels
 from training.paired import bc_coefs, paired_regret
 from training.progress import learning_progress, unvisited
-from training.terrain_cl import LaneOutcome
+from training.terrain_cl import LaneOutcome, row_stats
 
 # curricula that train a protagonist and an antagonist
 PAIRED = (Curriculum.paired, Curriculum.paired_evo)
@@ -128,11 +129,35 @@ def terrain_iteration(ctx: TrainContext) -> dict[str, Any]:
     lanes = ctx.terrain
     if lanes is None:
         raise ValueError("terrain_iteration needs mode.curriculum=terrain_cl")
+    rows = lanes.rows
     out = run_levels(ctx, lanes.levels(), train=True)
     outcome = LaneOutcome(
         out["lane_success"], out["lane_travel"], out["lane_cmd_distance"]
     )
-    return {**out, **lanes.advance(outcome, ctx.rng), "replay": 1}
+    stats, moves = lanes.advance(outcome, ctx.rng)
+    return {
+        **out,
+        **stats,
+        "replay": 1,
+        "lane_row": rows,
+        "lane_promote": moves.promote,
+        "lane_demote": moves.demote,
+        "lane_top_reset": moves.top_reset,
+    }
+
+
+def control_iteration(ctx: TrainContext, it: int) -> dict[str, Any]:
+    """Terrain-CL's lanes at rows the control picks; trains every
+    iteration, as Terrain-CL, but where a yoked donor did not."""
+    lanes = ctx.control
+    if lanes is None:
+        raise ValueError("control_iteration needs a cl_* mode.curriculum")
+    levels, rows = lanes.iteration(it, ctx.rng)
+    train = lanes.trains(it)
+    out = {**run_levels(ctx, levels, train=train), "replay": int(train)}
+    if rows is None:
+        return out
+    return {**out, **row_stats(rows), "lane_row": rows}
 
 
 def paired_iteration(ctx: TrainContext, it: int) -> dict[str, Any]:
@@ -160,5 +185,7 @@ def run_iteration(
         return paired_iteration(ctx, it)
     if curriculum == Curriculum.terrain_cl:
         return terrain_iteration(ctx)
+    if curriculum in CONTROLS:
+        return control_iteration(ctx, it)
     levels = dr_levels(ctx, curriculum)
     return {**run_levels(ctx, levels, train=True), "replay": 1}

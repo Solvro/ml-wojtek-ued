@@ -1,0 +1,344 @@
+import json
+import os
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import numpy as np
+import pytest
+
+from config.hfield_config import HFieldConfig
+from hfield.level_space import LevelSpace, make_level_space
+from training import curricula
+from training import trace as trace_module
+from training.terrain_cl import TOP_ROW, TerrainLanes
+from training.trace import (
+    LANE_KEYS,
+    CurriculumTrace,
+    TraceRecorder,
+    load_trace,
+    trace_path,
+)
+
+LANES = 6
+ITERATIONS = 12
+STEPS = 1000
+EVAL = {"eval/d0.5/success_rate": 0.25, "eval/d1.0/fall_rate": 0.5}
+CONFIG = {"seed": 3, "mode": {"curriculum": "terrain_cl"}, "tags": ["a"]}
+
+
+def lane_outputs(
+    levels: np.ndarray, rng: np.random.Generator
+) -> dict[str, Any]:
+    """What `run_levels` returns per lane, random."""
+    n = len(levels)
+    return {
+        "levels": levels,
+        "lane_success": rng.choice([0.0, 0.5, 1.0], n),
+        "lane_travel": rng.uniform(0.0, 2.0, n),
+        "lane_cmd_distance": rng.uniform(0.0, 3.0, n),
+        "lane_episode_return": rng.normal(size=n),
+        "lane_returns": rng.normal(size=(n, 4)),
+        "regret": rng.uniform(size=n).astype(np.float32),
+        "score": rng.uniform(size=n),
+        "lane_roughness": rng.uniform(size=n),
+    }
+
+
+def space_of(kind: str) -> LevelSpace:
+    return make_level_space(kind, HFieldConfig(coarse_n=5), 2, 0.1)
+
+
+def record_terrain_cl(
+    space: LevelSpace, monkeypatch: pytest.MonkeyPatch
+) -> tuple[TraceRecorder, list[dict[str, Any]], TerrainLanes]:
+    """`terrain_iteration` on fake lane outcomes, every output recorded."""
+    rng = np.random.default_rng(0)
+    lanes = TerrainLanes(space, rng, LANES)
+    outcomes = np.random.default_rng(1)
+    monkeypatch.setattr(
+        curricula,
+        "run_levels",
+        lambda _ctx, levels, train: lane_outputs(levels, outcomes),
+    )
+    ctx: Any = SimpleNamespace(terrain=lanes, rng=rng)
+    recorder = TraceRecorder(CONFIG, lanes.columns, True)
+    outs = []
+    for it in range(ITERATIONS):
+        out = curricula.terrain_iteration(ctx)
+        recorder.add(out, (it + 1) * STEPS)
+        if it % 5 == 0:
+            recorder.add_eval(it, (it + 1) * STEPS, EVAL)
+        outs.append(out)
+    return recorder, outs, lanes
+
+
+def save_and_load(recorder: TraceRecorder, tmp_path: Path) -> CurriculumTrace:
+    path = trace_path(tmp_path / "run.pkl")
+    recorder.save(path)
+    assert path.name == "run.curriculum.npz"
+    return load_trace(path)
+
+
+@pytest.mark.parametrize("kind", ["param", "grid"])
+def test_terrain_cl_trace_round_trip(
+    kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    space = space_of(kind)
+    recorder, outs, _ = record_terrain_cl(space, monkeypatch)
+    trace = save_and_load(recorder, tmp_path)
+
+    assert trace.iterations == ITERATIONS
+    assert trace.levels.shape == (ITERATIONS, LANES, *space.shape)
+    assert trace.levels.dtype == np.float64
+    levels = np.stack([out["levels"] for out in outs])
+    np.testing.assert_array_equal(trace.levels, levels)
+    for key in LANE_KEYS:
+        values = getattr(trace, key)
+        assert values.shape == (ITERATIONS, LANES)
+        np.testing.assert_array_equal(
+            values, np.stack([out[key] for out in outs])
+        )
+    np.testing.assert_array_equal(trace.replay, np.ones(ITERATIONS))
+    np.testing.assert_array_equal(
+        trace.env_steps, STEPS * np.arange(1, ITERATIONS + 1)
+    )
+    assert trace.config["seed"] == 3
+    assert trace.config["mode"] == {"curriculum": "terrain_cl"}
+    assert trace.config["tags"] == ("a",)
+    np.testing.assert_array_equal(trace.eval_iteration, [0, 5, 10])
+    np.testing.assert_array_equal(trace.eval_env_steps, [1000, 6000, 11000])
+    assert set(trace.eval) == set(EVAL)
+    for name, value in EVAL.items():
+        np.testing.assert_array_equal(trace.eval[name], [value] * 3)
+
+
+@pytest.mark.parametrize("kind", ["param", "grid"])
+def test_terrain_cl_trace_invariants(
+    kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    space = space_of(kind)
+    recorder, outs, _ = record_terrain_cl(space, monkeypatch)
+    trace = save_and_load(recorder, tmp_path)
+    columns, rows = trace.columns, trace.rows
+    promote, demote, top_reset = trace.promote, trace.demote, trace.top_reset
+    assert columns is not None and rows is not None
+    assert promote is not None and demote is not None
+    assert top_reset is not None
+    assert columns.shape == (LANES, *space.shape)
+    assert rows.shape == promote.shape == (ITERATIONS, LANES)
+    assert promote.dtype == demote.dtype == top_reset.dtype == bool
+    for t in range(ITERATIONS):
+        np.testing.assert_array_equal(
+            trace.levels[t], space.shrink(columns, rows[t] / TOP_ROW)
+        )
+    for t in range(ITERATIONS - 1):
+        moved = np.maximum(rows[t] + promote[t] - demote[t].astype(int), 0)
+        kept = ~top_reset[t]
+        np.testing.assert_array_equal(rows[t + 1][kept], moved[kept])
+    # the fake outcomes exercise every move
+    assert promote.any() and demote.any()
+    # the levels the run rendered, from the loaded trace
+    for t, out in enumerate(outs):
+        np.testing.assert_array_equal(
+            space.render(trace.levels[t]), space.render(out["levels"])
+        )
+
+
+def test_trace_is_read_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recorder, _, _ = record_terrain_cl(space_of("param"), monkeypatch)
+    trace = save_and_load(recorder, tmp_path)
+    with pytest.raises(ValueError, match="read-only"):
+        trace.levels[0, 0, 0] = 1.0
+    with pytest.raises(ValueError, match="read-only"):
+        trace.eval["eval/d0.5/success_rate"][0] = 1.0
+    config: Any = trace.config
+    with pytest.raises(TypeError):
+        config["seed"] = 4
+    with pytest.raises(TypeError):
+        config["mode"]["curriculum"] = "dr"
+    with pytest.raises(AttributeError):
+        config["tags"].append("b")
+
+
+def test_recorder_copies_what_it_records(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorder, outs, lanes = record_terrain_cl(space_of("param"), monkeypatch)
+    # copies: `arrays()` may return the recorder's own arrays
+    before = {name: array.copy() for name, array in recorder.arrays().items()}
+    lanes.columns[:] = -1.0
+    for out in outs:
+        out["levels"][:] = 0.0
+        out["lane_success"][:] = -1.0
+        out["lane_row"][:] = -1
+        out["lane_promote"][:] = ~out["lane_promote"]
+    after = recorder.arrays()
+    for name in ("levels", "lane_success", "rows", "promote", "columns"):
+        np.testing.assert_array_equal(before[name], after[name])
+
+
+@pytest.mark.parametrize("kind", ["param", "grid"])
+def test_non_terrain_trace_has_no_rows(kind: str, tmp_path: Path) -> None:
+    space = space_of(kind)
+    rng = np.random.default_rng(0)
+    recorder = TraceRecorder({"mode": "accel"}, None, False)
+    for it in range(3):
+        out = lane_outputs(space.uniform(rng, LANES), rng)
+        recorder.add({**out, "replay": it % 2}, (it + 1) * STEPS)
+    recorder.add_eval(2, 3 * STEPS, EVAL)
+    trace = save_and_load(recorder, tmp_path)
+    assert trace.levels.shape == (3, LANES, *space.shape)
+    np.testing.assert_array_equal(trace.replay, [0, 1, 0])
+    assert trace.columns is None and trace.rows is None
+    assert trace.promote is None and trace.top_reset is None
+
+
+def test_float32_grid_levels_render_alike_after_float64() -> None:
+    # PAIRED's adversary emits float32 grid genomes; the trace stores float64
+    space = space_of("grid")
+    levels = space.uniform(np.random.default_rng(0), 4).astype(np.float32)
+    np.testing.assert_array_equal(
+        space.render(levels), space.render(levels.astype(np.float64))
+    )
+
+
+def saved_trace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A Terrain-CL trace as `TraceRecorder.save` writes it."""
+    recorder, _, _ = record_terrain_cl(space_of("param"), monkeypatch)
+    path = tmp_path / "t.curriculum.npz"
+    recorder.save(path)
+    return path
+
+
+def rewrite(path: Path, changes: dict[str, Any]) -> None:
+    """Replace npz members (None drops one)."""
+    with np.load(path) as npz:
+        arrays = {name: npz[name] for name in npz.files}
+    for name, value in changes.items():
+        if value is None:
+            arrays.pop(name)
+        else:
+            arrays[name] = value
+    with path.open("wb") as file:
+        np.savez(file, **arrays)
+
+
+def broken(arrays: dict[str, np.ndarray], change: str) -> dict[str, Any]:
+    levels, rows = arrays["levels"], arrays["rows"]
+    columns, success = arrays["columns"], arrays["lane_success"]
+    return {
+        "drop_score": {"score": None},
+        "drop_columns": {"columns": None},
+        "drop_promote": {"promote": None},
+        "moves_without_rows": {"columns": None, "rows": None},
+        "float32_levels": {"levels": levels.astype(np.float32)},
+        "float32_columns": {"columns": columns.astype(np.float32)},
+        "short_rows": {"rows": rows[:-1]},
+        "fewer_lanes": {"lane_success": success[:, :-1]},
+        "other_columns": {"columns": columns[:-1]},
+        "float_rows": {"rows": rows.astype(float)},
+        "list_meta": {"meta": np.array("[1]")},
+        "broken_meta": {"meta": np.array("[")},
+        "object_regret": {"regret": arrays["regret"].astype(object)},
+    }[change]
+
+
+@pytest.mark.parametrize(
+    ("change", "match"),
+    [
+        ("drop_score", r"missing field\(s\) \['score'\]"),
+        ("drop_columns", r"without \['columns'\]"),
+        ("drop_promote", r"\['demote', 'top_reset'\] without \['promote'\]"),
+        (
+            "moves_without_rows",
+            r"moves \['promote', 'demote', 'top_reset'\] without",
+        ),
+        ("float32_levels", "field levels is float32, not float64"),
+        ("float32_columns", "field columns is float32, not float64"),
+        ("short_rows", "field rows is int64"),
+        ("fewer_lanes", "field lane_success is float64"),
+        ("other_columns", "field columns is float64"),
+        ("float_rows", "field rows is float64"),
+        ("list_meta", "field meta is not a JSON object"),
+        ("broken_meta", "field meta is not JSON"),
+        ("object_regret", "field regret: Object arrays cannot be loaded"),
+    ],
+)
+def test_loader_rejects_a_layout_the_recorder_does_not_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str, match: str
+) -> None:
+    path = saved_trace(tmp_path, monkeypatch)
+    with np.load(path) as npz:
+        arrays = {name: npz[name] for name in npz.files}
+    rewrite(path, broken(arrays, change))
+    with pytest.raises((ValueError, TypeError), match=match) as error:
+        load_trace(path)
+    assert str(path) in str(error.value)
+
+
+NO_MOVES = {"promote": None, "demote": None, "top_reset": None}
+
+
+def test_a_control_trace_has_rows_without_moves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = saved_trace(tmp_path, monkeypatch)
+    meta = json.dumps({**CONFIG, "mode": {"curriculum": "cl_matched"}})
+    rewrite(path, {**NO_MOVES, "meta": np.array(meta)})
+    trace = load_trace(path)
+    assert trace.columns is not None and trace.rows is not None
+    assert trace.promote is None and trace.demote is None
+    assert trace.top_reset is None
+
+
+def test_a_terrain_cl_trace_keeps_its_moves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = saved_trace(tmp_path, monkeypatch)
+    assert load_trace(path).config["mode"]["curriculum"] == "terrain_cl"
+    rewrite(path, NO_MOVES)
+    with pytest.raises(ValueError, match="terrain_cl trace without its moves"):
+        load_trace(path)
+
+
+def test_loader_reads_only_its_fields(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = saved_trace(tmp_path, monkeypatch)
+    rewrite(path, {"extra": np.array([{"a": 1}], dtype=object)})
+    assert load_trace(path).iterations == ITERATIONS
+
+
+def test_interrupted_save_keeps_the_previous_trace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = saved_trace(tmp_path, monkeypatch)
+    published = path.read_bytes()
+    recorder, _, _ = record_terrain_cl(space_of("grid"), monkeypatch)
+
+    def interrupted(file: Any, **_: Any) -> None:
+        file.write(b"PK partial")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(trace_module.np, "savez_compressed", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        recorder.save(path)
+    assert path.read_bytes() == published
+    assert [p.name for p in tmp_path.iterdir()] == [path.name]
+
+
+@pytest.mark.parametrize("umask", [0o002, 0o022, 0o077])
+def test_saved_trace_has_the_umask_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, umask: int
+) -> None:
+    recorder, _, _ = record_terrain_cl(space_of("param"), monkeypatch)
+    path = tmp_path / "t.curriculum.npz"
+    previous = os.umask(umask)
+    try:
+        recorder.save(path)
+    finally:
+        os.umask(previous)
+    assert path.stat().st_mode & 0o777 == 0o666 & ~umask

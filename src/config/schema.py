@@ -37,6 +37,11 @@ class Curriculum(StrEnum):
     plr = "plr"
     paired = "paired"
     paired_evo = "paired_evo"
+    # diagnostic controls of terrain_cl (training/controls.py)
+    cl_yoked = "cl_yoked"
+    cl_matched = "cl_matched"
+    cl_static = "cl_static"
+    cl_scheduled = "cl_scheduled"
 
 
 class Mutation(StrEnum):
@@ -108,6 +113,11 @@ class ModeConfig:
     bc: BC = MISSING
     bc_coef: float = MISSING
     bc_every: int = MISSING
+    # the donor run's `.curriculum.npz` (cl_yoked, cl_matched, cl_static)
+    donor: str | None = MISSING
+    # cl_scheduled: target difficulty at the start and end of the budget
+    schedule_start: float = MISSING
+    schedule_end: float = MISSING
 
 
 @dataclass
@@ -154,6 +164,8 @@ class TrainConfig(WandbConfig):
     eval_levels: int = MISSING
     min_travel: float = MISSING
     checkpoint_dir: str | None = MISSING
+    # <checkpoint_dir>/<name>.curriculum.npz (training/trace.py)
+    curriculum_trace: bool = MISSING
     export_dir: str = MISSING
     tags: list[str] = MISSING
 

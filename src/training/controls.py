@@ -1,0 +1,280 @@
+"""Diagnostic controls of Terrain-CL: its lanes (a fixed column each, run
+at a row in 0..TOP_ROW), with every iteration's rows taken from a donor
+run's curriculum trace or a time schedule, never from the student's
+results."""
+
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from config.schema import Curriculum, Robot, RobotConfig, TrainConfig, as_dict
+from hfield.level_space import LevelSpace
+from robots.scale import level_steps, robot_scale
+from training.budget import iteration_steps, run_iterations
+from training.terrain_cl import TOP_ROW
+from training.trace import CurriculumTrace, load_trace
+
+CONTROLS = (
+    Curriculum.cl_yoked,
+    Curriculum.cl_matched,
+    Curriculum.cl_static,
+    Curriculum.cl_scheduled,
+)
+# controls that replay or resample a donor run's trace
+DONOR = (Curriculum.cl_yoked, Curriculum.cl_matched, Curriculum.cl_static)
+# donor controls that resample the donor's rows
+ROW_DONOR = (Curriculum.cl_matched, Curriculum.cl_static)
+
+# (iteration, rng) -> each lane's row
+RowRule = Callable[[int, np.random.Generator], np.ndarray]
+
+
+def row_histogram(rows: np.ndarray) -> np.ndarray:
+    """q(r) = mean over iterations of the fraction of lanes on row r."""
+    counts = [np.bincount(r, minlength=TOP_ROW + 1) for r in rows]
+    return (np.stack(counts) / rows.shape[1]).mean(axis=0)
+
+
+def static_rows(
+    histogram: np.ndarray, lanes: int, rng: np.random.Generator
+) -> np.ndarray:
+    return rng.choice(TOP_ROW + 1, lanes, p=histogram)
+
+
+def scheduled_difficulty(start: float, end: float, progress: float) -> float:
+    return start + (end - start) * progress
+
+
+def scheduled_rows(
+    difficulty: float, lanes: int, rng: np.random.Generator
+) -> np.ndarray:
+    """`TOP_ROW * difficulty` stochastically rounded to a neighbouring row
+    per lane: the expected row is `TOP_ROW * difficulty`."""
+    target = TOP_ROW * difficulty
+    low = np.floor(target)
+    return (low + (rng.random(lanes) < target - low)).astype(int)
+
+
+def row_rule(cfg: TrainConfig, donor: CurriculumTrace | None) -> RowRule:
+    curriculum, lanes = cfg.mode.curriculum, cfg.num_lanes
+    if curriculum == Curriculum.cl_scheduled:
+        start, end = cfg.mode.schedule_start, cfg.mode.schedule_end
+        # the fraction of `num_timesteps` done before an iteration
+        per_iteration = iteration_steps(cfg) / cfg.num_timesteps
+
+        def scheduled(it: int, rng: np.random.Generator) -> np.ndarray:
+            d = scheduled_difficulty(start, end, it * per_iteration)
+            return scheduled_rows(d, lanes, rng)
+
+        return scheduled
+    rows = None if donor is None else donor.rows
+    if rows is None:
+        raise ValueError(f"mode.curriculum={curriculum} needs donor rows")
+    if curriculum == Curriculum.cl_yoked:
+        return lambda it, _: np.array(rows[it])
+    if curriculum == Curriculum.cl_matched:
+        return lambda it, rng: rng.permutation(rows[it])
+    histogram = row_histogram(rows[: run_iterations(cfg)])
+    return lambda _, rng: static_rows(histogram, lanes, rng)
+
+
+class ControlLanes:
+    """The lanes of a control: columns (the donor's, else a uniform draw
+    as `TerrainLanes` makes it) and the rule that picks their rows."""
+
+    def __init__(
+        self,
+        cfg: TrainConfig,
+        space: LevelSpace,
+        rng: np.random.Generator,
+        donor: CurriculumTrace | None,
+    ) -> None:
+        self.space = space
+        self.columns: np.ndarray | None = None
+        if donor is None:
+            self.columns = space.uniform(rng, cfg.num_lanes)
+        elif donor.columns is not None:
+            self.columns = np.array(donor.columns)
+        yoked = cfg.mode.curriculum == Curriculum.cl_yoked
+        # Yoked runs the donor's levels as stored, rows or not, and trains
+        # on the iterations the donor trained on
+        self.replayed = donor.levels if yoked and donor else None
+        self.replay = donor.replay if yoked and donor else None
+        self.rule: RowRule | None = None
+        if not (yoked and donor and donor.rows is None):
+            self.rule = row_rule(cfg, donor)
+
+    def trains(self, it: int) -> bool:
+        """Whether the student's PPO updates on iteration `it`: always,
+        except where a yoked donor did not (ACCEL/PLR explore)."""
+        return self.replay is None or bool(self.replay[it])
+
+    def iteration(
+        self, it: int, rng: np.random.Generator
+    ) -> tuple[np.ndarray, np.ndarray | None]:
+        """Iteration `it`'s levels and their rows (None: a yoked donor
+        without rows)."""
+        rows = None if self.rule is None else self.rule(it, rng)
+        if self.replayed is not None:
+            return np.array(self.replayed[it]), rows
+        if self.columns is None or rows is None:
+            raise ValueError("a resampled row needs the donor's columns")
+        return self.space.shrink(self.columns, rows / TOP_ROW), rows
+
+
+def check_controls(cfg: TrainConfig) -> None:
+    """The control fields, before anything is built."""
+    mode = cfg.mode
+    if mode.curriculum in DONOR and not mode.donor:
+        raise ValueError(
+            f"mode={mode.curriculum} replays a donor run's curriculum: pass "
+            "mode.donor=<checkpoint_dir>/<terrain_cl run>.curriculum.npz"
+        )
+    if mode.curriculum not in DONOR and mode.donor:
+        raise ValueError(
+            f"mode.donor is read by {', '.join(DONOR)}, not by "
+            f"mode.curriculum={mode.curriculum}: drop the override"
+        )
+    bounds = (mode.schedule_start, mode.schedule_end)
+    if not all(0.0 <= d <= 1.0 for d in bounds):
+        raise ValueError(
+            f"mode.schedule_start={bounds[0]}, mode.schedule_end="
+            f"{bounds[1]}: difficulties lie in [0, 1] (0 = flat, 1 = the "
+            "full column)"
+        )
+
+
+def load_donor(cfg: TrainConfig, space: LevelSpace) -> CurriculumTrace | None:
+    """The donor trace a control replays, checked against this run; None
+    for every other curriculum."""
+    if cfg.mode.curriculum not in DONOR:
+        return None
+    path = Path(str(cfg.mode.donor))
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"mode.donor={path} does not exist: train the donor with "
+            "checkpoint_dir set (and curriculum_trace=true), then pass its "
+            "<checkpoint_dir>/<run>.curriculum.npz"
+        )
+    donor = load_trace(path)
+    check_donor(cfg, space, donor, path)
+    return donor
+
+
+def recorded_robot(config: Mapping[str, Any], path: Path) -> RobotConfig:
+    """The robot a trace's run used, as far as the terrain and the level
+    length depend on it."""
+    robot = config.get("robot")
+    if not isinstance(robot, Mapping) or robot.get("name") not in set(Robot):
+        key, value = "robot", robot
+        if isinstance(robot, Mapping):
+            key, value = "robot.name", robot.get("name")
+        raise ValueError(
+            f"mode.donor={path}: its meta has {key}={value!r}, not one of "
+            f"{', '.join(Robot)}: use a donor trace that train() wrote"
+        )
+    recorded = RobotConfig(name=Robot(robot["name"]), scale=robot.get("scale"))
+    try:
+        robot_scale(recorded)
+    except (TypeError, ValueError) as error:
+        raise ValueError(
+            f"mode.donor={path}: its meta robot.scale: {error}; use a donor "
+            "trace that train() wrote"
+        ) from None
+    return recorded
+
+
+def thawed(value: Any) -> Any:
+    """A trace config value as plain JSON (`trace.frozen` undone)."""
+    if isinstance(value, Mapping):
+        return {k: thawed(v) for k, v in value.items()}
+    if isinstance(value, tuple):
+        return [thawed(v) for v in value]
+    return value
+
+
+def donor_clashes(
+    cfg: TrainConfig, space: LevelSpace, donor: CurriculumTrace, path: Path
+) -> list[str]:
+    """What renders a genome or sizes an iteration differently in the
+    donor and this run: robot and its effective scale, level space kind and
+    genome shape, the arena geometry, lanes, envs per lane, steps per
+    level. Student-side settings (`ppo`, `network`, entropy, seed) may
+    differ."""
+    config, run = donor.config, as_dict(cfg)
+    robot = recorded_robot(config, path)
+    _, lanes, *shape = donor.levels.shape
+    # field -> (donor's, this run's)
+    pairs = {
+        "robot.name": (str(robot.name), str(cfg.robot.name)),
+        "robot scale": (robot_scale(robot), robot_scale(cfg.robot)),
+        "level_space.kind": (
+            config.get("level_space", {}).get("kind"),
+            str(cfg.level_space.kind),
+        ),
+        "level shape": (tuple(shape), tuple(space.shape)),
+        **{
+            f"arena.{key}": (thawed(config.get("arena", {}).get(key)), value)
+            for key, value in run["arena"].items()
+        },
+        "num_lanes": (lanes, cfg.num_lanes),
+        "envs_per_lane": (config.get("envs_per_lane"), cfg.envs_per_lane),
+        "steps per level": (
+            level_steps(robot, config.get("level_steps", 0)),
+            level_steps(cfg.robot, cfg.level_steps),
+        ),
+    }
+    return [
+        f"{name} {theirs!r} vs {ours!r}"
+        for name, (theirs, ours) in pairs.items()
+        if theirs != ours
+    ]
+
+
+def check_donor(
+    cfg: TrainConfig, space: LevelSpace, donor: CurriculumTrace, path: Path
+) -> None:
+    config, curriculum = donor.config, cfg.mode.curriculum
+    flags = sorted({int(v) for v in np.unique(donor.replay)} - {0, 1})
+    if flags:
+        raise ValueError(
+            f"mode.donor={path}: field replay holds {flags}, not 0/1 train "
+            "flags: use a donor trace that train() wrote"
+        )
+    clashes = donor_clashes(cfg, space, donor, path)
+    if clashes:
+        raise ValueError(
+            f"mode.donor={path} does not match this run (donor vs run: "
+            f"{'; '.join(clashes)}): give the control the donor's robot, "
+            "level_space, arena, num_lanes, envs_per_lane and level_steps"
+        )
+    rows = donor.rows
+    if rows is None and curriculum in ROW_DONOR:
+        ran = config.get("mode", {}).get("curriculum")
+        raise ValueError(
+            f"mode={curriculum} resamples the donor's Terrain-CL rows; "
+            f"mode.donor={path} (mode.curriculum={ran}) has none: use a "
+            "terrain_cl run (or a control's trace with rows) as donor"
+        )
+    if rows is not None and ((rows < 0) | (rows > TOP_ROW)).any():
+        raise ValueError(
+            f"mode.donor={path} has rows outside 0..{TOP_ROW}: not a "
+            "Terrain-CL trace"
+        )
+    need = run_iterations(cfg)
+    if donor.iterations < need:
+        raise ValueError(
+            f"mode.donor={path} holds {donor.iterations} iterations; this "
+            f"run executes {need} (num_timesteps={cfg.num_timesteps}, "
+            f"{iteration_steps(cfg)} env steps each): lower num_timesteps "
+            "or pick a donor trained at least as long"
+        )
+    if donor.iterations > need:
+        print(
+            f"mode.donor={path} holds {donor.iterations} iterations; this "
+            f"run executes {need}: {curriculum} uses the donor's first "
+            f"{need} only",
+            flush=True,
+        )

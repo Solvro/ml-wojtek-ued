@@ -1,11 +1,18 @@
 import math
 from collections.abc import Callable, Iterator
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import jax
+import numpy as np
 import pytest
 
+from training import curricula
 from training import train as train_module
+from training.build import train_space
+from training.terrain_cl import TOP_ROW
+from training.trace import LANE_KEYS, CurriculumTrace, load_trace, trace_path
 
 Compose = Callable[..., Any]
 
@@ -34,6 +41,84 @@ def compile_cache(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
     jax.config.update("jax_compilation_cache_dir", None)
 
 
+# wall-clock columns, the only ones that differ between identical runs
+TIMING = ("steps_per_sec", "elapsed_s")
+
+
+def run_trace(tmp_path: Path, run: "FakeRun") -> CurriculumTrace:
+    """The trace the run `name=t` wrote, checked against its wandb rows."""
+    trace = load_trace(tmp_path / "t.curriculum.npz")
+    assert trace.iterations == len(run.logs)
+    np.testing.assert_array_equal(
+        trace.env_steps, [row["env_steps"] for row in run.logs]
+    )
+    np.testing.assert_array_equal(
+        trace.replay, [row["replay"] for row in run.logs]
+    )
+    evals = [row for row in run.logs if "eval/d1.0/success_rate" in row]
+    np.testing.assert_array_equal(
+        trace.eval_iteration, [row["iteration"] for row in evals]
+    )
+    for name, values in trace.eval.items():
+        np.testing.assert_array_equal(values, [row[name] for row in evals])
+    assert trace.levels.shape[:2] == (len(run.logs), 2)
+    assert trace.score.shape == (len(run.logs), 2)
+    np.testing.assert_allclose(
+        trace.regret.mean(axis=1),
+        [row["regret_mean"] for row in run.logs],
+        rtol=1e-6,
+    )
+    assert trace.config["name"] == "t"
+    return trace
+
+
+def test_replaced_checkpoint_keeps_no_other_runs_trace(
+    compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def save_params(path: str, params: Any) -> None:
+        Path(path).write_text(str(params))
+
+    monkeypatch.setattr(train_module.brax_model, "save_params", save_params)
+    monkeypatch.setattr(train_module, "robot_record", lambda *_: None)
+    monkeypatch.setattr(train_module, "write_record", lambda *_: None)
+    checkpoint = tmp_path / "t.pkl"
+
+    def save(
+        seed: int, *overrides: str, record: bool = True
+    ) -> CurriculumTrace | None:
+        cfg = compose_cfg(
+            "train",
+            "mode=dr",
+            "name=t",
+            f"seed={seed}",
+            f"checkpoint_dir={tmp_path}",
+            *overrides,
+        )
+        student = SimpleNamespace(inference_params=lambda: seed)
+        env = SimpleNamespace(base=None)
+        ctx: Any = SimpleNamespace(
+            cfg=cfg, env=env, student=student, terrain=None, control=None
+        )
+        recorder = train_module.make_recorder(ctx)
+        if recorder is not None and record:
+            lanes = {key: np.zeros(2) for key in LANE_KEYS}
+            recorder.add({**lanes, "levels": np.zeros((2, 9)), "replay": 1}, 1)
+        train_module.save_checkpoint(ctx, None, recorder)
+        assert checkpoint.read_text() == str(seed)
+        if not trace_path(checkpoint).exists():
+            return None
+        return load_trace(trace_path(checkpoint))
+
+    first = save(1)
+    assert first is not None and first.config["seed"] == 1
+    assert save(2, "curriculum_trace=false") is None
+    third = save(3)
+    assert third is not None and third.config["seed"] == 3
+    # a recorder that recorded nothing publishes nothing
+    assert save(4, record=False) is None
+    assert [p.name for p in tmp_path.iterdir()] == ["t.pkl"]
+
+
 class FakeRun:
     def __init__(self) -> None:
         self.logs: list[dict[str, Any]] = []
@@ -60,16 +145,25 @@ class FakeRun:
 def test_paired_variant_cpu_smoke(
     compose_cfg: Compose,
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
     mode_name: str,
     bc: str,
 ) -> None:
     run = FakeRun()
     monkeypatch.setattr(train_module.wandb, "init", lambda **_: run)
     cfg = compose_cfg(
-        "train", f"mode={mode_name}", f"mode.bc={bc}", "name=t", *TINY
+        "train",
+        f"mode={mode_name}",
+        f"mode.bc={bc}",
+        "name=t",
+        f"checkpoint_dir={tmp_path}",
+        *TINY,
     )
     train_module.train(cfg, mode_name)
     assert len(run.logs) == 3
+    trace = run_trace(tmp_path, run)
+    assert trace.config["mode"]["curriculum"] == mode_name
+    assert trace.rows is None
     for row in run.logs:
         assert math.isfinite(row["prot_bc_kl"]) and math.isfinite(
             row["antag_bc_kl"]
@@ -87,11 +181,24 @@ def test_paired_variant_cpu_smoke(
 @pytest.mark.parametrize("mode_name", ["terrain_cl", "accel_lp"])
 @pytest.mark.usefixtures("compile_cache")
 def test_terrain_cl_and_accel_lp_cpu_smoke(
-    compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch, mode_name: str
+    compose_cfg: Compose,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    mode_name: str,
 ) -> None:
+    # (level space, heightfields) of every level set the run rendered
+    rendered: list[tuple[Any, np.ndarray]] = []
+    run_levels = curricula.run_levels
+
+    def spy(ctx: Any, levels: np.ndarray, *args: Any, **kw: Any) -> Any:
+        rendered.append((ctx.space, ctx.space.render(levels)))
+        return run_levels(ctx, levels, *args, **kw)
+
+    monkeypatch.setattr(curricula, "run_levels", spy)
     run = FakeRun()
     monkeypatch.setattr(train_module.wandb, "init", lambda **_: run)
-    cfg = compose_cfg("train", f"mode={mode_name}", "name=t", *TINY)
+    overrides = (f"mode={mode_name}", "name=t", *TINY)
+    cfg = compose_cfg("train", *overrides, f"checkpoint_dir={tmp_path}")
     train_module.train(cfg, mode_name)
     assert len(run.logs) == 3
     for row in run.logs:
@@ -99,3 +206,138 @@ def test_terrain_cl_and_accel_lp_cpu_smoke(
         if mode_name == "terrain_cl":
             assert row["replay"] == 1
             assert 0 <= row["terrain_cl/row_mean"] <= 10
+    trace = run_trace(tmp_path, run)
+    space = rendered[0][0]
+    for t, (_, heights) in enumerate(rendered):
+        np.testing.assert_array_equal(space.render(trace.levels[t]), heights)
+    if mode_name == "terrain_cl":
+        check_terrain_cl(trace, space, run.logs)
+        # the trace only observes: the same rows without it
+        monkeypatch.setattr(curricula, "run_levels", run_levels)
+        untraced = FakeRun()
+        monkeypatch.setattr(train_module.wandb, "init", lambda **_: untraced)
+        off = compose_cfg("train", *overrides, "curriculum_trace=false")
+        train_module.train(off, mode_name)
+        assert without_timing(run.logs) == without_timing(untraced.logs)
+
+
+def check_terrain_cl(
+    trace: CurriculumTrace, space: Any, logs: list[dict[str, Any]]
+) -> None:
+    columns, rows = trace.columns, trace.rows
+    promote, demote, top_reset = trace.promote, trace.demote, trace.top_reset
+    assert columns is not None and rows is not None
+    assert promote is not None and demote is not None
+    assert top_reset is not None
+    for t, row in enumerate(logs):
+        np.testing.assert_array_equal(
+            trace.levels[t], space.shrink(columns, rows[t] / TOP_ROW)
+        )
+        assert row["terrain_cl/row_mean"] == rows[t].mean()
+        assert row["terrain_cl/promote_frac"] == promote[t].mean()
+    for t in range(trace.iterations - 1):
+        moved = np.maximum(rows[t] + promote[t] - demote[t].astype(int), 0)
+        kept = ~top_reset[t]
+        np.testing.assert_array_equal(rows[t + 1][kept], moved[kept])
+
+
+def without_timing(logs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{k: v for k, v in row.items() if k not in TIMING} for row in logs]
+
+
+# Terrain-CL's move stats, which its controls do not log
+MOVE_STATS = (
+    "terrain_cl/promote_frac",
+    "terrain_cl/demote_frac",
+    "terrain_cl/top_reset_frac",
+)
+
+
+@pytest.mark.slow
+@pytest.mark.usefixtures("compile_cache")
+def test_controls_cpu_smoke(
+    compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def train(mode: str, name: str, *overrides: str) -> FakeRun:
+        run = FakeRun()
+        monkeypatch.setattr(train_module.wandb, "init", lambda **_: run)
+        cfg = compose_cfg(
+            "train",
+            f"mode={mode}",
+            f"name={name}",
+            f"checkpoint_dir={tmp_path}",
+            *TINY,
+            *overrides,
+        )
+        train_module.train(cfg, mode)
+        assert len(run.logs) == 3
+        for row in run.logs:
+            assert row["replay"] == 1
+            assert row["student_train_steps"] == row["env_steps"]
+        return run
+
+    donor_run = train("terrain_cl", "donor", "seed=0")
+    path = tmp_path / "donor.curriculum.npz"
+    donor = load_trace(path)
+    assert donor.rows is not None and donor.columns is not None
+    yoked = f"mode.donor={path}"
+
+    # the determinism check: the donor's seed reproduces the donor
+    same = train("cl_yoked", "same", "seed=0", yoked)
+    same_trace = load_trace(tmp_path / "same.curriculum.npz")
+    np.testing.assert_array_equal(same_trace.levels, donor.levels)
+    np.testing.assert_array_equal(same_trace.rows, donor.rows)
+    assert same_trace.promote is None
+    assert same_trace.config["mode"]["donor"] == str(path)
+    donor_logs = [
+        {k: v for k, v in row.items() if k not in MOVE_STATS}
+        for row in without_timing(donor_run.logs)
+    ]
+    np.testing.assert_equal(without_timing(same.logs), donor_logs)
+
+    # another seed: the donor's levels, another student
+    other = train("cl_yoked", "other", "seed=1", yoked)
+    other_trace = load_trace(tmp_path / "other.curriculum.npz")
+    np.testing.assert_array_equal(other_trace.levels, donor.levels)
+    assert [row["reward_per_step"] for row in other.logs] != [
+        row["reward_per_step"] for row in donor_run.logs
+    ]
+
+    train("cl_matched", "matched", "seed=1", f"mode.donor={path}")
+    matched = load_trace(tmp_path / "matched.curriculum.npz")
+    assert matched.rows is not None
+    np.testing.assert_array_equal(matched.columns, donor.columns)
+    np.testing.assert_array_equal(
+        np.sort(matched.rows, axis=1), np.sort(donor.rows, axis=1)
+    )
+
+    train("cl_static", "static", "seed=1", f"mode.donor={path}")
+    static = load_trace(tmp_path / "static.curriculum.npz")
+    assert static.rows is not None
+    np.testing.assert_array_equal(static.columns, donor.columns)
+    assert set(static.rows.ravel()) <= set(donor.rows.ravel())
+
+    scheduled_run = train("cl_scheduled", "scheduled", "seed=1")
+    scheduled = load_trace(tmp_path / "scheduled.curriculum.npz")
+    assert scheduled.rows is not None and scheduled.columns is not None
+    space = train_space(compose_cfg("train", "mode=dr", "name=t", *TINY))
+    # the oracle: the curriculum generator at the run's seed draws the
+    # columns, then one rounding draw per lane each iteration; 3 iterations
+    # of 640 env steps out of 1500 (not a multiple): progress 0, 0.43, 0.85,
+    # rows 0, then 4 or 5, then 8 or 9; progress t / 3 would end on 6 or 7
+    rng = np.random.default_rng(1)
+    np.testing.assert_array_equal(scheduled.columns, space.uniform(rng, 2))
+    for t, row in enumerate(scheduled_run.logs):
+        target = TOP_ROW * t * 640 / 1500
+        low = math.floor(target)
+        expected = low + (rng.random(2) < target - low)
+        np.testing.assert_array_equal(scheduled.rows[t], expected)
+        assert row["terrain_cl/row_mean"] == scheduled.rows[t].mean()
+
+    for trace in (same_trace, matched, static, scheduled):
+        columns, rows = trace.columns, trace.rows
+        assert columns is not None and rows is not None
+        for t in range(trace.iterations):
+            np.testing.assert_array_equal(
+                trace.levels[t], space.shrink(columns, rows[t] / TOP_ROW)
+            )
