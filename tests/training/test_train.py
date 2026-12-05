@@ -583,10 +583,20 @@ def test_full_state_continues_cpu_training(
         cfg = compose_cfg(
             "train",
             f"mode={mode}",
-            *TINY,
+            "backend=jax",
+            "num_lanes=2",
+            "envs_per_lane=2",
+            "level_steps=4",
+            "ppo.unroll_length=2",
+            "ppo.num_minibatches=2",
+            "ppo.num_updates_per_batch=2",
+            "eval_levels=2",
+            "eval_every=1",
+            "num_snapshots=2",
+            "mode.buffer_size=8",
             f"checkpoint_dir={tmp_path}",
             f"name={name}",
-            "num_timesteps=2560",
+            "num_timesteps=64",
             "state_fractions=[0.5]",
             *overrides,
         )
@@ -679,4 +689,4 @@ def test_full_state_continues_cpu_training(
         assert trace.config["fork"]["parent"] == "parent"
         assert "lane_antag_success" in trace.segments[0]
         assert trace.lane_antag_success is None
-        assert single.logs[0]["sim_steps"] == parent.logs[1]["sim_steps"] + 640
+        assert single.logs[0]["sim_steps"] == parent.logs[1]["sim_steps"] + 16
