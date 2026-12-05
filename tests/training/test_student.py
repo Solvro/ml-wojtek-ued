@@ -91,3 +91,51 @@ def test_bc_coef_changes_the_student_update(
     distilled = updated_policy(student, batch, teacher.as_teacher(), 0.5)
     assert max_abs_diff(zero_coef, no_teacher) < 1e-5
     assert max_abs_diff(distilled, no_teacher) > 1e-3
+
+
+def test_student_state_round_trip(compose_cfg: Callable[..., Any]) -> None:
+    import pickle
+
+    cfg = compose_cfg(
+        "train",
+        "mode=dr",
+        "name=t",
+        "network.policy_hidden=[8]",
+        "network.value_hidden=[8]",
+    )
+    env = FakeEnv()
+    student, other = [
+        Student(
+            cast(Any, env), jax.random.key(seed), 1e-3, cfg.ppo, cfg.network
+        )
+        for seed in (0, 7)
+    ]
+    rebuilt = {
+        "entropy_coef",
+        "ppo",
+        "network",
+        "make_policy",
+        "optimizer",
+        "update",
+        "regret",
+        "bc_kl",
+    }
+    data = make_batch(env)
+    student.train_step(data, jax.random.key(1), None, None)
+    live = vars(student).keys() - rebuilt
+    for name in live:
+        assert max_abs_diff(getattr(student, name), getattr(other, name)) > 0, (
+            name
+        )
+    other.restore(pickle.loads(pickle.dumps(student.state())))
+    for name in live:
+        assert (
+            max_abs_diff(getattr(student, name), getattr(other, name)) == 0
+        ), name
+    assert pickle.dumps(student.inference_params()) == pickle.dumps(
+        other.inference_params()
+    )
+    assert max_abs_diff(student.state(), other.state()) == 0
+    for model in (student, other):
+        model.train_step(data, jax.random.key(2), None, None)
+    assert max_abs_diff(student.state(), other.state()) == 0

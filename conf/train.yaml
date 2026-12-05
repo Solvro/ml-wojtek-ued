@@ -21,6 +21,10 @@ eval_every: 10
 eval_levels: 512
 min_travel: 1.0
 checkpoint_dir: null
+state_fractions: [0.25, 0.5, 0.75]
+resume: null
+fork_from: null
+num_snapshots: 10
 curriculum_trace: true
 export_dir: artifacts/export
 tags: []

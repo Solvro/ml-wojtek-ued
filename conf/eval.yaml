@@ -7,7 +7,7 @@ defaults:
   - network: default
 
 checkpoint: ???
-name: ???
+name: ${eval_name:${oc.select:checkpoint,null}}
 entity: ""
 project: wojtek-benchmark-iclr
 out_dir: ???

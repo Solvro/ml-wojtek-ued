@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from typing import Any
 
 import distrax
@@ -9,6 +10,7 @@ from brax.training.acme import running_statistics, specs
 from brax.training.agents.ppo import networks as ppo_networks
 
 from config.schema import BC, ModeConfig
+from training import curricula
 from training.paired import bc_coefs, gaussian_kl, paired_regret, policy_kl
 
 OBS, ACTIONS = 5, 3
@@ -123,6 +125,41 @@ def test_paired_regret_uses_the_antagonist_best_episode() -> None:
 
 def mode(bc: BC, bc_every: int = 1) -> ModeConfig:
     return ModeConfig(bc=bc, bc_coef=0.5, bc_every=bc_every)
+
+
+def test_run_pair_keeps_both_regret_inputs_and_antagonist_outcomes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ctx: Any = SimpleNamespace(
+        student=object(),
+        antagonist=object(),
+        cfg=SimpleNamespace(mode=mode(BC.none)),
+    )
+    prot = {
+        "lane_returns": np.array([[1.0, 3.0], [3.0, 7.0]]),
+        "lane_success": [1.0, 0.5],
+        "lane_travel": [4.0, 3.0],
+        "bc_kl": 0.0,
+        "ppo/v_loss": 2.0,
+    }
+    antag = {
+        "lane_returns": np.array([[4.0, 0.0], [3.0, 2.0]]),
+        "lane_success": [0.0, 1.0],
+        "lane_travel": [0.25, 2.0],
+        "bc_kl": 0.0,
+        "forward_vel": 1.0,
+        "ppo/v_loss": 1.0,
+    }
+    rollouts = iter((prot, antag))
+    monkeypatch.setattr(curricula, "run_levels", lambda *a, **k: next(rollouts))
+    out = curricula.run_pair(ctx, np.zeros((2, 1)), train=True, it=0)
+    np.testing.assert_array_equal(out["lane_prot_mean_return"], [2.0, 5.0])
+    np.testing.assert_array_equal(out["lane_antag_max_return"], [4.0, 3.0])
+    np.testing.assert_array_equal(out["score"], [2.0, 0.0])
+    np.testing.assert_array_equal(out["lane_antag_success"], [0.0, 1.0])
+    np.testing.assert_array_equal(out["lane_antag_travel"], [0.25, 2.0])
+    assert out["ppo/v_loss"] == 2.0
+    assert out["antag_ppo/v_loss"] == 1.0
 
 
 @pytest.mark.parametrize(

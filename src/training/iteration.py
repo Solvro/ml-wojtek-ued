@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import Any
 
 import jax
@@ -96,6 +97,7 @@ def run_levels(
     _, state = ctx.reset(jax.random.split(key, n), hfield, dr_model, tile_xy)
     start_xy = state.data.qpos[:, :2]
     totals = LaneTotals(n, env.travel.dt)
+    updates: list[types.Metrics] = []
     unrolls = level_steps(cfg.robot, cfg.level_steps) // cfg.ppo.unroll_length
     for _ in range(unrolls):
         state, data = ctx.unroll(
@@ -108,7 +110,9 @@ def run_levels(
             length=cfg.ppo.unroll_length,
         )
         if train:
-            student.train_step(data, ctx.next_key(), loss_ref, bc_coef)
+            updates.append(
+                student.train_step(data, ctx.next_key(), loss_ref, bc_coef)
+            )
         bc_kl = None
         if ref is not None:
             bc_kl = student.bc_kl(
@@ -123,6 +127,7 @@ def run_levels(
         totals.add(data, leaked, regret, bc_kl)
     travel = jnp.linalg.norm(state.data.qpos[:, :2] - start_xy, axis=-1)
     out = summarize_lanes(ctx, totals, travel, unrolls)
+    out.update(ppo_metrics(updates))
     out["lane_roughness"] = mean_abs_height(ctx.space.config, rendered)
     out["levels"] = levels
     if ref is not None:
@@ -157,6 +162,7 @@ def summarize_lanes(
         # undiscounted return of each env's first episode on the level
         "lane_episode_return": lane_mean(totals.first_return, lanes),
         "lane_success": lane_success,
+        "lane_fall_rate": lane_mean(totals.fell_any, lanes),
         "lane_travel": lane_mean(travel, lanes),
         "lane_cmd_distance": lane_mean(cmd_distance, lanes),
         "train_success": float(success.mean()),
@@ -174,3 +180,14 @@ def summarize_lanes(
 
 def lane_mean(per_env: jax.Array, lanes: int) -> np.ndarray:
     return np.asarray(per_env.reshape(lanes, -1).mean(axis=1))
+
+
+def ppo_metrics(updates: Sequence[types.Metrics]) -> dict[str, float]:
+    """Iteration means of the unrolls' minibatch-averaged PPO metrics."""
+    if not updates:
+        return {}
+    host = jax.device_get(updates)
+    return {
+        f"ppo/{key}": float(np.mean([update[key] for update in host]))
+        for key in host[0]
+    }

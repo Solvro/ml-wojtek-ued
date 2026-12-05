@@ -3,6 +3,7 @@ from collections.abc import Callable
 from typing import Any
 
 import jax
+import jax.numpy as jnp
 import numpy as np
 
 from config.schema import TrainConfig
@@ -22,9 +23,29 @@ class KeyStream:
     def __init__(self, seed: int) -> None:
         self._key = jax.random.key(seed)
 
+    def state(self) -> np.ndarray:
+        return np.asarray(jax.random.key_data(self._key))
+
+    def restore(self, data: np.ndarray) -> None:
+        self._key = jax.random.wrap_key_data(jnp.asarray(data))
+
     def __call__(self) -> jax.Array:
         self._key, key = jax.random.split(self._key)
         return key
+
+
+@dataclasses.dataclass
+class Streams:
+    key: np.ndarray
+    numpy: dict[str, Any]
+
+    @classmethod
+    def capture(cls, keys: KeyStream, rng: np.random.Generator) -> "Streams":
+        return cls(keys.state(), dict(rng.bit_generator.state))
+
+    def restore(self, keys: KeyStream, rng: np.random.Generator) -> None:
+        keys.restore(self.key)
+        rng.bit_generator.state = self.numpy
 
 
 @dataclasses.dataclass
@@ -46,6 +67,7 @@ class TrainContext:
     eval_unroll: Unroll
     # ACCEL mutations queued for the next explore iteration
     children: np.ndarray
+    child_parent_ids: np.ndarray
     # Terrain-CL's lanes, None elsewhere
     terrain: TerrainLanes | None
     # a Terrain-CL control's lanes (training/controls.py), None elsewhere

@@ -8,6 +8,7 @@ from hydra.core.config_store import ConfigStore
 from omegaconf import MISSING, DictConfig, OmegaConf
 from omegaconf.errors import MissingMandatoryValue
 
+from config.eval_name import eval_name
 from config.hfield_config import HFieldConfig
 
 # conf/ sits beside src/, like the assets wojtek_env.paths resolves
@@ -42,6 +43,12 @@ class Curriculum(StrEnum):
     cl_matched = "cl_matched"
     cl_static = "cl_static"
     cl_scheduled = "cl_scheduled"
+
+
+# curricula that train a protagonist and an antagonist
+PAIRED = (Curriculum.paired, Curriculum.paired_evo)
+# curricula on ACCEL's level buffer (`accel_iteration`)
+BUFFERED = (Curriculum.accel, Curriculum.plr, Curriculum.paired_evo)
 
 
 class Mutation(StrEnum):
@@ -164,6 +171,10 @@ class TrainConfig(WandbConfig):
     eval_levels: int = MISSING
     min_travel: float = MISSING
     checkpoint_dir: str | None = MISSING
+    state_fractions: list[float] = MISSING
+    resume: str | None = MISSING
+    fork_from: str | None = MISSING
+    num_snapshots: int = MISSING
     # <checkpoint_dir>/<name>.curriculum.npz (training/trace.py)
     curriculum_trace: bool = MISSING
     export_dir: str = MISSING
@@ -326,6 +337,7 @@ def _run_name(*, _root_: DictConfig) -> str:
 
 
 OmegaConf.register_new_resolver("run_name", _run_name, replace=True)
+OmegaConf.register_new_resolver("eval_name", eval_name, replace=True)
 
 
 def to_dataclass(cfg: DictConfig, schema: type[T]) -> T:
