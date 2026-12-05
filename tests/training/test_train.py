@@ -619,6 +619,25 @@ def compare_continuation(
             assert shared == (it < cut)
 
 
+def check_fork_donor_rows(
+    control: str, lanes: ControlLanes, donor: CurriculumTrace
+) -> None:
+    assert donor.rows is not None
+    np.testing.assert_array_equal(lanes.columns, donor.columns)
+    counts = np.bincount(donor.rows.ravel(), minlength=TOP_ROW + 1)
+    frequencies = counts / donor.rows.size
+    actual_rng = np.random.default_rng(1)
+    oracle_rng = np.random.default_rng(1)
+    for it, donor_rows in enumerate(donor.rows):
+        _, actual = lanes.iteration(it, actual_rng)
+        expected = (
+            oracle_rng.permutation(donor_rows)
+            if control == "cl_matched"
+            else oracle_rng.choice(TOP_ROW + 1, len(donor_rows), p=frequencies)
+        )
+        np.testing.assert_array_equal(actual, expected)
+
+
 def check_dirty_warnings(
     saved: TrainingState,
     restart_cfg: TrainConfig,
@@ -761,16 +780,18 @@ def test_full_state_continues_cpu_training(
             f"*/iteration-{cut:08d}.state"
         )
         switched = train(
-            "switched", f"fork_from={switch_state}", "ppo.learning_rate=.001"
+            "parent_fork_lower_lr",
+            f"fork_from={switch_state}",
+            "ppo.learning_rate=.001",
         )
-        regime = load_trace(tmp_path / "switched.curriculum.npz")
+        regime = load_trace(tmp_path / "parent_fork_lower_lr.curriculum.npz")
         original = load_trace(tmp_path / "parent.curriculum.npz")
         assert regime.config["fork"]["iteration"] == cut
         assert regime.config["ppo"]["learning_rate"] == 0.001
         assert switched.logs[0]["env_steps"] == parent.logs[cut]["env_steps"]
         np.testing.assert_array_equal(regime.levels[cut], original.levels[cut])
         assert regime.replay[cut] == original.replay[cut] == 1
-        assert (tmp_path / "switched.pkl").read_bytes() != (
+        assert (tmp_path / "parent_fork_lower_lr.pkl").read_bytes() != (
             tmp_path / "parent.pkl"
         ).read_bytes()
         if mode == "terrain_cl":
@@ -784,15 +805,12 @@ def test_full_state_continues_cpu_training(
                     "envs_per_lane=2",
                     "level_steps=4",
                     "num_timesteps=64",
-                    f"mode.donor={tmp_path}/switched.curriculum.npz",
+                    f"mode.donor={tmp_path}/parent_fork_lower_lr.curriculum.npz",
                 )
                 lanes = ControlLanes(
                     cfg, train_space(cfg), np.random.default_rng(42)
                 )
-                assert (
-                    lanes.iteration(cut, np.random.default_rng(1))[1]
-                    is not None
-                )
+                check_fork_donor_rows(control, lanes, regime)
 
     if mode == "paired":
         single = train("single", f"fork_from={state}", "mode=dr")

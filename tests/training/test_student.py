@@ -110,7 +110,7 @@ def test_student_state_round_trip(compose_cfg: Callable[..., Any]) -> None:
         )
         for seed in (0, 7)
     ]
-    assert set(vars(student)) == {"params", "opt_state", "normalizer"} | {
+    rebuilt = {
         "entropy_coef",
         "ppo",
         "network",
@@ -122,7 +122,16 @@ def test_student_state_round_trip(compose_cfg: Callable[..., Any]) -> None:
     }
     data = make_batch(env)
     student.train_step(data, jax.random.key(1), None, None)
+    live = vars(student).keys() - rebuilt
+    for name in live:
+        assert max_abs_diff(getattr(student, name), getattr(other, name)) > 0, (
+            name
+        )
     other.restore(pickle.loads(pickle.dumps(student.state())))
+    for name in live:
+        assert (
+            max_abs_diff(getattr(student, name), getattr(other, name)) == 0
+        ), name
     assert pickle.dumps(student.inference_params()) == pickle.dumps(
         other.inference_params()
     )

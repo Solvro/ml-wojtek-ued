@@ -2,20 +2,24 @@ import pickle
 from collections.abc import Callable
 from dataclasses import fields
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
+import equinox as eqx
 import jax
 import numpy as np
 import pytest
 
 from config.schema import as_dict
 from paper.runs import load_runs
+from training import train as train_module
 from training.buffer import LevelBuffer
 from training.build import train_space
 from training.context import KeyStream, Streams, TrainContext
-from training.controls import ControlLanes
+from training.controls import ControlLanes, ControlState, DonorReference
 from training.restart import check_request, replaces_curriculum
-from training.state import TrainingState, state_schedule
+from training.state import Counters, TrainingState, save_state, state_schedule
+from training.summary import SummaryWindow
 from training.terrain_cl import TerrainLanes
 
 
@@ -169,19 +173,18 @@ def test_adversary_state_continues_update(
 
     cfg = compose_cfg("train", "mode=paired", "name=t")
     a, b = [Adversary(cfg.mode, (4,), jax.random.key(seed)) for seed in (1, 2)]
-    assert set(vars(a)) == {"generator", "opt_state"} | {
-        "latent_dim",
-        "optimizer",
-        "entropy_coef",
-        "sample",
-        "step",
-    }
+    rebuilt = {"latent_dim", "optimizer", "entropy_coef", "sample", "step"}
     z = jax.random.normal(jax.random.key(42), (2, a.latent_dim))
     keys = jax.random.split(jax.random.key(13), 2)
     theta, lp = a.sample(a.generator, z, keys)
     regret = jax.numpy.array([-0.5, 0.8])
     a.update(z, theta, lp, regret)
+    live = vars(a).keys() - rebuilt
+    for name in live:
+        assert not eqx.tree_equal(getattr(a, name), getattr(b, name)), name
     b.restore(a.state())
+    for name in live:
+        assert eqx.tree_equal(getattr(a, name), getattr(b, name)), name
     assert a.update(z, theta, lp, regret) == b.update(z, theta, lp, regret)
     assert a.state() == b.state()
 
@@ -231,19 +234,21 @@ def test_bad_state_names_path(
         TrainingState.read(cfg)
 
 
-def test_context_state_coverage(compose_cfg: Callable[..., Any]) -> None:
-    """Classify every live field when adding a curriculum or stateful owner."""
-    saved = {
-        "student",
-        "antagonist",
-        "adversary",
-        "rng",
-        "next_key",
-        "children",
-        "child_parent_ids",
-        "terrain",
-        "control",
-    }
+class LearnerProbe:
+    """Exercise all three learner slots without building an environment."""
+
+    def __init__(self, value: str) -> None:
+        self.params = SimpleNamespace(policy=value)
+
+    def state(self) -> str:
+        return self.params.policy
+
+    def restore(self, value: str) -> None:
+        self.params.policy = value
+
+
+def live_state(ctx: TrainContext) -> dict[str, Any]:
+    """Only exempt fields rebuilt from configuration or derived from state."""
     rebuilt = {
         "cfg",
         "env",
@@ -255,21 +260,81 @@ def test_context_state_coverage(compose_cfg: Callable[..., Any]) -> None:
         "unroll",
         "eval_unroll",
     }
-    assert {field.name for field in fields(TrainContext)} == saved | rebuilt
-    cfg = compose_cfg("train", "mode=cl_scheduled", "name=t")
-    space, rng = train_space(cfg), np.random.default_rng(1)
-    assert set(vars(KeyStream(0))) == {"_key"}
-    assert set(vars(TerrainLanes(space, rng, 2))) == {"rows", "columns"} | {
-        "space"
-    }
-    # The control rebuilds its runtime arrays and callable from state/config.
-    assert set(vars(ControlLanes(cfg, space, rng))) == {"state"} | {
-        "columns",
-        "replayed",
-        "replay",
-        "space",
-        "rule",
-    }
+    values = {k: v for k, v in vars(ctx).items() if k not in rebuilt}
+    for learner in ("student", "antagonist", "adversary"):
+        values[learner] = values[learner].params.policy
+    values["rng"] = ctx.rng.bit_generator.state
+    for name, exempt in (
+        ("next_key", set()),
+        ("terrain", {"space"}),
+        ("control", {"space", "columns", "replayed", "replay", "rule"}),
+    ):
+        owner = values.pop(name)
+        for key in vars(owner).keys() - exempt:
+            values[f"{name}.{key}"] = getattr(owner, key)
+    values["next_key._key"] = np.asarray(
+        jax.random.key_data(values["next_key._key"])
+    )
+    return values
+
+
+def test_context_state_coverage(
+    compose_cfg: Callable[..., Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cfg = compose_cfg("train", "mode=cl_scheduled", "name=coverage")
+    space = train_space(cfg)
+
+    def context(
+        seed: int, control_state: ControlState | DonorReference | None = None
+    ) -> TrainContext:
+        # New context fields also start with distinct source and target values.
+        args: dict[str, Any] = {
+            f.name: f"{f.name}-{seed}" for f in fields(TrainContext)
+        }
+        rng = np.random.default_rng(seed)
+        args.update(
+            cfg=cfg,
+            space=space,
+            rng=rng,
+            next_key=KeyStream(seed),
+            env=SimpleNamespace(base=SimpleNamespace(_backend="jax")),
+            terrain=TerrainLanes(space, rng, 2),
+            control=ControlLanes(cfg, space, rng, control_state),
+        )
+        for name in ("student", "antagonist", "adversary"):
+            args[name] = LearnerProbe(args[name])
+        return TrainContext(**args)
+
+    parent = context(1)
+    expected, fresh = live_state(parent), live_state(context(2))
+    for key in expected:
+        # Equal defaults would hide an omitted restore.
+        assert pickle.dumps(expected[key]) != pickle.dumps(fresh[key]), key
+    provenance = {"git_commit": "test", "git_dirty": False}
+    save_state(
+        tmp_path,
+        parent,
+        LevelBuffer(2),
+        Counters(),
+        0.0,
+        SummaryWindow(),
+        None,
+        provenance,
+    )
+    (state_file,) = tmp_path.glob("*.state")
+    cfg.resume = str(state_file)
+    monkeypatch.setattr(
+        train_module,
+        "build",
+        lambda cfg, control_state, fork_streams: context(2, control_state),
+    )
+    monkeypatch.setattr(train_module, "run_provenance", lambda *_: provenance)
+    session = train_module.start_session(cfg, None, TrainingState.read(cfg))
+    restored = live_state(session.ctx)
+    for key, value in expected.items():
+        np.testing.assert_equal(restored[key], value, err_msg=key)
 
 
 @pytest.mark.parametrize(
