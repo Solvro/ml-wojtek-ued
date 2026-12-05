@@ -5,6 +5,7 @@ controls, Terrain-CL's moves, and the in-training eval curve."""
 import dataclasses
 import json
 import logging
+import os
 from collections import defaultdict
 from collections.abc import Mapping
 from pathlib import Path
@@ -182,6 +183,34 @@ class TraceRecorder:
         if self.moves:
             for name, key in MOVE_KEYS.items():
                 steps[name].append(np.array(out[key]))
+
+    def continue_from(
+        self,
+        parent: "TraceRecorder",
+        source: Path,
+        destination: Path,
+        *,
+        fork: bool,
+    ) -> "TraceRecorder":
+        """Carry the prefix and its policy references to a new checkpoint."""
+        if source != destination:
+
+            def relative(path: Path | str) -> Path:
+                return Path(os.path.relpath(source / path, destination))
+
+            parent.snapshots = [
+                (it, steps, relative(path))
+                for it, steps, path in parent.snapshots
+            ]
+            for segment in parent.history:
+                segment["snapshot_path"] = np.array(
+                    [str(relative(p)) for p in segment["snapshot_path"]], str
+                )
+        if fork:
+            self.history = parent.segments()
+            return self
+        parent.meta = self.meta
+        return parent
 
     def add_snapshot(self, iteration: int, env_steps: int, path: Path) -> None:
         self.snapshots.append((iteration, env_steps, path))

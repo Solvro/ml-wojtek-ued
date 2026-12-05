@@ -150,11 +150,13 @@ def start_session(cfg: TrainConfig, directory: Path | None) -> Session:
         )
     buffer = state.restore(ctx, fork)
     if trace is not None and state.trace is not None:
-        if fork:
-            trace.history = state.trace.segments()
-        else:
-            trace = state.trace
-            trace.meta = json.dumps(config)
+        checkpoint = Path(str(cfg.checkpoint_dir)) / f"{cfg.name}.pkl"
+        trace = trace.continue_from(
+            state.trace,
+            state.checkpoint_parent,
+            checkpoint.parent.resolve(),
+            fork=fork,
+        )
     return Session(
         ctx, config, buffer, state.counters, state.window, trace, state.elapsed
     )

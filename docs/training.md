@@ -262,7 +262,9 @@ just train mode=terrain_cl name=lower_lr checkpoint_dir=artifacts/checkpoints "r
   continues with its rows and columns, replay buffer (including returns,
   scores, ages and lineage), queued children and parents, donor control
   inputs or PAIRED adversary. A resumed control can use the copy of the
-  donor data in the state even if the donor trace has moved.
+  donor data in the state even if the donor trace has moved. Matching
+  settings on the same backend reproduce the uninterrupted policy, trace
+  measurements and non-timing wandb rows.
 - **Fork.** A change in the training config, including PPO or entropy,
   constructs the new curriculum at the saved iteration with the saved
   random streams. Both students continue when both are needed. A
@@ -285,7 +287,8 @@ just train mode=terrain_cl name=lower_lr checkpoint_dir=artifacts/checkpoints "r
   `load_trace(...).segments` exposes each segment's start iteration,
   configuration (`meta`) and those fields. Groups with common coverage
   keep their ordinary trace keys. Snapshot paths identify the policies
-  from each invocation.
+  from each invocation. Keep earlier snapshot files when copying a state.
+  Paths to them are recalculated relative to the new checkpoint directory.
 - **Files.** A full state is a Python pickle containing the training
   objects. Load trusted state files with the same code and package
   versions. Final `.pkl` and intermediate `.snapshot` files contain

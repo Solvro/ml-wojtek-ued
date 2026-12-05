@@ -538,7 +538,8 @@ def test_fork_keeps_parent_moves_and_child_rows(
         "fork": {"iteration": ITERATIONS},
     }
     fork = TraceRecorder(config, lanes.columns, False)
-    fork.history = recorder.segments()
+    recorder.add_snapshot(0, STEPS, Path("d/old.snapshot"))
+    fork = fork.continue_from(recorder, tmp_path, tmp_path / "child", fork=True)
     fork.add(outs[-1], STEPS * (ITERATIONS + 1))
     fork.add_eval(ITERATIONS, STEPS * (ITERATIONS + 1), EVAL)
     joined = save_and_load(fork, tmp_path)
@@ -551,3 +552,17 @@ def test_fork_keeps_parent_moves_and_child_rows(
         joined.segments[0]["promote"], recorder.arrays()["promote"]
     )
     assert joined.segments[1]["start"] == ITERATIONS
+    np.testing.assert_array_equal(joined.snapshot_path, ["../d/old.snapshot"])
+    fork.add_snapshot(
+        ITERATIONS, STEPS * (ITERATIONS + 1), Path("new.snapshot")
+    )
+    replica = TraceRecorder(config, lanes.columns, False).continue_from(
+        fork,
+        tmp_path / "child",
+        tmp_path,
+        fork=False,
+    )
+    np.testing.assert_array_equal(
+        replica.arrays()["snapshot_path"],
+        ["d/old.snapshot", "child/new.snapshot"],
+    )

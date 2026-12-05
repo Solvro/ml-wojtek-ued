@@ -607,24 +607,27 @@ def test_full_state_continues_cpu_training(
 
     parent = train("parent")
     (state,) = (tmp_path / "parent.states").glob("*/iteration-00000002.state")
-    resumed = train("resumed", f"resume={state}")
+    destination = tmp_path / "restart"
+    resumed = train(
+        "resumed", f"resume={state}", f"checkpoint_dir={destination}"
+    )
     np.testing.assert_equal(
         without_timing(resumed.logs), without_timing(parent.logs[2:])
     )
     for name in ("final/sim_steps", "final/student_train_steps"):
         assert resumed.summary[name] == parent.summary[name]
     a = read_summary(tmp_path / "parent.pkl")
-    b = read_summary(tmp_path / "resumed.pkl")
+    b = read_summary(destination / "resumed.pkl")
     assert a is not None and b is not None
     assert {k: v for k, v in vars(a).items() if k != "wall_time_s"} == {
         k: v for k, v in vars(b).items() if k != "wall_time_s"
     }
-    assert (tmp_path / "resumed.pkl").read_bytes() == (
+    assert (destination / "resumed.pkl").read_bytes() == (
         tmp_path / "parent.pkl"
     ).read_bytes()
     with (
         np.load(tmp_path / "parent.curriculum.npz") as original,
-        np.load(tmp_path / "resumed.curriculum.npz") as restored,
+        np.load(destination / "resumed.curriculum.npz") as restored,
     ):
         assert set(original.files) == set(restored.files)
         parent_meta = json.loads(str(original["meta"]))
@@ -635,15 +638,15 @@ def test_full_state_continues_cpu_training(
         assert parent_meta == child_meta
         for key in set(original.files) - {"meta", "snapshot_path"}:
             np.testing.assert_array_equal(original[key], restored[key])
-        if "snapshot_path" in original.files:
-            for a, b in zip(
-                original["snapshot_path"],
-                restored["snapshot_path"],
-                strict=True,
-            ):
-                assert (tmp_path / a).read_bytes() == (
-                    tmp_path / b
-                ).read_bytes()
+        for it, old, new in zip(
+            original["snapshot_iteration"],
+            original["snapshot_path"],
+            restored["snapshot_path"],
+            strict=True,
+        ):
+            previous, continued = tmp_path / old, destination / new
+            assert previous.read_bytes() == continued.read_bytes()
+            assert (previous.resolve() == continued.resolve()) == (it < 2)
     if mode == "terrain_cl":
         fresh = train("fresh", "state_fractions=[]")
         assert without_timing(fresh.logs) == without_timing(parent.logs)
