@@ -1,3 +1,4 @@
+import json
 import math
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -15,6 +16,7 @@ from training import curricula, snapshots
 from training import train as train_module
 from training.build import train_space
 from training.student import Student
+from training.summary import read_summary
 from training.terrain_cl import TOP_ROW
 from training.trace import (
     FALLS,
@@ -599,6 +601,14 @@ def test_full_state_continues_cpu_training(
     np.testing.assert_equal(
         without_timing(resumed.logs), without_timing(parent.logs[2:])
     )
+    for name in ("final/sim_steps", "final/student_train_steps"):
+        assert resumed.summary[name] == parent.summary[name]
+    a = read_summary(tmp_path / "parent.pkl")
+    b = read_summary(tmp_path / "resumed.pkl")
+    assert a is not None and b is not None
+    assert {k: v for k, v in vars(a).items() if k != "wall_time_s"} == {
+        k: v for k, v in vars(b).items() if k != "wall_time_s"
+    }
     assert (tmp_path / "resumed.pkl").read_bytes() == (
         tmp_path / "parent.pkl"
     ).read_bytes()
@@ -607,6 +617,12 @@ def test_full_state_continues_cpu_training(
         np.load(tmp_path / "resumed.curriculum.npz") as restored,
     ):
         assert set(original.files) == set(restored.files)
+        parent_meta = json.loads(str(original["meta"]))
+        child_meta = json.loads(str(restored["meta"]))
+        for key in ("resume", "name", "snapshot_dir", "checkpoint_dir"):
+            parent_meta.pop(key)
+            child_meta.pop(key)
+        assert parent_meta == child_meta
         for key in set(original.files) - {"meta", "snapshot_path"}:
             np.testing.assert_array_equal(original[key], restored[key])
         if "snapshot_path" in original.files:
@@ -643,6 +659,19 @@ def test_full_state_continues_cpu_training(
             for row in without_timing(parent.logs[2:])
         ]
         np.testing.assert_equal(without_timing(fork.logs), expected)
+        switched = train(
+            "switched",
+            f"resume={state}",
+            "ppo.learning_rate=.001",
+            "mode.student_entropy_coef=.02",
+        )
+        regime = load_trace(tmp_path / "switched.curriculum.npz")
+        assert regime.config["fork"]["iteration"] == 2
+        assert regime.config["ppo"]["learning_rate"] == 0.001
+        assert switched.logs[0]["env_steps"] == parent.logs[2]["env_steps"]
+        assert (tmp_path / "switched.pkl").read_bytes() != (
+            tmp_path / "parent.pkl"
+        ).read_bytes()
 
     if mode == "paired":
         single = train("single", f"resume={state}", "mode=dr")
