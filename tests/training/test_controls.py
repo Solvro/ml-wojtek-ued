@@ -606,8 +606,12 @@ def test_restore_control_inputs(
         with pytest.raises(ValueError, match=f"{path}.*SHA-256"):
             ControlLanes(cfg, space, np.random.default_rng(1), state)
         path.unlink()
-        with pytest.raises(FileNotFoundError, match=str(path)):
+        cfg.resume = str(tmp_path / "yoked.state")
+        with pytest.raises(FileNotFoundError) as error:
             ControlLanes(cfg, space, np.random.default_rng(1), state)
+        for expected in (f"resume={cfg.resume}", str(path), state.sha256):
+            assert expected in str(error.value)
+
     else:
         path.unlink()
         restored = ControlLanes(cfg, space, np.random.default_rng(1), state)

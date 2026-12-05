@@ -193,6 +193,16 @@ def read_donor(
         return None, None
     path = saved.path if saved else Path(str(cfg.mode.donor)).absolute()
     if not path.is_file():
+        if saved is not None:
+            state = (
+                f"resume={cfg.resume}"
+                if cfg.resume is not None
+                else f"fork_from={cfg.fork_from}"
+            )
+            raise FileNotFoundError(
+                f"{state}: missing Yoked donor. Restore the donor at "
+                f"{path} with SHA-256 {saved.sha256}"
+            )
         raise FileNotFoundError(
             f"mode.donor={path} does not exist: train the donor with "
             "checkpoint_dir set (and curriculum_trace=true), then pass its "
