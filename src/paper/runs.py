@@ -30,6 +30,24 @@ class Run:
         return f"{self.method}_seed{self.seed}"
 
 
+# robot -> method -> seed -> score
+Scores = dict[str, dict[str, dict[int, float]]]
+
+
+def collect(runs: dict[str, list[Run]], key: str) -> Scores:
+    """The finite `key` values per robot, method and seed."""
+    scores: Scores = {}
+    for robot, robot_runs in runs.items():
+        scores[robot] = {}
+        for run in robot_runs:
+            value = run.metrics.get(key)
+            if value is None or not np.isfinite(value):
+                warnings.warn(f"{robot} {run.train_name}: no {key}, skipped")
+                continue
+            scores[robot].setdefault(run.method, {})[run.seed] = float(value)
+    return scores
+
+
 def run_prefixes(prefixes: dict[Robot, str | None]) -> dict[str, str]:
     """The robots with a run prefix set, in config order."""
     chosen = {

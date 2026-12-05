@@ -8,9 +8,10 @@ import numpy as np
 from rliable import library, metrics
 
 from config.schema import PaperStatsConfig
+from paper.contrasts import write_contrasts
 from paper.labels import method_label, method_order
 from paper.latex import tabular
-from paper.runs import Run, load_runs, run_prefixes
+from paper.runs import Scores, collect, load_runs, run_prefixes
 from paper.stats_plots import plot_iqm, plot_poi
 
 METRICS = (
@@ -18,23 +19,7 @@ METRICS = (
     ("OOD suite", "suite/success_rate"),
 )
 
-# robot -> method -> seed -> score
-Scores = dict[str, dict[str, dict[int, float]]]
 Estimate = dict[str, Any]
-
-
-def collect(runs: dict[str, list[Run]], key: str) -> Scores:
-    """The finite `key` values per robot, method and seed."""
-    scores: Scores = {}
-    for robot, robot_runs in runs.items():
-        scores[robot] = {}
-        for run in robot_runs:
-            value = run.metrics.get(key)
-            if value is None or not np.isfinite(value):
-                warnings.warn(f"{robot} {run.train_name}: no {key}, skipped")
-                continue
-            scores[robot].setdefault(run.method, {})[run.seed] = float(value)
-    return scores
 
 
 def score_matrix(scores: Scores, method: str, robots: list[str]) -> np.ndarray:
@@ -241,20 +226,27 @@ def stats_table(report: dict[str, Any]) -> str:
     return tabular("l" + "c" * len(METRICS), head, body)
 
 
-def check_pairs(pairs: list[list[str]]) -> None:
+def check_pairs(pairs: list[list[str]], field: str = "pairs") -> None:
     for pair in pairs:
         if len(pair) != 2 or pair[0] == pair[1]:
             raise ValueError(
-                f"pairs: {pair} is not [X, Y] of two different methods; "
-                "fix it in conf/paper_stats.yaml or pass pairs=[[accel,dr]]"
+                f"{field}: {pair} is not [X, Y] of two different methods; "
+                f"fix it in conf/paper_stats.yaml or pass {field}=[[accel,dr]]"
             )
 
 
 def stats(cfg: PaperStatsConfig) -> None:
     check_pairs(cfg.pairs)
+    check_pairs(cfg.contrasts, "contrasts")
+    if not np.isfinite(cfg.margin) or cfg.margin <= 0:
+        raise ValueError("margin must be finite and positive")
     prefixes = run_prefixes(cfg.prefixes)
     eval_dir = Path(cfg.eval_dir)
     runs = {r: load_runs(eval_dir, r, p) for r, p in prefixes.items()}
+    out = Path(cfg.out)
+    out.mkdir(parents=True, exist_ok=True)
+    for path in write_contrasts(cfg, runs, prefixes, out):
+        print(f"wrote {path}")
     methods = method_order({run.method for rs in runs.values() for run in rs})
     # rliable's bootstraps draw from numpy's global RNG, not random_state
     np.random.seed(cfg.seed)
@@ -270,8 +262,6 @@ def stats(cfg: PaperStatsConfig) -> None:
             for name, key in METRICS
         },
     }
-    out = Path(cfg.out)
-    out.mkdir(parents=True, exist_ok=True)
     (out / "stats.json").write_text(json.dumps(report, indent=2))
     (out / "stats.tex").write_text(stats_table(report))
     written = [out / "stats.json", out / "stats.tex", plot_iqm(report, out)]

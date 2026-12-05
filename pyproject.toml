@@ -32,6 +32,8 @@ dependencies = [
     "onnxruntime==1.31.0",
     # IQM / stratified bootstrap / probability of improvement (paper_stats)
     "rliable==1.2.0",
+    "scipy==1.17.1; python_version < '3.12'",
+    "scipy==1.18.0; python_version >= '3.12'",
     # rliable 1.2.0 caps arch<8, and arch 7.x fails to import on pandas 3
     "pandas==2.3.3",
 ]

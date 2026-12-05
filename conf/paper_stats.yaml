@@ -22,6 +22,23 @@ pairs:
   - [terrain_cl, dr]
   - [accel_lp, accel]
   - [accel_lp, dr]
+contrasts:
+  - [cl_scheduled, cl_static]
+  - [cl_matched, cl_scheduled]
+  - [cl_yoked, cl_matched]
+  - [terrain_cl, cl_yoked]
+  - [terrain_cl, dr_easy]
+  - [terrain_cl, dr_mixed]
+contrast_metrics:
+  - random/d0.25/success_rate
+  - random/d0.5/success_rate
+  - suite/success_rate
+  - random/d0.25/cvar0.25_success
+  - random/d0.5/cvar0.25_success
+  - auc/eval/d0.25/success_rate
+  - auc/eval/d0.5/success_rate
+margin: 0.03
+history: null
 reps: 10000
 poi_reps: 2000
 seed: 0

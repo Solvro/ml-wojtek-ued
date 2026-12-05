@@ -150,7 +150,8 @@ class FunctionalEnv:
             return swapped
         # every spawn table entry points at this env's tile
         origin = jnp.broadcast_to(tile_xy, terrain.origin_xy.shape)
-        return dataclasses.replace(swapped, origin_xy=origin)
+        pad_h = jnp.broadcast_to(swapped.height(tile_xy), terrain.pad_h.shape)
+        return dataclasses.replace(swapped, origin_xy=origin, pad_h=pad_h)
 
     def _lookup_from_hfield(self, hfield_data: jax.Array) -> jax.Array:
         if self._hfield_geometry is None:
