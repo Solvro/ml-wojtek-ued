@@ -110,6 +110,16 @@ def test_student_state_round_trip(compose_cfg: Callable[..., Any]) -> None:
         )
         for seed in (0, 7)
     ]
+    assert set(vars(student)) == {"params", "opt_state", "normalizer"} | {
+        "entropy_coef",
+        "ppo",
+        "network",
+        "make_policy",
+        "optimizer",
+        "update",
+        "regret",
+        "bc_kl",
+    }
     data = make_batch(env)
     student.train_step(data, jax.random.key(1), None, None)
     other.restore(pickle.loads(pickle.dumps(student.state())))

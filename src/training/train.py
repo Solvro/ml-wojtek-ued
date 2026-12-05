@@ -16,6 +16,7 @@ from training.curricula import run_iteration
 from training.evaluate import EvalBatch, evaluate
 from training.metrics import level_composition
 from training.provenance import run_provenance
+from training.restart import replaces_curriculum
 from training.snapshots import (
     save_policy,
     save_snapshot,
@@ -25,7 +26,6 @@ from training.snapshots import (
 from training.state import (
     Counters,
     TrainingState,
-    is_fork,
     save_state,
     state_directory,
     state_schedule,
@@ -114,23 +114,36 @@ def record_eval(
     return metrics
 
 
-def start_session(cfg: TrainConfig, directory: Path | None) -> Session:
-    state = TrainingState.read(cfg) if cfg.resume else None
-    fork = state is not None and is_fork(state.config, cfg)
+def start_session(
+    cfg: TrainConfig, directory: Path | None, state: TrainingState | None
+) -> Session:
+    fork = cfg.fork_from is not None
+    replace = (
+        state is not None and fork and replaces_curriculum(state.config, cfg)
+    )
     ctx = build(
         cfg,
-        control_state=state.curriculum.control if state and not fork else None,
-        fork_streams=state.streams if state and fork else None,
+        control_state=state.curriculum.control
+        if state and not replace
+        else None,
+        fork_streams=state.streams if state and replace else None,
+    )
+    buffer = (
+        state.restore(ctx, replace)
+        if state
+        else LevelBuffer(cfg.mode.buffer_size)
     )
     config = as_dict(cfg)
     config["snapshot_dir"] = str(directory) if directory is not None else None
     config["provenance"] = run_provenance(
         ctx.env.base._backend, ctx.student.params.policy
     )
+    if state is not None:
+        state.check_commit(cfg, config["provenance"]["git_commit"])
     if state is not None and fork:
         config["fork"] = {
             "iteration": state.counters.iteration,
-            "state": str(Path(str(cfg.resume)).resolve()),
+            "state": str(Path(str(cfg.fork_from)).resolve()),
             "parent": state.config["name"],
         }
     elif state is not None and state.trace is not None:
@@ -142,13 +155,12 @@ def start_session(cfg: TrainConfig, directory: Path | None) -> Session:
         return Session(
             ctx,
             config,
-            LevelBuffer(cfg.mode.buffer_size),
+            buffer,
             Counters(),
             SummaryWindow(),
             trace,
             0.0,
         )
-    buffer = state.restore(ctx, fork)
     if trace is not None and state.trace is not None:
         checkpoint = Path(str(cfg.checkpoint_dir)) / f"{cfg.name}.pkl"
         trace = trace.continue_from(
@@ -163,13 +175,19 @@ def start_session(cfg: TrainConfig, directory: Path | None) -> Session:
 
 
 def train(cfg: TrainConfig, mode_name: str) -> None:
+    state = (
+        TrainingState.read(cfg)
+        if cfg.resume is not None or cfg.fork_from is not None
+        else None
+    )
     check_config(cfg)
     saves = state_schedule(cfg)
     states = state_directory(cfg) if saves else None
     snapshots = snapshot_schedule(cfg)
     directory = snapshot_directory(cfg.name) if snapshots else None
     launch = time.time()
-    session = start_session(cfg, directory)
+    session = start_session(cfg, directory, state)
+    del state
     launch -= session.elapsed
     ctx, config = session.ctx, session.config
     run = wandb.init(
@@ -215,7 +233,14 @@ def train(cfg: TrainConfig, mode_name: str) -> None:
         print(rounded, flush=True)
         if states is not None and steps.iteration in saves:
             save_state(
-                states, ctx, buffer, steps, time.time() - launch, window, trace
+                states,
+                ctx,
+                buffer,
+                steps,
+                time.time() - launch,
+                window,
+                trace,
+                config["provenance"]["git_commit"],
             )
     summary = window.summary(steps.env_steps, time.time() - launch)
     save_checkpoint(ctx, summary, trace)

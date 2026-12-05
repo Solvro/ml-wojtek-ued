@@ -1,5 +1,7 @@
 import pickle
 from collections.abc import Callable
+from dataclasses import fields
+from pathlib import Path
 from typing import Any
 
 import jax
@@ -9,15 +11,17 @@ import pytest
 from config.schema import as_dict
 from training.buffer import LevelBuffer
 from training.build import train_space
-from training.context import KeyStream, Streams
-from training.state import is_fork, state_schedule
+from training.context import KeyStream, Streams, TrainContext
+from training.controls import ControlLanes
+from training.restart import check_request, replaces_curriculum
+from training.state import TrainingState, state_schedule
 from training.terrain_cl import TerrainLanes
 
 
 def test_training_state_defaults(compose_cfg: Callable[..., Any]) -> None:
     cfg = compose_cfg("train", "mode=dr", "name=t")
     assert cfg.state_fractions == [0.25, 0.5, 0.75]
-    assert cfg.resume is None
+    assert cfg.resume is cfg.fork_from is None
 
 
 def test_fraction_targets_cross_env_budget(
@@ -51,15 +55,19 @@ def test_fraction_targets_cross_env_budget(
         ("envs_per_lane=2", "envs_per_lane"),
         ("level_steps=100", "level_steps"),
         ("mode=paired", "antagonist"),
+        ("seed=13", "seed"),
+        ("name=parent", "name"),
     ],
 )
 def test_refused_forks(
     compose_cfg: Callable[..., Any], override: str, reason: str
 ) -> None:
     parent = compose_cfg("train", "mode=terrain_cl", "name=parent")
-    child = compose_cfg("train", "mode=terrain_cl", "name=child", override)
+    child = compose_cfg(
+        "train", "mode=terrain_cl", "name=child", "fork_from=state", override
+    )
     with pytest.raises(ValueError, match=reason):
-        is_fork(as_dict(parent), child)
+        check_request(as_dict(parent), child)
 
 
 @pytest.mark.parametrize(
@@ -78,8 +86,13 @@ def test_compatible_forks(
     compose_cfg: Callable[..., Any], override: str
 ) -> None:
     parent = compose_cfg("train", "mode=paired", "name=a")
-    child = compose_cfg("train", "mode=paired", "name=b", override)
-    assert is_fork(as_dict(parent), child)
+    child = compose_cfg(
+        "train", "mode=paired", "name=b", "fork_from=state", override
+    )
+    check_request(as_dict(parent), child)
+    assert replaces_curriculum(as_dict(parent), child) == override.startswith(
+        "mode="
+    )
 
 
 def test_rng_round_trip() -> None:
@@ -134,6 +147,13 @@ def test_adversary_state_continues_update(
 
     cfg = compose_cfg("train", "mode=paired", "name=t")
     a, b = [Adversary(cfg.mode, (4,), jax.random.key(seed)) for seed in (1, 2)]
+    assert set(vars(a)) == {"generator", "opt_state"} | {
+        "latent_dim",
+        "optimizer",
+        "entropy_coef",
+        "sample",
+        "step",
+    }
     z = jax.random.normal(jax.random.key(42), (2, a.latent_dim))
     keys = jax.random.split(jax.random.key(13), 2)
     theta, lp = a.sample(a.generator, z, keys)
@@ -142,3 +162,109 @@ def test_adversary_state_continues_update(
     b.restore(a.state())
     assert a.update(z, theta, lp, regret) == b.update(z, theta, lp, regret)
     assert a.state() == b.state()
+
+
+def test_strict_restart_reports_all_differences(
+    compose_cfg: Callable[..., Any],
+) -> None:
+    parent = compose_cfg("train", "mode=terrain_cl", "name=parent")
+    child = compose_cfg(
+        "train",
+        "mode=dr",
+        "name=parent",
+        "resume=state",
+        "seed=3",
+        "checkpoint_dir=other",
+        "state_fractions=[]",
+    )
+    with pytest.raises(ValueError) as error:
+        check_request(as_dict(parent), child)
+    for difference in (
+        "seed: 0 -> 3",
+        "mode.curriculum: 'terrain_cl' -> 'dr'",
+        "state_fractions: [0.25, 0.5, 0.75] -> []",
+    ):
+        assert difference in str(error.value)
+    assert "checkpoint_dir" not in str(error.value)
+
+
+def test_conflicting_requests_fail_before_reading(
+    compose_cfg: Callable[..., Any],
+) -> None:
+    cfg = compose_cfg(
+        "train", "mode=dr", "name=test", "resume=missing", "fork_from=other"
+    )
+    with pytest.raises(ValueError, match="only one"):
+        TrainingState.read(cfg)
+
+
+@pytest.mark.parametrize("data", [b"", b"foreign", pickle.dumps(42)])
+def test_bad_state_names_path(
+    compose_cfg: Callable[..., Any], tmp_path: Path, data: bytes
+) -> None:
+    path = tmp_path / "input.state"
+    path.write_bytes(data)
+    cfg = compose_cfg("train", "mode=dr", "name=t", f"resume={path}")
+    with pytest.raises((TypeError, ValueError), match=f"resume={path}"):
+        TrainingState.read(cfg)
+
+
+def test_context_state_coverage(compose_cfg: Callable[..., Any]) -> None:
+    """Classify every live field when adding a curriculum or stateful owner."""
+    saved = {
+        "student",
+        "antagonist",
+        "adversary",
+        "rng",
+        "next_key",
+        "children",
+        "child_parent_ids",
+        "terrain",
+        "control",
+    }
+    rebuilt = {
+        "cfg",
+        "env",
+        "space",
+        "layout",
+        "assemble",
+        "reset",
+        "eval_reset",
+        "unroll",
+        "eval_unroll",
+    }
+    assert {field.name for field in fields(TrainContext)} == saved | rebuilt
+    cfg = compose_cfg("train", "mode=cl_scheduled", "name=t")
+    space, rng = train_space(cfg), np.random.default_rng(1)
+    assert set(vars(KeyStream(0))) == {"_key"}
+    assert set(vars(TerrainLanes(space, rng, 2))) == {"rows", "columns"} | {
+        "space"
+    }
+    # The control rebuilds its runtime arrays and callable from state/config.
+    assert set(vars(ControlLanes(cfg, space, rng))) == {"state"} | {
+        "columns",
+        "replayed",
+        "replay",
+        "space",
+        "rule",
+    }
+
+
+@pytest.mark.parametrize(
+    ("mode", "change", "replace"),
+    [
+        ("terrain_cl", "mode.buffer_size=3", False),
+        ("cl_scheduled", "mode.schedule_start=.2", True),
+        ("accel_lp", "mode.replay_prob=.2", True),
+        ("accel_lp", "ppo.learning_rate=.001", False),
+        ("accel_lp", "level_space.n_edits=8", True),
+        ("paired", "mode.bc=bi", False),
+        ("paired", "mode.gen_entropy_coef=.02", True),
+    ],
+)
+def test_same_mode_curriculum_changes(
+    compose_cfg: Callable[..., Any], mode: str, change: str, replace: bool
+) -> None:
+    parent = compose_cfg("train", f"mode={mode}", "name=parent")
+    child = compose_cfg("train", f"mode={mode}", "name=child", change)
+    assert replaces_curriculum(as_dict(parent), child) is replace

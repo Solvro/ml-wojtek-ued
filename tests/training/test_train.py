@@ -1,5 +1,6 @@
 import json
 import math
+import pickle
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,6 +16,7 @@ from robots.record import read_record
 from training import curricula, snapshots
 from training import train as train_module
 from training.build import train_space
+from training.controls import ControlLanes
 from training.student import Student
 from training.summary import read_summary
 from training.terrain_cl import TOP_ROW
@@ -569,6 +571,53 @@ def test_controls_cpu_smoke(
             )
 
 
+def compare_continuation(
+    parent: FakeRun,
+    resumed: FakeRun,
+    source: Path,
+    destination: Path,
+    cut: int,
+) -> None:
+    np.testing.assert_equal(
+        without_timing(resumed.logs),
+        without_timing([row for row in parent.logs if row["iteration"] >= cut]),
+    )
+    for name in ("final/sim_steps", "final/student_train_steps"):
+        assert resumed.summary[name] == parent.summary[name]
+    a = read_summary(source / "parent.pkl")
+    b = read_summary(destination / "parent.pkl")
+    assert a is not None and b is not None
+    assert {k: v for k, v in vars(a).items() if k != "wall_time_s"} == {
+        k: v for k, v in vars(b).items() if k != "wall_time_s"
+    }
+    assert (destination / "parent.pkl").read_bytes() == (
+        source / "parent.pkl"
+    ).read_bytes()
+    with (
+        np.load(source / "parent.curriculum.npz") as original,
+        np.load(destination / "parent.curriculum.npz") as restored,
+    ):
+        assert set(original.files) == set(restored.files)
+        parent_meta = json.loads(str(original["meta"]))
+        child_meta = json.loads(str(restored["meta"]))
+        for key in ("resume", "snapshot_dir", "checkpoint_dir"):
+            parent_meta.pop(key)
+            child_meta.pop(key)
+        assert parent_meta == child_meta
+        for key in set(original.files) - {"meta", "snapshot_path"}:
+            np.testing.assert_array_equal(original[key], restored[key])
+        for it, old, new in zip(
+            original["snapshot_iteration"],
+            original["snapshot_path"],
+            restored["snapshot_path"],
+            strict=True,
+        ):
+            previous, continued = source / old, destination / new
+            assert previous.read_bytes() == continued.read_bytes()
+            shared = previous.resolve() == continued.resolve()
+            assert shared == (it < cut)
+
+
 @pytest.mark.slow
 @pytest.mark.usefixtures("compile_cache")
 @pytest.mark.parametrize(
@@ -579,6 +628,7 @@ def test_full_state_continues_cpu_training(
     compose_cfg: Compose,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     def train(name: str, *overrides: str) -> FakeRun:
         cfg = compose_cfg(
@@ -592,13 +642,15 @@ def test_full_state_continues_cpu_training(
             "ppo.num_minibatches=2",
             "ppo.num_updates_per_batch=2",
             "eval_levels=2",
-            "eval_every=1",
-            "num_snapshots=2",
-            "mode.buffer_size=8",
+            "eval_every=2" if mode == "accel_lp" else "eval_every=1",
+            "num_snapshots=3" if mode == "accel_lp" else "num_snapshots=2",
+            "mode.buffer_size=3",
             f"checkpoint_dir={tmp_path}",
             f"name={name}",
-            "num_timesteps=64",
-            "state_fractions=[0.5]",
+            "num_timesteps=128" if mode == "accel_lp" else "num_timesteps=64",
+            "state_fractions=[.25,.5,.75]"
+            if mode == "accel_lp"
+            else "state_fractions=[0.5]",
             *overrides,
         )
         run = FakeRun()
@@ -610,45 +662,45 @@ def test_full_state_continues_cpu_training(
     (state,) = (tmp_path / "parent.states").glob("*/iteration-00000002.state")
     destination = tmp_path / "restart"
     resumed = train(
-        "resumed", f"resume={state}", f"checkpoint_dir={destination}"
+        "parent", f"resume={state}", f"checkpoint_dir={destination}"
     )
-    np.testing.assert_equal(
-        without_timing(resumed.logs), without_timing(parent.logs[2:])
-    )
-    for name in ("final/sim_steps", "final/student_train_steps"):
-        assert resumed.summary[name] == parent.summary[name]
-    a = read_summary(tmp_path / "parent.pkl")
-    b = read_summary(destination / "resumed.pkl")
-    assert a is not None and b is not None
-    assert {k: v for k, v in vars(a).items() if k != "wall_time_s"} == {
-        k: v for k, v in vars(b).items() if k != "wall_time_s"
-    }
-    assert (destination / "resumed.pkl").read_bytes() == (
-        tmp_path / "parent.pkl"
-    ).read_bytes()
-    with (
-        np.load(tmp_path / "parent.curriculum.npz") as original,
-        np.load(destination / "resumed.curriculum.npz") as restored,
-    ):
-        assert set(original.files) == set(restored.files)
-        parent_meta = json.loads(str(original["meta"]))
-        child_meta = json.loads(str(restored["meta"]))
-        for key in ("resume", "name", "snapshot_dir", "checkpoint_dir"):
-            parent_meta.pop(key)
-            child_meta.pop(key)
-        assert parent_meta == child_meta
-        for key in set(original.files) - {"meta", "snapshot_path"}:
-            np.testing.assert_array_equal(original[key], restored[key])
-        for it, old, new in zip(
-            original["snapshot_iteration"],
-            original["snapshot_path"],
-            restored["snapshot_path"],
-            strict=True,
-        ):
-            previous, continued = tmp_path / old, destination / new
-            assert previous.read_bytes() == continued.read_bytes()
-            assert (previous.resolve() == continued.resolve()) == (it < 2)
+    compare_continuation(parent, resumed, tmp_path, destination, 2)
+    if mode == "accel_lp":
+        # The resumed invocation itself writes the last state at iteration 6.
+        (last,) = (destination / "parent.states").glob(
+            "*/iteration-00000006.state"
+        )
+        with last.open("rb") as file:
+            buffer = pickle.load(file).curriculum.buffer
+        assert len(buffer) == buffer.capacity == 3 and buffer.next_id > 3
+        grandchild = tmp_path / "chained"
+        chained = train(
+            "parent", f"resume={last}", f"checkpoint_dir={grandchild}"
+        )
+        compare_continuation(resumed, chained, destination, grandchild, 6)
     if mode == "terrain_cl":
+        with state.open("rb") as file:
+            saved = pickle.load(file)
+        commit = load_trace(tmp_path / "parent.curriculum.npz").config[
+            "provenance"
+        ]["git_commit"]
+        assert saved.commit == commit
+        restart_cfg = compose_cfg(
+            "train", "mode=terrain_cl", "name=parent", f"resume={state}"
+        )
+        saved.commit = commit or "test-writer-commit"
+        saved.check_commit(restart_cfg, saved.commit)
+        saved.check_commit(restart_cfg, "different-revision")
+        warnings = [
+            r.message
+            for r in caplog.records
+            if "uninterrupted run" in r.message
+        ]
+        assert (
+            len(warnings) == 1
+            and saved.commit in warnings[0]
+            and "different-revision" in warnings[0]
+        )
         fresh = train("fresh", "state_fractions=[]")
         assert without_timing(fresh.logs) == without_timing(parent.logs)
         assert (tmp_path / "fresh.pkl").read_bytes() == (
@@ -656,7 +708,7 @@ def test_full_state_continues_cpu_training(
         ).read_bytes()
         fork = train(
             "fork",
-            f"resume={state}",
+            f"fork_from={state}",
             "mode=cl_yoked",
             f"mode.donor={tmp_path}/parent.curriculum.npz",
         )
@@ -673,22 +725,47 @@ def test_full_state_continues_cpu_training(
             for row in without_timing(parent.logs[2:])
         ]
         np.testing.assert_equal(without_timing(fork.logs), expected)
+    if mode in ("terrain_cl", "accel_lp"):
+        cut = 4 if mode == "accel_lp" else 2
+        (switch_state,) = (tmp_path / "parent.states").glob(
+            f"*/iteration-{cut:08d}.state"
+        )
         switched = train(
-            "switched",
-            f"resume={state}",
-            "ppo.learning_rate=.001",
-            "mode.student_entropy_coef=.02",
+            "switched", f"fork_from={switch_state}", "ppo.learning_rate=.001"
         )
         regime = load_trace(tmp_path / "switched.curriculum.npz")
-        assert regime.config["fork"]["iteration"] == 2
+        original = load_trace(tmp_path / "parent.curriculum.npz")
+        assert regime.config["fork"]["iteration"] == cut
         assert regime.config["ppo"]["learning_rate"] == 0.001
-        assert switched.logs[0]["env_steps"] == parent.logs[2]["env_steps"]
+        assert switched.logs[0]["env_steps"] == parent.logs[cut]["env_steps"]
+        np.testing.assert_array_equal(regime.levels[cut], original.levels[cut])
+        assert regime.replay[cut] == original.replay[cut] == 1
         assert (tmp_path / "switched.pkl").read_bytes() != (
             tmp_path / "parent.pkl"
         ).read_bytes()
+        if mode == "terrain_cl":
+            np.testing.assert_array_equal(regime.columns, original.columns)
+            for control in ("cl_matched", "cl_static"):
+                cfg = compose_cfg(
+                    "train",
+                    f"mode={control}",
+                    "name=control",
+                    "num_lanes=2",
+                    "envs_per_lane=2",
+                    "level_steps=4",
+                    "num_timesteps=64",
+                    f"mode.donor={tmp_path}/switched.curriculum.npz",
+                )
+                lanes = ControlLanes(
+                    cfg, train_space(cfg), np.random.default_rng(42)
+                )
+                assert (
+                    lanes.iteration(cut, np.random.default_rng(1))[1]
+                    is not None
+                )
 
     if mode == "paired":
-        single = train("single", f"resume={state}", "mode=dr")
+        single = train("single", f"fork_from={state}", "mode=dr")
         trace = load_trace(tmp_path / "single.curriculum.npz")
         assert trace.config["fork"]["parent"] == "parent"
         assert "lane_antag_success" in trace.segments[0]

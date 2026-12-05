@@ -1,5 +1,7 @@
 """Full, trusted training checkpoints at completed iteration boundaries."""
 
+import json
+import logging
 import math
 import pickle
 from dataclasses import dataclass
@@ -15,6 +17,7 @@ from training.budget import iteration_steps
 from training.buffer import LevelBuffer
 from training.context import Streams, TrainContext
 from training.controls import ControlState, DonorReference
+from training.restart import check_request
 from training.student import StudentState
 from training.summary import SummaryWindow
 from training.trace import TraceRecorder
@@ -84,51 +87,6 @@ class CurriculumState:
             ctx.adversary.restore(self.adversary)
 
 
-# These fields describe outputs and tracking. Changing one does not change
-# the student's trajectory.
-OUTPUT = {
-    "name",
-    "project",
-    "entity",
-    "tags",
-    "checkpoint_dir",
-    "num_snapshots",
-    "state_fractions",
-    "resume",
-    "export_dir",
-    "curriculum_trace",
-}
-
-
-def is_fork(parent: dict[str, Any], cfg: TrainConfig) -> bool:
-    current = as_dict(cfg)
-    for field in (
-        "robot",
-        "network",
-        "arena",
-        "num_lanes",
-        "envs_per_lane",
-        "level_steps",
-    ):
-        if current[field] != parent[field]:
-            raise ValueError(
-                f"resume: incompatible {field}: "
-                f"{parent[field]} -> {current[field]}"
-            )
-    if current["level_space"]["kind"] != parent["level_space"]["kind"]:
-        raise ValueError("resume: incompatible level_space.kind")
-    if (
-        cfg.mode.curriculum in PAIRED
-        and parent["mode"]["curriculum"] not in PAIRED
-    ):
-        raise ValueError(
-            "resume: single-student state has no PAIRED antagonist"
-        )
-    return any(
-        parent.get(k) != v for k, v in current.items() if k not in OUTPUT
-    )
-
-
 @dataclass
 class TrainingState:
     config: dict[str, Any]
@@ -141,27 +99,67 @@ class TrainingState:
     window: SummaryWindow
     trace: TraceRecorder | None
     checkpoint_parent: Path
+    commit: str | None = None
 
     @classmethod
     def read(cls, cfg: TrainConfig) -> "TrainingState":
-        with Path(str(cfg.resume)).open("rb") as file:
-            state = pickle.load(file)
+        if cfg.resume is not None and cfg.fork_from is not None:
+            raise ValueError("specify only one of resume and fork_from")
+        option = "fork_from" if cfg.fork_from is not None else "resume"
+        path = Path(str(cfg.fork_from if option == "fork_from" else cfg.resume))
+        try:
+            with path.open("rb") as file:
+                state = pickle.load(file)
+        except Exception as error:
+            raise ValueError(
+                f"{option}={path}: cannot read training state: {error}"
+            ) from error
         if not isinstance(state, cls):
-            raise TypeError(f"resume={cfg.resume} is not a full training state")
+            raise TypeError(f"{option}={path} is not a full training state")
+        if state.commit is None and state.trace is not None:
+            provenance = json.loads(state.trace.meta).get("provenance", {})
+            state.commit = provenance.get("git_commit")
+        check_request(state.config, cfg)
         if cfg.curriculum_trace and cfg.checkpoint_dir and state.trace is None:
-            raise ValueError("resume: state has no curriculum trace prefix")
-        if state.counters.env_steps >= cfg.num_timesteps and is_fork(
-            state.config, cfg
-        ):
-            raise ValueError("resume: fork budget has no remaining iterations")
+            raise ValueError(
+                f"{option}={path}: state has no curriculum trace prefix"
+            )
+        if cfg.fork_from is not None:
+            state.check_fork_destination(cfg)
         return state
 
-    def restore(self, ctx: TrainContext, fork: bool) -> LevelBuffer:
+    def check_fork_destination(self, cfg: TrainConfig) -> None:
+        if self.counters.env_steps >= cfg.num_timesteps:
+            raise ValueError(
+                f"fork_from={cfg.fork_from}: no remaining iterations"
+            )
+        if cfg.checkpoint_dir:
+            name = Path(self.config["name"]).name
+            original = self.checkpoint_parent / f"{name}.pkl"
+            target = Path(cfg.checkpoint_dir) / f"{cfg.name}.pkl"
+            if target.resolve() == original.resolve():
+                raise ValueError(
+                    f"fork_from={cfg.fork_from}: would overwrite {original}"
+                )
+
+    def check_commit(self, cfg: TrainConfig, current: str | None) -> None:
+        if cfg.resume and self.commit and current and current != self.commit:
+            logging.getLogger(__name__).warning(
+                "resume=%s was written by %s, running %s. Equality with the "
+                "uninterrupted run is not guaranteed.",
+                cfg.resume,
+                self.commit,
+                current,
+            )
+
+    def restore(
+        self, ctx: TrainContext, replace_curriculum: bool
+    ) -> LevelBuffer:
         ctx.student.restore(self.student)
         if ctx.antagonist is not None:
             assert self.antagonist is not None
             ctx.antagonist.restore(self.antagonist)
-        if fork:
+        if replace_curriculum:
             buffer = LevelBuffer(ctx.cfg.mode.buffer_size)
             # IDs already present in the prefix stay unique across a fork.
             buffer.next_id = self.curriculum.buffer.next_id
@@ -179,6 +177,7 @@ def save_state(
     elapsed: float,
     window: SummaryWindow,
     trace: TraceRecorder | None,
+    commit: str | None,
 ) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     state = TrainingState(
@@ -192,6 +191,7 @@ def save_state(
         window,
         trace,
         directory.parent.parent.resolve(),
+        commit,
     )
     path = directory / f"iteration-{counters.iteration:08d}.state"
     with atomic_file(path) as file:

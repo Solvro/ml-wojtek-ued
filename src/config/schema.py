@@ -173,6 +173,7 @@ class TrainConfig(WandbConfig):
     checkpoint_dir: str | None = MISSING
     state_fractions: list[float] = MISSING
     resume: str | None = MISSING
+    fork_from: str | None = MISSING
     num_snapshots: int = MISSING
     # <checkpoint_dir>/<name>.curriculum.npz (training/trace.py)
     curriculum_trace: bool = MISSING
