@@ -233,6 +233,81 @@ compared with `terrain_cl` at equal `num_timesteps`.
   loader still refuses a trace whose recorded `mode.curriculum` is
   `terrain_cl` without its moves.
 
+## Training states
+
+With `checkpoint_dir` set, `state_fractions=[0.25,0.5,0.75]` saves three
+full states by default. Each target rounds up to the first completed
+iteration reaching that fraction of `num_timesteps`. Targets in the same
+iteration produce one file. Use `state_fractions=[]` to disable them.
+Each file is published atomically after the iteration's updates, evaluation,
+snapshot and log row under
+`<checkpoint_dir>/<name>.states/<invocation>/iteration-<completed>.state`.
+The zero-padded number is also the next zero-based iteration. The printed
+path identifies the exact restart point.
+
+```bash
+just train mode=terrain_cl name=parent checkpoint_dir=artifacts/checkpoints
+# STATE is a trusted .state file printed by the run above.
+just train mode=terrain_cl name=continued checkpoint_dir=artifacts/checkpoints "resume=$STATE"
+just train mode=cl_yoked name=yoked checkpoint_dir=artifacts/checkpoints "resume=$STATE" \
+  mode.donor=artifacts/checkpoints/parent.curriculum.npz
+just train mode=terrain_cl name=lower_lr checkpoint_dir=artifacts/checkpoints "resume=$STATE" \
+  ppo.learning_rate=0.0001
+```
+
+- **Resume.** Supply the original training settings. The saved Hydra config
+  determines compatibility. Each student's policy, value function, Adam
+  moments, and observation normalizer resume along with the JAX key stream,
+  NumPy generator, counters, summary window and trace. The curriculum
+  continues with its rows and columns, replay buffer (including returns,
+  scores, ages and lineage), queued children and parents, donor control
+  inputs or PAIRED adversary. A resumed control can use the copy of the
+  donor data in the state even if the donor trace has moved.
+- **Fork.** A change in the training config, including PPO or entropy,
+  constructs the new curriculum at the saved iteration with the saved
+  random streams. Both students continue when both are needed. A
+  single-student target continues the PAIRED protagonist. The summary and
+  counters include the parent prefix. Donor controls use the donor at the
+  absolute iteration; scheduled controls use cumulative budget progress.
+  Trace metadata `fork` gives the next iteration, source state path and
+  parent run name. Wandb records the child configuration.
+- **Compatibility.** Robot configuration, network, arena, level-space kind,
+  number of lanes, envs per lane and level length must match to restore
+  the policy and interpret the history. A single-student state lacks the
+  antagonist required by PAIRED. A fork needs budget remaining after the
+  saved iteration. Enabling tracing requires an existing trace prefix.
+- **Outputs.** Each invocation starts a new wandb run under `name`.
+  Renaming a run or changing tracking, output paths or save schedules
+  preserves the training trajectory. Use a distinct name to keep both
+  final policies. Continued traces record the full level and outcome
+  history. Fields belonging to only one regime, or with different fixed
+  columns/eval levels, appear under `segment_0/`, `segment_1/`, etc.
+  `load_trace(...).segments` exposes each segment's start iteration,
+  configuration (`meta`) and those fields. Groups with common coverage
+  keep their ordinary trace keys. Snapshot paths identify the policies
+  from each invocation.
+- **Files.** A full state is a Python pickle containing the training
+  objects. Load trusted state files with the same code and package
+  versions. Final `.pkl` and intermediate `.snapshot` files contain
+  inference parameters.
+
+Estimated combined size in decimal MB for the three default saves, single
+ACCEL student, default network, 256 lanes, trace on, 512 eval levels. The
+estimate uses serialized prefixes with a full 4,000-level buffer and 256
+queued children at every save. Smaller buffers and empty queues use less.
+
+| run | completed iterations at saves | `param` | `grid` |
+|---|---|---:|---:|
+| Wojtek, 300M | 31, 62, 92 | 24 MB | 109 MB |
+| Go1, 1B | 102, 204, 306 | 43 MB | 268 MB |
+
+Each student contributes roughly three policy checkpoints of data per save
+(parameters and two Adam moments). A full grid buffer contains 5.4 MB of
+genomes per save, plus IDs, scores, returns and timestamps. Each saved
+trace includes that iteration's entire prefix. Yoked control states also
+carry the donor levels; PAIRED stores the second student and, in learned
+PAIRED, the generator and its optimizer.
+
 ## Policy snapshots
 
 A run with `checkpoint_dir` can save the inference policy at in-training
