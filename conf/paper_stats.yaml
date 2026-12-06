@@ -37,15 +37,6 @@ contrast_metrics:
   - random/d0.5/cvar0.25_success
   - auc/eval/d0.25/success_rate
   - auc/eval/d0.5/success_rate
-# every method pair per robot, Welch over seeds, Holm per (robot, metric)
-pairwise_metrics:
-  - random/d0.25/success_rate
-  - random/d0.5/success_rate
-  - random/d1.0/success_rate
-  - random/d0.5/cvar0.25_success
-  - random/d0.5/mean_return
-  - suite/success_rate
-  - param/uniform/success_rate
 margin: 0.03
 history: null
 reps: 10000
