@@ -24,7 +24,12 @@ overrides, `min_travel` and `level_steps`. Levels run in chunks of
 on).
 
 - `random/d<d>`: `num_levels` (2048) genome levels, the same genomes at
-  each difficulty 0.25/0.5/0.75/1.0.
+  each difficulty in `difficulties` (0 to 1 in steps of 0.1, plus 0.25
+  and 0.75 for the paper tables), so a metric vs d curve is paired across d.
+- Every set also reports `mean_return`: the training reward summed over
+  an episode up to its first done (the env auto-resets after it), mean
+  over levels, with a bootstrap CI. Comparable within a robot only (each
+  robot has its own reward).
 - `suite/<terrain>_<k>`: held-out structured terrains no method trains on,
   written straight into a tile, radial so heading does not matter:
   stairs up/down (2k cm steps every 0.3 m), slopes up/down (5k°), trenches
@@ -51,7 +56,8 @@ on).
 - Writes `<name>.json` (metrics) and `<name>.npz` to `out_dir`, and the
   metrics to the wandb run summary. npz arrays (pass x level x episode
   unless noted):
-  - `random_d<d>_fell`, `random_d<d>_travel`; `random_levels` (levels x
+  - `random_d<d>_fell`, `random_d<d>_travel`, `random_d<d>_return`
+    (also `param_uniform_return`); `random_levels` (levels x
     genome): the d=1 base genomes of the `random/d*` sets.
   - `suite_success` (28 terrain x strength cells).
   - `param` only: `param_uniform_fell`, `param_uniform_travel`,
