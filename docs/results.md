@@ -117,6 +117,25 @@ just paper-stats eval_dir=<evals>
   move no CI end by more than 0.003 against 50000 (rliable's default);
   with 5 seeds a per-robot bootstrap has only 126 distinct resamples.
 
+### All-pairs method tests
+
+`src/paper/pairwise.py` writes `pairwise.json` and `pairwise.tex`.
+
+- Every unordered method pair within one robot, for each key in
+  `pairwise_metrics` (`conf/paper_stats.yaml`). Robots are never compared
+  with each other.
+- Two-sided Welch t-test over seeds (the `welch` of the contrasts below).
+  Seeds of two methods are independent trainings, so the test is unpaired.
+- Holm correction within each (robot, metric) family (91 pairs for 14
+  methods), alpha 0.05 → `p_holm`, `significant`. A pair with a method of
+  one seed is untestable (`p_holm` null) and does not count towards the
+  family size.
+- Each pair also reports the Hedges' g effect size (null at zero variance)
+  and the TOST fields of `welch`.
+- `pairwise.tex`: methods x (robot, metric), cells `wins/losses` = number
+  of Holm-significant pairs the method wins or loses.
+- A metric that no run has is skipped with a printed line.
+
 ### Per-robot method contrasts
 
 `contrasts.json` and the bare booktabs table `contrasts.tex` report the raw
