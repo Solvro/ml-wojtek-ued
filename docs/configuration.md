@@ -372,6 +372,7 @@ data layout), `level_space` (always `param`), `alphas` and `tags`;
 | `pairs` | the paper's `[X, Y]` comparisons | P(X > Y) pairs for `named_pairs` and `poi.pdf`; a pair without runs of both is skipped, one that is not two different methods is refused |
 | `contrasts` | scheduled − static, matched − scheduled, yoked − matched, Terrain-CL − yoked, Terrain-CL − DR-easy and − DR-mixed | ordered method IDs `[X, Y]` for per-robot mean differences |
 | `contrast_metrics` | success and CVaR25 at d = 0.25 and 0.5, suite success, learning-curve AUC at both difficulties | run metric keys for Welch and equivalence tests |
+| `pairwise_metrics` | success at d = 0.25, 0.5, 1.0, CVaR25 and return at d = 0.5, suite and `param/uniform` success | metric keys of the all-pairs Welch + Holm tests, one family per robot and metric |
 | `margin` | `0.03` | positive half-width of the equivalence interval, in metric units |
 | `history` | `null` | optional JSON from `just paper-figures dump_history=FILE` for the AUC metrics |
 | `reps` | `10000` | bootstrap resamples for IQM / mean CIs (rliable's default is 50000; 10000 moves no CI end by more than 0.003) |

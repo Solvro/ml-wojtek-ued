@@ -276,6 +276,7 @@ class PaperStatsConfig:
     pairs: list[list[str]] = MISSING
     contrasts: list[list[str]] = MISSING
     contrast_metrics: list[str] = MISSING
+    pairwise_metrics: list[str] = MISSING
     margin: float = MISSING
     history: str | None = MISSING
     reps: int = MISSING

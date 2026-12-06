@@ -11,6 +11,7 @@ from config.schema import PaperStatsConfig
 from paper.contrasts import write_contrasts
 from paper.labels import method_label, method_order
 from paper.latex import tabular
+from paper.pairwise import write_pairwise
 from paper.runs import Scores, collect, load_runs, run_prefixes
 from paper.stats_plots import plot_iqm, plot_poi
 
@@ -246,6 +247,8 @@ def stats(cfg: PaperStatsConfig) -> None:
     out = Path(cfg.out)
     out.mkdir(parents=True, exist_ok=True)
     for path in write_contrasts(cfg, runs, prefixes, out):
+        print(f"wrote {path}")
+    for path in write_pairwise(runs, cfg.pairwise_metrics, cfg.margin, out):
         print(f"wrote {path}")
     methods = method_order({run.method for rs in runs.values() for run in rs})
     # rliable's bootstraps draw from numpy's global RNG, not random_state
