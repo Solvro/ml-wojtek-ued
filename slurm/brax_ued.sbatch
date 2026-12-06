@@ -19,7 +19,7 @@
 set -euo pipefail
 
 REPO="${REPO:-$HOME/workspace/ml-wojtek-ued}"
-PDW=/lustre/pd03/hpc-danbor2008-1756464546/jakgil6519/wojtek-ued
+PDW="${PDW:-/lustre/pd03/hpc-danbor2008-1756464546/jakgil6519/wojtek-ued}"
 WB_ENTITY=dominikgalus9-wroc-aw-university-of-science-and-technology
 WB_PROJECT="${WB_PROJECT:-wojtek-benchmark-iclr}"
 

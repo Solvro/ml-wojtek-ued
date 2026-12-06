@@ -191,6 +191,7 @@ class EvalConfig(WandbConfig):
     checkpoint: str = MISSING
     out_dir: str = MISSING
     num_levels: int = MISSING
+    difficulties: list[float] = MISSING
     episodes: int = MISSING
     suite_instances: int = MISSING
     chunk_envs: int = MISSING

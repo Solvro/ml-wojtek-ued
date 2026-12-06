@@ -22,7 +22,6 @@ from robots.scale import min_travel, robot_scale
 from training.ppo import make_network
 from training.unroll import make_unroll
 
-DIFFICULTIES = (0.25, 0.5, 0.75, 1.0)
 # capability axes: (name, genome index, genome value at full strength); the
 # axis runs from the flat genome to that end with every other feature off
 AXES = (
@@ -53,8 +52,9 @@ def ci_into(
 
 
 def summarize(prefix: str, passes: Passes, cfg: EvalConfig) -> Metrics:
-    """Success, falls, travel, cross-fitted CVaR and bootstrap CIs."""
-    (fell_a, travel_a), (fell_b, travel_b) = passes
+    """Success, falls, travel, return, cross-fitted CVaR and bootstrap
+    CIs."""
+    (fell_a, travel_a, return_a), (fell_b, travel_b, return_b) = passes
     threshold = min_travel(cfg.robot, cfg.min_travel)
     success_a = level_success(fell_a, travel_a, threshold)
     success_b = level_success(fell_b, travel_b, threshold)
@@ -70,6 +70,15 @@ def summarize(prefix: str, passes: Passes, cfg: EvalConfig) -> Metrics:
     }
     ci_into(
         out, f"{prefix}/success_rate", lambda i: float(mean[i].mean()), n, rng
+    )
+    level_return = 0.5 * (return_a.mean(axis=1) + return_b.mean(axis=1))
+    out[f"{prefix}/mean_return"] = float(level_return.mean())
+    ci_into(
+        out,
+        f"{prefix}/mean_return",
+        lambda i: float(level_return[i].mean()),
+        n,
+        rng,
     )
     for alpha in cfg.alphas:
         tag = f"{prefix}/cvar{alpha}_success"
@@ -88,8 +97,9 @@ def summarize(prefix: str, passes: Passes, cfg: EvalConfig) -> Metrics:
 
 def stacked(passes: Passes, prefix: str) -> Raw:
     return {
-        f"{prefix}_fell": np.stack([p[0] for p in passes]),
-        f"{prefix}_travel": np.stack([p[1] for p in passes]),
+        f"{prefix}_fell": np.stack([p.fell for p in passes]),
+        f"{prefix}_travel": np.stack([p.travel for p in passes]),
+        f"{prefix}_return": np.stack([p.episode_return for p in passes]),
     }
 
 
@@ -160,7 +170,7 @@ def random_sets(
             np.random.default_rng(cfg.seed), cfg.num_levels, 1.0
         )
     }
-    for difficulty in DIFFICULTIES:
+    for difficulty in cfg.difficulties:
         levels = space.scaled(
             np.random.default_rng(cfg.seed), cfg.num_levels, difficulty
         )

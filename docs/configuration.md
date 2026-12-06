@@ -303,6 +303,7 @@ record's `backend` is the config value.
 | `entity` / `project` | `""` / `wojtek-benchmark-iclr` | |
 | `backend` | `auto` | score on the backend the run trained on |
 | `num_levels` | `2048` | levels per random set |
+| `difficulties` | `[0.0, 0.1, …, 1.0]` plus `0.25`, `0.75` | d of the `random/d<d>` sets, all on the same genomes |
 | `episodes` | `4` | per level per pass |
 | `suite_instances` | `64` | levels per suite cell, flat set, axis step |
 | `chunk_envs` | `4096` | envs per batch |

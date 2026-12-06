@@ -52,6 +52,7 @@ turned into Hydra overrides.
 | `REPO` | `$HOME/workspace/ml-wojtek-ued` | clone with the synced `.venv` | all three |
 | `WB_PROJECT` | `wojtek-benchmark-iclr` | wandb project | all three |
 | `EVAL_DIR` | `runs/final_eval` | eval output dir under `PDW` | `eval_brax` |
+| `PDW` | the WCSS work dir in the script | work dir for checkpoints, evals, donors; logs and `-A` go on the `sbatch` line (`--output`, `--error`, `--account`) | all three |
 
 ## Resume a timed-out array task
 
