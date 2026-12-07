@@ -1,6 +1,6 @@
 # Robots
 
-The benchmark's four MuJoCo Playground quadrupeds (open serial chains) next
+The benchmark's five MuJoCo Playground quadrupeds (open serial chains) next
 to Wojtek (closed-chain legs, [environment.md](environment.md)). Select with
 `robot=<name>` in every entry point with a `robot` group, `ROBOT=<name>` in
 `slurm/`; sizes and the robot list: [overview.md](overview.md#robots).
@@ -11,6 +11,7 @@ to Wojtek (closed-chain legs, [environment.md](environment.md)). Select with
 | `barkour` | `BarkourTerrain` | menagerie `google_barkour_vb/barkour_vb_mjx.xml` | 2.5 | 0.253 | none (Playground has none) |
 | `spot` | `SpotTerrain` | Playground `spot_mjx_feetonly.xml` | 4.3 | 0.433 | none (Playground has none) |
 | `go2` | `Go2Terrain` | menagerie `unitree_go2/go2_mjx.xml`, rewritten feet-only | 2.7 | 0.270 | Go1's `randomize.py` |
+| `lite3` | `Lite3Terrain` | Deep Robotics Lite3 MJCF, rewritten feet-only | 3.4 | 0.338 | Go1's `randomize.py` |
 
 Shared (`robots/terrain.py` `TerrainRobot`, a mixin over the Playground env;
 a robot file keeps its constants, scene and what differs):
@@ -31,7 +32,7 @@ a robot file keeps its constants, scene and what differs):
 
   | robot | vx (m/s) | vy (m/s) | wz (rad/s) | source |
   |---|---|---|---|---|
-  | Go1, Go2 | 0-1.5 | +-0.8 | +-1.2 | `go1/joystick.py` `command_config.a` |
+  | Go1, Go2, Lite3 | 0-1.5 | +-0.8 | +-1.2 | `go1/joystick.py` `command_config.a` |
   | Barkour | 0-1.5 | +-0.8 | +-0.7 | `barkour/joystick.py` `lin_vel_x/y`, `ang_vel_yaw` |
   | Spot | 0-1.0 | +-0.8 | +-1.0 | `spot/joystick.py` `command_config` |
 
@@ -39,7 +40,7 @@ a robot file keeps its constants, scene and what differs):
   eval_brax and eval_sim2sim): vx only from `EVAL_SPEED_MARGIN` (1.2) x
   threshold / episode time up to the max, so every eval command can reach
   the success threshold (below) in the robot's level: Go1, Barkour 0.5-1.5,
-  Go2 0.54-1.5, Spot 0.33-1.0 m/s at the benchmark's `min_travel=1.0`,
+  Go2 0.54-1.5, Lite3 0.486-1.5, Spot 0.33-1.0 m/s at the benchmark's `min_travel=1.0`,
   `level_steps=300`.
   Training draws the full forward slice, so train success tops out below 1.
 - Success threshold: `robots.scale.min_travel(cfg.robot, cfg.min_travel)`
@@ -50,7 +51,7 @@ a robot file keeps its constants, scene and what differs):
   `level_steps` x the robot's `EPISODE_SCALE` control steps, the one source
   for training (unrolls per iteration, env-step count), eval, sim2sim and
   the export README; `level_steps` is in Wojtek's steps. `EPISODE_SCALE` is
-  1 except Spot's 2.6 (780 steps, 15.6 s): Wojtek's top vx per unit size
+  1 except Lite3's 1.4 (420 steps, 8.4 s) and Spot's 2.6 (780 steps, 15.6 s): Wojtek's top vx per unit size
   (0.6 m/s / 0.1 m) over Spot's (1.0 m/s / 0.43 m), rounded to 0.1, so the
   4.3 m threshold is the same share of the distance at top speed as for
   Wojtek, Go1 and Barkour. `robot.scale` does not change it.
@@ -60,10 +61,11 @@ a robot file keeps its constants, scene and what differs):
   | Wojtek | 1.0 | 300 | 0.83 | 0.28 |
   | Go1 | 2.5 | 300 | 0.83 | 0.28 |
   | Go2 | 2.7 | 300 | 0.83 | 0.30 |
+  | Lite3 | 3.4 | 420 | 0.83 | 0.27 |
   | Barkour | 2.5 | 300 | 0.83 | 0.28 |
   | Spot | 4.3 | 780 | 0.83 | 0.28 |
 
-  Spot redraws its command every 200 steps (Barkour 500, Go1 / Go2 every
+  Spot redraws its command every 200 steps (Barkour 500, Go1 / Go2 / Lite3 every
   5 s on average); with turning, perfect tracking of eval commands reaches
   the threshold in 62 % of Spot's levels, 70 % of Go1's and Go2's, 95 %
   of Barkour's.
@@ -84,13 +86,13 @@ a robot file keeps its constants, scene and what differs):
   `tests/robots/test_terrain_robots.py` re-measures it per robot. `SCALE`
   scales the arena (`hfield_config`, `reach` included), level lengths and
   `min_travel`; slopes do not scale.
-- Needs `mujoco_menagerie` under Playground's `external_deps` (meshes);
+- Lite3 loads the assets from `just fetch-lite3`. Go1, Go2, Barkour and Spot
+  need `mujoco_menagerie` under Playground's `external_deps` (meshes);
   `ensure_menagerie_exists()` clones it at the pinned commit
   ([setup.md](setup.md#build-generated-assets)); on a cluster whose login node cannot
   import mujoco, clone it on a compute node or by hand.
 - `eval_sim2sim`'s `full_collision` variant exists for Go1 and Spot only
-  (`FULL_COLLISION`); Barkour has no full-collision model and Go2's is not
-  wired, so those two refuse it with an error.
+  (`FULL_COLLISION`); Barkour, Go2 and Lite3 refuse this variant.
 
 ## Overrides: gains and scale
 
@@ -99,12 +101,12 @@ a robot file keeps its constants, scene and what differs):
 number replaces the robot's own value (`robot.kp=50 robot.scale=2.0`). `kp`
 must be > 0, `kd` and `damping` >= 0:
 
-| field | sets | Go1 | Go2 | Barkour | Spot |
-|---|---|---|---|---|---|
-| `kp` | actuator position gain (`gainprm[0]`, `biasprm[1] = -kp`) | 35 | 100 | 50 | 300 |
-| `kd` | actuator velocity gain kv (`biasprm[2] = -kd`) | 0 | 0.707 | 0.5 | 20 |
-| `damping` | passive damping of the 12 leg joints (`dof_damping[6:]`; Playground's `Kd` for Go1 / Spot) | 0.5 | 2.828 | 0.024 | 1 |
-| `scale` | size relative to Wojtek (`SCALE`) | 2.5 | 2.7 | 2.5 | 4.3 |
+| field | sets | Go1 | Go2 | Barkour | Spot | Lite3 |
+|---|---|---|---|---|---|---|
+| `kp` | actuator position gain (`gainprm[0]`, `biasprm[1] = -kp`) | 35 | 100 | 50 | 300 | 100 |
+| `kd` | actuator velocity gain kv (`biasprm[2] = -kd`) | 0 | 0.707 | 0.5 | 20 | 2.5 |
+| `damping` | passive damping of the 12 leg joints (`dof_damping[6:]`; Playground's `Kd` for Go1 / Spot) | 0.5 | 2.828 | 0.024 | 1 | 0 |
+| `scale` | size relative to Wojtek (`SCALE`) | 2.5 | 2.7 | 2.5 | 4.3 | 3.4 |
 
 - Gains: `PDGains` (`robots/terrain.py`) edits the compiled `MjModel`
   after the robot's own setup and rebuilds the MJX model; all-null leaves
@@ -160,3 +162,81 @@ must be > 0, `kd` and `damping` >= 0:
   added, the model's own keyframe is dropped. Go1's randomization fits
   (hfield = geom 0, trunk = body 1, 12 joints = dofs 6:).
 
+### Lite3
+
+- **Model and order.** The 12 unit-gear motors become position servos.
+  Their original torque control ranges become force limits (±30 Nm) and
+  each joint's angle limits become position target limits. Only the four
+  original 22 mm foot spheres collide. The trunk, IMU and feet gain
+  Playground names and contact/velocity sensors. FL, FR, HL, HR each carry
+  HipX, HipY, Knee in both the MJCF and the vendor's RL runner. HipX rotates
+  about −x, HipY and Knee about −y, matching the corresponding URDF axes.
+  RL and RR are Playground site names for HL and HR. [Official MJCF][model],
+  [URDF axes][urdf], [Isaac joint order][order], [runner joint order][runner].
+- **Pose and targets.** Spawn z is 0.375 m. Each leg starts at
+  (0, −0.65, 1.30) rad. A unit policy action offsets its joints by
+  (0.125, 0.25, 0.25) rad. The benchmark uses the Go1 command box above,
+  including its ±1.2 rad/s yaw range. Deep Robotics' rough-terrain config
+  uses ±0.8 rad/s yaw. [Isaac spawn and pose][asset],
+  [action scales][actions], [native command box][commands], [runner][runner].
+- **Gains.** The benchmark uses the manufacturer's stand-up gains, kp 100
+  Nm/rad and kv 2.5 Nm·s/rad, so zero action holds the pose used to measure
+  scale. The actuator supplies all damping and the MJCF supplies zero
+  passive joint damping. The manufacturer's RL gains are accessible with
+  `robot.kp=30 robot.kd=1`. Its MuJoCo simulator receives the commanded
+  gains and joint targets from its C++ runner and uses its bundled
+  `Lite3_stair.xml` model. Isaac's actuator effort limits are 24 Nm
+  (hips) and 36 Nm (knees). This benchmark keeps the MJCF motor limits.
+  [Stand-up constants][stand], [stand-up state][standuse],
+  [RL gains and effort limits][asset], [ONNX runner][runner], [simulator PD][sim].
+- **Zero-action comparison.** On flat ground at the RL home pose, inverse
+  dynamics with minimum-norm vertical foot loads (26.4–32.1 N) requires
+  1.81–2.35 Nm at HipX, 0.38–0.51 Nm at HipY and 3.22–3.94 Nm at the
+  knees (absolute values). With kp 30 these knee moments imply 0.107–0.131
+  rad of deflection. In native MuJoCo from the unperturbed spawn the body
+  sinks and pitches back, shifting its centre of mass to the rear feet by
+  1.0 s. It crosses the fall-height threshold at 1.324 s. Peak torque up to
+  the fall is 12.1 Nm. At 100/2.5, MJX settles at 0.338 m. The shared
+  rounding rule gives scale 3.4. The duration multiplier is
+  `round(0.6 × 3.4 / 1.5, 1) = 1.4`, preserving the threshold's share
+  of maximum travel over 420 steps.
+- **Timing and observations.** The benchmark and Isaac policy run at 50 Hz.
+  The MJX model uses 20 Euler substeps of 1 ms, matching the vendor
+  simulator's physics timestep. A 4 ms explicit step was unstable with
+  the sourced stand-up gains. Contact solver iterations (1) and line-search
+  iterations (5) follow Playground's Go1 feet-only XML. The deployment
+  runner requests inference every 12 incoming state updates (nominally
+  12 ms for 1 ms updates). It assembles 45 inputs, scales gyro by 0.25
+  and joint velocity by 0.05, and places commands before joint positions.
+  The benchmark export defines its 48 inputs, including estimated body
+  linear velocity, scaling, and its 20 ms period. [Isaac policy period][rate],
+  [simulator clock][clock], [runner decimation][decimation],
+  [runner scheduling][schedule], [runner observations][obs],
+  [export contract](export.md#robots).
+- **Venture trim.** The compiled MJCF totals 11.9376 kg with no added
+  payload. Deep Robotics lists the second trim (Venture/Discovery) at
+  approximately 12.2 kg with battery, 4.5 kg continuous payload, one
+  wide-angle camera and two ultrasonic sensors. The generic Lite3 MJCF
+  includes depth-camera and lidar frames. The benchmark actor uses
+  proprioception and estimated velocity. The published assets do not
+  establish the team's as-equipped mass distribution, payload or sensor
+  calibration. [Lite3 trim comparison][venture], [manufacturer specifications][spec],
+  [MJCF bodies and sensor frames][model].
+
+[model]: https://github.com/DeepRoboticsLab/deep_robotics_model/blob/d87167d022441480821c5b952781b51ff7521b4c/Lite3/mjcf/Lite3.xml#L45-L172
+[urdf]: https://github.com/DeepRoboticsLab/deep_robotics_model/blob/d87167d022441480821c5b952781b51ff7521b4c/Lite3/urdf/Lite3.urdf#L78-L448
+[asset]: https://github.com/DeepRoboticsLab/rl_training/blob/704ebfaa9312873f726906ec8b1cd960879a5a6d/source/rl_training/rl_training/assets/deeprobotics.py#L31-L63
+[order]: https://github.com/DeepRoboticsLab/rl_training/blob/704ebfaa9312873f726906ec8b1cd960879a5a6d/source/rl_training/rl_training/tasks/manager_based/locomotion/velocity/config/quadruped/deeprobotics_lite3/rough_env_cfg.py#L22-L27
+[actions]: https://github.com/DeepRoboticsLab/rl_training/blob/704ebfaa9312873f726906ec8b1cd960879a5a6d/source/rl_training/rl_training/tasks/manager_based/locomotion/velocity/config/quadruped/deeprobotics_lite3/rough_env_cfg.py#L70-L74
+[commands]: https://github.com/DeepRoboticsLab/rl_training/blob/704ebfaa9312873f726906ec8b1cd960879a5a6d/source/rl_training/rl_training/tasks/manager_based/locomotion/velocity/config/quadruped/deeprobotics_lite3/rough_env_cfg.py#L213-L215
+[rate]: https://github.com/DeepRoboticsLab/rl_training/blob/704ebfaa9312873f726906ec8b1cd960879a5a6d/source/rl_training/rl_training/tasks/manager_based/locomotion/velocity/velocity_env_cfg.py#L927-L931
+[stand]: https://github.com/DeepRoboticsLab/Lite3_rl_deploy/blob/1c4a8f14c9c531903fa5a26783e3f9b99d1039d9/state_machine/parameters/lite3_control_parameters.cpp#L10-L13
+[standuse]: https://github.com/DeepRoboticsLab/Lite3_rl_deploy/blob/1c4a8f14c9c531903fa5a26783e3f9b99d1039d9/state_machine/standup_state.hpp#L79-L89
+[runner]: https://github.com/DeepRoboticsLab/Lite3_rl_deploy/blob/1c4a8f14c9c531903fa5a26783e3f9b99d1039d9/run_policy/lite3_test_policy_runner_onnx.cpp#L62-L101
+[clock]: https://github.com/DeepRoboticsLab/Lite3_rl_deploy/blob/1c4a8f14c9c531903fa5a26783e3f9b99d1039d9/interface/robot/simulation/mujoco_simulation.py#L16-L25
+[decimation]: https://github.com/DeepRoboticsLab/Lite3_rl_deploy/blob/1c4a8f14c9c531903fa5a26783e3f9b99d1039d9/run_policy/lite3_test_policy_runner_onnx.cpp#L127
+[schedule]: https://github.com/DeepRoboticsLab/Lite3_rl_deploy/blob/1c4a8f14c9c531903fa5a26783e3f9b99d1039d9/state_machine/rl_control_state_onnx.hpp#L66-L76
+[obs]: https://github.com/DeepRoboticsLab/Lite3_rl_deploy/blob/1c4a8f14c9c531903fa5a26783e3f9b99d1039d9/run_policy/lite3_test_policy_runner_onnx.cpp#L148-L165
+[sim]: https://github.com/DeepRoboticsLab/Lite3_rl_deploy/blob/1c4a8f14c9c531903fa5a26783e3f9b99d1039d9/interface/robot/simulation/mujoco_simulation.py#L164-L195
+[venture]: https://www.deeprobotics.cn/en/index/lite3.html
+[spec]: https://www.deeprobotics.cn/en/products/detail/7.html

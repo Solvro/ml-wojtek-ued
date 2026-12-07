@@ -13,8 +13,8 @@ Loads a `brax_ued.py` checkpoint, deterministic
 policy, no physics DR, no `no_progress` cut. Success = no fall and >=
 the robot's threshold from spawn after the robot's level:
 `robots.scale.min_travel(cfg.robot, cfg.min_travel)` = 1.0 m Wojtek,
-2.5 m Go1 and Barkour, 2.7 m Go2, 4.3 m Spot at `min_travel=1.0`, in
-`robots.scale.level_steps(cfg.robot, cfg.level_steps)` = 300 steps, Spot
+2.5 m Go1 and Barkour, 2.7 m Go2, 3.4 m Lite3, 4.3 m Spot at `min_travel=1.0`, in
+`robots.scale.level_steps(cfg.robot, cfg.level_steps)` = 300 steps, Lite3 420, Spot
 780 at `level_steps=300` ([robots.md](robots.md)). eval refuses a
 checkpoint whose `<run>.robot.yaml` (gains, scale, threshold, level
 length) differs from the robot it builds; pass the run's `robot.*`
@@ -122,8 +122,8 @@ network and deterministic policy as eval_brax; no physics DR.
   |---|---|---|
   | `mjx_match` | none | CPU MuJoCo vs MJX implementation; must match eval_brax within noise |
   | `newton_elliptic` | elliptic cones, 100 iterations / 50 line search (training: pyramidal, Wojtek 2 / Go1 1 iterations) | reliance on the unconverged training solver |
-  | `half_dt` | timestep 0.004 -> 0.002 s, 2 CPU steps per training substep (policy rate unchanged); solref time constants below the training 2·dt floor pinned at 0.008 s | integration-step sensitivity only |
-  | `full_collision` | Wojtek: the source model's per-link `*_collision` meshes collide with the terrain (`build_model` disables them; spec recompiled for convex hulls). Go1 and Spot: Playground's `go1_mjx_fullcollisions.xml` / `spot_mjx.xml`; Barkour, Go2: refused | contacts the MJX model drops (shins, thighs, trunk) |
+  | `half_dt` | training timestep halved (Lite3 0.001 -> 0.0005 s), 2 CPU steps per training substep (policy rate unchanged); solref time constants below the training 2·dt floor pinned at that floor | integration-step sensitivity only |
+  | `full_collision` | Wojtek: the source model's per-link `*_collision` meshes collide with the terrain (`build_model` disables them; spec recompiled for convex hulls). Go1 and Spot: Playground's `go1_mjx_fullcollisions.xml` / `spot_mjx.xml`; Barkour, Go2, Lite3: refused | contacts the MJX model drops (shins, thighs, trunk) |
   | `soft_contact` | geom solref time constant x2 (`SOFT_TIMECONST_SCALE`) of the value training runs at: Wojtek 0.001 s (runs at the 0.008 s floor) -> 0.016 s, Go1 0.02 -> 0.04 s; damping ratio, solimp unchanged | contact stiffness, relative to each robot |
 
 - Levels: `flat` (`suite_instances`), `param/uniform` = first `num_levels`
@@ -212,7 +212,7 @@ just render-video checkpoint=artifacts/checkpoints/<run>.pkl \
   0.3 m/s forward, 0.2 rad/s yaw: an arc; on 24 screened d=1 levels the
   robot got 1.1-3.2 m from spawn in 20 s, so it stays on the 3 m arena).
   The command's height entry keeps the reset draw; the resample counter
-  is pinned every step (Wojtek `steps_since_cmd` = 0, Go1/Go2
+  is pinned every step (Wojtek `steps_since_cmd` = 0, Go1/Go2/Lite3
   `steps_until_next_cmd` = 2^30, Barkour/Spot `step` = 0, which also stops
   Barkour's kicks) so the env never resamples.
 - `seconds` (default 20) must fit in one episode (1000 steps = 20 s for

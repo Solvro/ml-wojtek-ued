@@ -3,7 +3,7 @@
 Quadruped UED Benchmark: Unsupervised Environment Design (UED) for quadruped
 locomotion on procedural terrain. A brax-PPO student trains against a
 curriculum that generates, replays or edits heightfield levels. 14 curricula
-(`conf/mode/`) x 5 robots (`conf/robot/`), every level of an iteration on its
+(`conf/mode/`) x 6 robots (`conf/robot/`), every level of an iteration on its
 own tile of one shared MJX heightfield. Commands to reproduce the paper:
 [README](../README.md#reproduce-the-paper).
 
@@ -76,10 +76,10 @@ feedback ([training.md](training.md#terrain-cl-controls)).
 | `barkour` | Google Barkour vB (Playground) | 2.5 | none |
 | `spot` | Boston Dynamics Spot (Playground) | 4.3 | none |
 | `go2` | Unitree Go2 (Go1's env on the menagerie model) | 2.7 | Go1's |
+| `lite3` | Deep Robotics Lite3 (Go1 joystick on the official MJCF) | 3.4 | Go1's |
 
 - `SCALE` = standing trunk height / Wojtek's 0.10 m; scales arena lengths,
-  level lengths, commands and `min_travel` (slopes do not scale). Spot's
-  levels are 780 steps, not 300: [robots.md](robots.md).
+  level lengths, commands and `min_travel` (slopes do not scale). Lite3 levels run for 420 steps and Spot levels for 780. See [robots.md](robots.md).
 - Details: [robots.md](robots.md).
 
 ## Export
@@ -107,7 +107,7 @@ feedback ([training.md](training.md#terrain-cl-controls)).
 Computed by `eval_brax.py`.
 
 - **Success**: no fall and >= `min_travel` (1 m x `SCALE`) from spawn after
-  300 steps (6 s; Spot 780, 15.6 s); deterministic policy, no physics DR.
+  300 steps (6 s; Lite3 420, 8.4 s; Spot 780, 15.6 s); deterministic policy, no physics DR.
 - **Sets**: `param/uniform` (2048 levels from the full box, headline),
   `random/d<d>` (difficulty 0.25/0.5/0.75/1.0), `suite/*` (28 held-out
   structured terrains), `flat`, `axis/<feature>` capability ramps.
@@ -155,7 +155,7 @@ src/
     warp.py          warp backend memory checks and graph cache
   robots/
     terrain.py       TerrainRobot: arena scene, spawn, fall, scan, commands
-    go1.py barkour.py spot.py go2.py   one file per Playground robot
+    go1.py barkour.py spot.py go2.py lite3.py   one file per Playground robot
     registry.py      TERRAIN_ROBOTS: robot name -> class
     scale.py         robot_scale, pd_gains, hfield_config, min_travel (robot.* overrides)
   hfield/            heightfield levels  (see levels.md)

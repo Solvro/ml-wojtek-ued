@@ -216,8 +216,8 @@ JAX_PLATFORMS=cpu just paper-figures terrains=true
   (`figures._legend`). The PAIRED family is dashed, the controls dotted.
 - `terrains.pdf` / `robots.pdf` (`paper/terrains.py`): offscreen MuJoCo
   renders of one level per feature at full strength plus uniform samples, and
-  all five robots on one shared genome. Needs the built assets (`just build`,
-  `just build-accel-arena`); the recipe sets `MUJOCO_GL` as `render-video`
+  all six robots on one shared genome. Needs the built assets (`just build`,
+  `just build-accel-arena`, Menagerie, `just fetch-lite3`); the recipe sets `MUJOCO_GL` as `render-video`
   does, and `arena` (default `benchmark`) is the arena the levels render on.
 - Overleaf: upload the PDFs into a `figs/` folder; `\resultfig` falls back to a
   placeholder while a file is missing.
