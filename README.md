@@ -5,7 +5,7 @@
 A benchmark of Unsupervised Environment Design (UED) and domain-randomization
 curricula for legged locomotion. A brax-PPO student walks on procedurally
 generated heightfield levels; the curriculum decides which levels it sees.
-14 curricula x 7 quadrupeds, trained, evaluated and compared with one
+14 curricula x 8 quadrupeds, trained, evaluated and compared with one
 pipeline. Physics runs on MJX (jax or warp backend).
 
 **Methods** (`mode=`, [details](docs/overview.md#methods)):
@@ -13,8 +13,8 @@ DR, DR-easy, DR-mixed, Terrain-CL, PLR⊥, SFL, ACCEL, ACCEL-grow, ACCEL-SFL,
 ACCEL-LP, PAIRED, PAIRED+UniBC, PAIRED+BiBC, PAIRED+Evo.
 
 **Robots** (`robot=`, [details](docs/robots.md)): Wojtek (W01-TEK), Unitree
-Go1, Unitree Go2, Google Barkour vB, Boston Dynamics Spot, Deep Robotics Lite3,
-and ANYbotics ANYmal C.
+Go1, Unitree A1, Unitree Go2, Google Barkour vB, Boston Dynamics Spot,
+Deep Robotics Lite3, and ANYbotics ANYmal C.
 
 ## Quickstart
 
