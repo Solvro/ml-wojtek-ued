@@ -19,7 +19,7 @@ class RobotRecord:
 
     name: str
     kp: float | None
-    kd: float | None
+    kd: float | list[float] | None
     damping: float | None
     scale: float
     min_travel_m: float
@@ -42,18 +42,19 @@ def robot_record(
 ) -> RobotRecord:
     """`base`: the robot env `make_env` built for `cfg.robot`."""
     robot = cfg.robot
-    gains: tuple[float | None, ...] = (None, None, None)
+    kp = damping = None
+    kd: float | list[float] | None = None
     if robot.name in TERRAIN_ROBOTS:
         model = base.mj_model
-        gains = (
-            uniform(model.actuator_gainprm[:, 0], "actuator kp"),
-            # 0.0 - : a zero kv (Go1) records as 0.0, not -0.0
-            uniform(0.0 - model.actuator_biasprm[:, 2], "actuator kv"),
-            uniform(model.dof_damping[6:], "leg joint damping"),
-        )
+        kp = uniform(model.actuator_gainprm[:, 0], "actuator kp")
+        kv = 0.0 - model.actuator_biasprm[:, 2]
+        kd = float(kv[0]) if np.all(kv == kv[0]) else kv.tolist()
+        damping = uniform(model.dof_damping[6:], "leg joint damping")
     return RobotRecord(
         str(robot.name),
-        *gains,
+        kp,
+        kd,
+        damping,
         scale=robot_scale(robot),
         min_travel_m=min_travel(robot, cfg.min_travel),
         level_steps=level_steps(robot, cfg.level_steps),
@@ -77,7 +78,19 @@ def read_record(checkpoint: Path) -> RobotRecord | None:
     return RobotRecord(**fields)
 
 
-def same(a: float | str | None, b: float | str | None) -> bool:
+def same(
+    a: float | str | list[float] | None, b: float | str | list[float] | None
+) -> bool:
+    if isinstance(a, list) or isinstance(b, list):
+        return (
+            isinstance(a, list)
+            and isinstance(b, list)
+            and len(a) == len(b)
+            and all(
+                math.isclose(x, y, rel_tol=1e-6)
+                for x, y in zip(a, b, strict=True)
+            )
+        )
     if a is None or b is None or isinstance(a, str) or isinstance(b, str):
         return a == b
     return math.isclose(a, b, rel_tol=1e-6)

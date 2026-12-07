@@ -170,10 +170,6 @@ def test_standing_height_is_the_measured_scale(setup: Setup) -> None:
     arena, action = setup.flat(), jnp.zeros(setup.env.action_size)
     key = jax.random.key(0)
 
-    # Soft ANYmal feet creep after touchdown before reaching equilibrium.
-    settle_steps = 6000 if setup.robot.name == Robot.anymal_c else SETTLE_STEPS
-
-    # The episode wrapper would respawn the robot during a long settle.
     @jax.jit
     def settle(key: jax.Array) -> jax.Array:
         state = setup.base.reset(key)
@@ -182,7 +178,7 @@ def test_standing_height_is_the_measured_scale(setup: Setup) -> None:
             state = setup.base.step(state, action)
             return state, state.data.qpos[2]
 
-        return jax.lax.scan(step, state, None, settle_steps)[1]
+        return jax.lax.scan(step, state, None, SETTLE_STEPS)[1]
 
     with setup.env._swapped_model(arena, None, centre):
         standing = float(settle(key)[-SETTLE_STEPS // 4 :].mean())
@@ -458,12 +454,7 @@ def test_full_level_without_auto_reset(
         assert np.isfinite(scan).all() and scan.shape == (steps, 25)
         np.testing.assert_allclose(scan[-1], scan[-1, 0], atol=1e-5)
         assert np.ptp(qpos[-50:, :2], axis=0).max() < xy_tolerance
-        if robot == "anymal_c":
-            # The trunk is still settling toward its static height at 12 s.
-            assert base.STANDING_HEIGHT <= qpos[-50:, 2].mean() < 0.55
-            assert np.ptp(qpos[-50:, 2]) < 0.002
-        else:
-            assert abs(qpos[-50:, 2].mean() - base.STANDING_HEIGHT) < 0.003
+        assert abs(qpos[-50:, 2].mean() - base.STANDING_HEIGHT) < 0.003
         assert (qpos[-50:, 7:] > base._lowers + 0.05).all()
         assert (qpos[-50:, 7:] < base._uppers - 0.05).all()
         qpos, _, force, _, scan = map(
@@ -545,7 +536,7 @@ def test_anymal_c_position_servos_and_collision_models() -> None:
         data = mujoco.MjData(m)
         mujoco.mj_resetDataKeyframe(m, data, m.key("home").id)
         data.ctrl[:] = data.qpos[7:] + 0.1
-        data.qvel[6:] = [9, 0, -9] * 4
+        data.qvel[6:] = [9, 0, -20] * 4
         mujoco.mj_forward(m, data)
         # Both feedback terms share the motor limit, including while braking.
         np.testing.assert_allclose(data.actuator_force, [-80, 20, 80] * 4)
@@ -558,6 +549,7 @@ def test_anymal_c_position_servos_and_collision_models() -> None:
             np.testing.assert_array_equal(site.pos, sphere.pos)
             assert sphere.type[0] == mujoco.mjtGeom.mjGEOM_SPHERE
             assert sphere.size[0] == pytest.approx(0.03)
+            assert sphere.priority[0] < m.geom("floor").priority[0]
     assert {
         train.geom(i).name
         for i in range(train.ngeom)
@@ -571,7 +563,7 @@ def test_anymal_c_position_servos_and_collision_models() -> None:
         assert m.opt.timestep == pytest.approx(0.002)
         np.testing.assert_allclose(m.actuator_gainprm[:, 0], 200)
         np.testing.assert_allclose(m.actuator_biasprm[:, 1], -200)
-        np.testing.assert_allclose(m.actuator_biasprm[:, 2], -14)
+        np.testing.assert_allclose(m.actuator_biasprm[:, 2], [-15, -15, -4] * 4)
         np.testing.assert_allclose(m.dof_damping[6:], 0)
         np.testing.assert_allclose(m.dof_armature[6:], 0)
         np.testing.assert_allclose(m.dof_frictionloss[6:], 0)
@@ -594,3 +586,28 @@ def test_anymal_c_randomization_hits_the_floor_trunk_and_leg_joints() -> None:
     assert (np.abs(ref[:, 7:]) <= 0.05).all()
     assert not np.asarray(model.dof_armature).any()
     assert not np.asarray(model.dof_frictionloss).any()
+
+
+@pytest.mark.parametrize("held_trunk", [False, True])
+def test_anymal_c_unloaded_legs_settle(held_trunk: bool) -> None:
+    model = TERRAIN_ROBOTS["anymal_c"](ARENA).mj_model
+    # Exercise the lightest link and trunk masses allowed by Go1 randomization.
+    model.body_mass[1:] *= 0.9
+    model.body_mass[1] -= 1.0
+    if not held_trunk:
+        model.opt.gravity[:] = 0
+    data = mujoco.MjData(model)
+    mujoco.mj_resetDataKeyframe(model, data, model.key("home").id)
+    data.qpos[2] = 2.0
+    trunk_pose = data.qpos[:7].copy()
+    data.qvel[6:] = 0.01
+    steps_per_second = round(1 / model.opt.timestep)
+    for tick in range(2 * steps_per_second):
+        mujoco.mj_step(model, data)
+        if held_trunk:
+            data.qpos[:7] = trunk_pose
+            data.qvel[:6] = 0
+        assert data.ncon == 0
+        if tick >= steps_per_second:
+            assert np.max(np.abs(data.actuator_force)) < 80
+            assert np.max(np.abs(data.qvel[6:])) < 0.01

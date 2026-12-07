@@ -18,7 +18,9 @@ HOME_POSE = " ".join(
     ["0 0.5235987755982988 -0.7853981"] * 2
     + ["0 -0.5235987755982988 0.7853981"] * 2
 )
-GAINS = PDGains(kp=200.0, kd=14.0, damping=0.0)
+GAINS = PDGains(kp=200.0, damping=0.0)
+# Rounded critical damping of each isolated hinge at the standing pose.
+VELOCITY_GAINS = {"HAA": 15, "HFE": 15, "KFE": 4}
 
 
 def element(root: ET.Element, path: str) -> ET.Element:
@@ -41,11 +43,14 @@ def joystick_model(xml: bytes) -> ET.Element:
     ):
         shank = element(trunk, f".//body[@name='{leg}_SHANK']")
         sphere = element(shank, "geom[@class='foot']")
+        sphere.set("priority", "0")
         sphere.set("contype", "0")
         sphere.set("conaffinity", "1")
         joystick_foot(sensors, shank, sphere, foot)
     for actuator in root.findall("./actuator/position"):
         joint = element(trunk, f".//joint[@name='{actuator.attrib['joint']}']")
+        axis = joint.attrib["name"].rsplit("_", 1)[1]
+        actuator.set("kv", str(VELOCITY_GAINS[axis]))
         actuator.set("ctrlrange", joint.attrib["range"])
     return root
 
@@ -67,8 +72,8 @@ def add_link_collisions(robot: ET.Element, full_xml: bytes) -> None:
 
 
 class AnymalCTerrain(Go1Terrain):
-    STANDING_HEIGHT = 0.508
-    SCALE = 5.1
+    STANDING_HEIGHT = 0.552
+    SCALE = 5.5
     EPISODE_SCALE = round(WOJTEK_VX[1] * SCALE / 1.5, 1)
     FULL_COLLISION = (FEET_ONLY, FULL_MODEL)
 

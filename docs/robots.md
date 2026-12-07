@@ -12,7 +12,7 @@ to Wojtek (closed-chain legs, [environment.md](environment.md)). Select with
 | `spot` | `SpotTerrain` | Playground `spot_mjx_feetonly.xml` | 4.3 | 0.433 | none (Playground has none) |
 | `go2` | `Go2Terrain` | menagerie `unitree_go2/go2_mjx.xml`, rewritten feet-only | 2.7 | 0.270 | Go1's `randomize.py` |
 | `lite3` | `Lite3Terrain` | Deep Robotics Lite3 MJCF, rewritten feet-only | 3.4 | 0.338 | Go1's `randomize.py` |
-| `anymal_c` | `AnymalCTerrain` | Menagerie `anybotics_anymal_c/anymal_c_mjx.xml` | 5.1 | 0.508 | Go1's `randomize.py` |
+| `anymal_c` | `AnymalCTerrain` | Menagerie `anybotics_anymal_c/anymal_c_mjx.xml` | 5.5 | 0.552 | Go1's `randomize.py` |
 
 Shared (`robots/terrain.py` `TerrainRobot`, a mixin over the Playground env;
 a robot file keeps its constants, scene and what differs):
@@ -41,7 +41,7 @@ a robot file keeps its constants, scene and what differs):
   eval_brax and eval_sim2sim): vx only from `EVAL_SPEED_MARGIN` (1.2) x
   threshold / episode time up to the max, so every eval command can reach
   the success threshold (below) in the robot's level: Go1, Barkour 0.5-1.5,
-  Go2 0.54-1.5, Lite3 0.486-1.5, ANYmal C 0.510-1.5, Spot 0.33-1.0 m/s at the benchmark's `min_travel=1.0`,
+  Go2 0.54-1.5, Lite3 0.486-1.5, ANYmal C 0.500-1.5, Spot 0.33-1.0 m/s at the benchmark's `min_travel=1.0`,
   `level_steps=300`.
   Training draws the full forward slice, so train success tops out below 1.
 - Success threshold: `robots.scale.min_travel(cfg.robot, cfg.min_travel)`
@@ -51,8 +51,8 @@ a robot file keeps its constants, scene and what differs):
 - Level length: `robots.scale.level_steps(cfg.robot, cfg.level_steps)` =
   `level_steps` x the robot's `EPISODE_SCALE` control steps, the one source
   for training (unrolls per iteration, env-step count), eval, sim2sim and
-  the export README. Lite3 uses 1.4 (420 steps), ANYmal C uses 2.0
-  (600 steps), and Spot uses 2.6 (780 steps). For these robots the duration
+  the export README. Lite3 uses 1.4 (420 steps), ANYmal C uses 2.2
+  (660 steps), and Spot uses 2.6 (780 steps). For these robots the duration
   multiplier is Wojtek's top speed (0.6 m/s) times the robot's default scale
   divided by its top speed, rounded to one decimal place. This keeps the
   success threshold near the same fraction of top-speed travel. Other robots
@@ -64,7 +64,7 @@ a robot file keeps its constants, scene and what differs):
   | Go1 | 2.5 | 300 | 0.83 | 0.28 |
   | Go2 | 2.7 | 300 | 0.83 | 0.30 |
   | Lite3 | 3.4 | 420 | 0.83 | 0.27 |
-  | ANYmal C | 5.1 | 600 | 0.83 | 0.28 |
+  | ANYmal C | 5.5 | 660 | 0.83 | 0.28 |
   | Barkour | 2.5 | 300 | 0.83 | 0.28 |
   | Spot | 4.3 | 780 | 0.83 | 0.28 |
 
@@ -107,9 +107,9 @@ must be > 0, `kd` and `damping` >= 0:
 | field | sets | Go1 | Go2 | Barkour | Spot | Lite3 | ANYmal C |
 |---|---|---|---|---|---|---|---|
 | `kp` | actuator position gain (`gainprm[0]`, `biasprm[1] = -kp`) | 35 | 100 | 50 | 300 | 100 | 200 |
-| `kd` | actuator velocity gain kv (`biasprm[2] = -kd`) | 0 | 0.707 | 0.5 | 20 | 2.5 | 14 |
+| `kd` | actuator velocity gain kv (`biasprm[2] = -kd`) | 0 | 0.707 | 0.5 | 20 | 2.5 | 15 / 15 / 4 |
 | `damping` | passive damping of the 12 leg joints (`dof_damping[6:]`; Playground's `Kd` for Go1 / Spot) | 0.5 | 2.828 | 0.024 | 1 | 0 | 0 |
-| `scale` | size relative to Wojtek (`SCALE`) | 2.5 | 2.7 | 2.5 | 4.3 | 3.4 | 5.1 |
+| `scale` | size relative to Wojtek (`SCALE`) | 2.5 | 2.7 | 2.5 | 4.3 | 3.4 | 5.5 |
 
 - Gains: `PDGains` (`robots/terrain.py`) edits the compiled `MjModel`
   after the robot's own setup and rebuilds the MJX model; all-null leaves
@@ -131,7 +131,8 @@ must be > 0, `kd` and `damping` >= 0:
   `level_steps` (resolved);
   `robots/record.py`). eval and sim2sim rebuild it from their own config
   and refuse a mismatch, naming the fields; without the file they warn and
-  run.
+  run. A shared `kd` is stored as a scalar. When velocity gains differ,
+  the record lists them in actuator order.
 
 ## Per robot
 
@@ -250,11 +251,14 @@ must be > 0, `kd` and `damping` >= 0:
 The BSD-3-Clause Menagerie MJX model supplies the mass distribution, joint limits and four 30 mm foot spheres. The arena preserves the foot positions and adds the named sites and sensors used by Go1. Native `full_collision` restores the trunk and leg primitives from the companion model. [MJX model][any-mjx], [full model][any-full], [licence][any-license].
 
 - The standing keyframe starts the trunk at 0.56 m. Joint order is LF, RF, LH, RH, each with HAA, HFE and KFE. The front angles are (0, π/6, −π/4) and the hind legs reverse both flexion signs. Go1's bounded ±0.5 radian target offset spans 82% of each HAA range after clipping and 5.3% of the HFE and KFE ranges. Servo target limits match the joint limits. [Standing pose and actuator order][any-pose].
-- Each position servo uses 200 Nm/rad stiffness to limit stance sag and 14 Nm·s/rad velocity feedback to damp target changes. The velocity gain matches Spot’s total damping per unit stiffness, 200 × (20 + 1) / 300. Both terms act inside the ±80 Nm actuator limit. The manufacturer’s URDF specifies zero passive joint damping and friction, 80 Nm and 7.5 rad/s. The Menagerie model supplies zero armature and a source stiffness of 100 Nm/rad. ETH and Isaac Lab use learned actuator models for their ANYmal C tasks. [Benchmark gains](#overrides-gains-and-scale), [manufacturer URDF][any-urdf], [Menagerie defaults][any-mjx], [ETH controller][any-eth], [Isaac Lab actuators][any-isaac].
+- The benchmark chooses 200 Nm/rad stiffness to limit loaded stance sag. Velocity gains are 15, 15 and 4 Nm·s/rad for HAA, HFE and KFE. These are rounded critical-damping estimates for individual hinges at the standing pose, using each Menagerie hinge’s inertia with the other coordinates held fixed. The lighter knee needs less velocity feedback to settle in swing. Both feedback terms share the ±80 Nm effort limit. A scalar `robot.kd` overrides all twelve motors. [Menagerie plant][any-mjx].
+- Menagerie uses stiffness 100 and passive joint damping 1. ETH’s ANYmal C PD fallback uses 80/2, equivalent to a velocity gain of 5 at stiffness 200 by its gain ratio. Isaac Lab’s simple ANYdrive model uses 40/5, equivalent to 25. Their ANYmal C tasks use learned actuators. The manufacturer’s URDF specifies zero passive damping and friction, 80 Nm and 7.5 rad/s. The benchmark models the effort limit and leaves the speed limit unmodelled. Armature is zero. [Manufacturer URDF][any-urdf], [Menagerie defaults][any-mjx], [ETH controller][any-eth], [Isaac Lab actuators][any-isaac].
 - Policy targets update every 20 ms. Ten Euler steps of 2 ms resolve the foot contacts and clipped actuator response. The model retains its Newton solver, pyramidal friction cone, one solver iteration, four line searches and disabled Euler damping flag. [Solver options][any-mjx].
-- Go1's 0.10 m swing target fits the kinematic workspace. The task retains Go1's torque, energy and tracking weights and forward command box. The measured standing height determines arena scale, travel threshold and fall height. Go1's randomizer addresses the floor at geom 0, the trunk at body 1 and the 12 leg joints after the free joint. It varies floor friction, link and torso mass, torso COM and joint reference positions. Multiplying the model's zero joint armature and friction loss leaves both zero.
+- Go1's 0.10 m swing target fits the kinematic workspace. The task retains Go1's torque, energy and tracking weights and forward command box. The measured standing height determines arena scale, travel threshold and fall height. Go1's randomizer addresses the floor at geom 0, the trunk at body 1 and the 12 leg joints after the free joint.
+- The four foot spheres have lower priority than the arena floor, so the floor sets contact impedance and the full randomized sliding friction range of 0.4–1.0. This replaces Menagerie’s priority-1 foot contact with the benchmark convention. The stance splays slowly under load. Trunk height drops about 1 mm during the second half of a standard level. Height and scale use the last quarter of the standard six-second stand. Link masses vary by ±10%. The absolute ±1 kg trunk addition and ±5 cm COM shifts are proportionally smaller on this body. Scaling zero joint armature and friction loss leaves both zero. [Menagerie foot parameters][any-foot].
 
 [any-mjx]: https://github.com/google-deepmind/mujoco_menagerie/blob/1b86ece576591213e2b666ebf59508454200ca97/anybotics_anymal_c/anymal_c_mjx.xml#L4-L28
+[any-foot]: https://github.com/google-deepmind/mujoco_menagerie/blob/1b86ece576591213e2b666ebf59508454200ca97/anybotics_anymal_c/anymal_c_mjx.xml#L20-L23
 [any-pose]: https://github.com/google-deepmind/mujoco_menagerie/blob/1b86ece576591213e2b666ebf59508454200ca97/anybotics_anymal_c/anymal_c_mjx.xml#L233-L253
 [any-full]: https://github.com/google-deepmind/mujoco_menagerie/blob/1b86ece576591213e2b666ebf59508454200ca97/anybotics_anymal_c/anymal_c.xml
 [any-license]: https://github.com/google-deepmind/mujoco_menagerie/blob/1b86ece576591213e2b666ebf59508454200ca97/anybotics_anymal_c/LICENSE

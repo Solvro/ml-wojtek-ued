@@ -77,10 +77,10 @@ feedback ([training.md](training.md#terrain-cl-controls)).
 | `spot` | Boston Dynamics Spot (Playground) | 4.3 | none |
 | `go2` | Unitree Go2 (Go1's env on the menagerie model) | 2.7 | Go1's |
 | `lite3` | Deep Robotics Lite3 (Go1 joystick on the official MJCF) | 3.4 | Go1's |
-| `anymal_c` | ANYbotics ANYmal C (Go1 joystick on Menagerie's MJX model) | 5.1 | Go1's |
+| `anymal_c` | ANYbotics ANYmal C (Go1 joystick on Menagerie's MJX model) | 5.5 | Go1's |
 
 - `SCALE` = standing trunk height / Wojtek's 0.10 m; scales arena lengths,
-  level lengths, commands and `min_travel` (slopes do not scale). Lite3 levels run for 420 steps, ANYmal C levels for 600 and Spot levels for 780. See [robots.md](robots.md).
+  level lengths, commands and `min_travel` (slopes do not scale). Lite3 levels run for 420 steps, ANYmal C levels for 660 and Spot levels for 780. See [robots.md](robots.md).
 - Details: [robots.md](robots.md).
 
 ## Export
@@ -108,7 +108,7 @@ feedback ([training.md](training.md#terrain-cl-controls)).
 Computed by `eval_brax.py`.
 
 - **Success**: no fall and >= `min_travel` (1 m x `SCALE`) from spawn after
-  300 steps (6 s; Lite3 420, 8.4 s; ANYmal C 600, 12.0 s; Spot 780, 15.6 s); deterministic policy, no physics DR.
+  300 steps (6 s; Lite3 420, 8.4 s; ANYmal C 660, 13.2 s; Spot 780, 15.6 s); deterministic policy, no physics DR.
 - **Sets**: `param/uniform` (2048 levels from the full box, headline),
   `random/d<d>` (difficulty 0.25/0.5/0.75/1.0), `suite/*` (28 held-out
   structured terrains), `flat`, `axis/<feature>` capability ramps.

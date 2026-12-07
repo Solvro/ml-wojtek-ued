@@ -118,8 +118,8 @@ def test_joint_tables_are_complete_and_ordered(
             for leg in ("LF", "RF", "LH", "RH")
             for joint in ("HAA", "HFE", "KFE")
         ]
-        for joint in contract.joints:
-            assert joint.kp == 200 and joint.kd == 14
+        for joint, kd in zip(contract.joints, [15, 15, 4] * 4, strict=True):
+            assert joint.kp == 200 and joint.kd == kd
             assert joint.torque_limit == 80 and joint.action_scale == 0.5
     for joint in contract.joints:
         assert joint.kp > 0 and joint.kd >= 0

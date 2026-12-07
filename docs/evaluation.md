@@ -13,8 +13,8 @@ Loads a `brax_ued.py` checkpoint, deterministic
 policy, no physics DR, no `no_progress` cut. Success = no fall and >=
 the robot's threshold from spawn after the robot's level:
 `robots.scale.min_travel(cfg.robot, cfg.min_travel)` = 1.0 m Wojtek,
-2.5 m Go1 and Barkour, 2.7 m Go2, 3.4 m Lite3, 4.3 m Spot, 5.1 m ANYmal C at `min_travel=1.0`, in
-`robots.scale.level_steps(cfg.robot, cfg.level_steps)` = 300 steps, Lite3 420, ANYmal C 600, Spot
+2.5 m Go1 and Barkour, 2.7 m Go2, 3.4 m Lite3, 4.3 m Spot, 5.5 m ANYmal C at `min_travel=1.0`, in
+`robots.scale.level_steps(cfg.robot, cfg.level_steps)` = 300 steps, Lite3 420, ANYmal C 660, Spot
 780 at `level_steps=300` ([robots.md](robots.md)). eval refuses a
 checkpoint whose `<run>.robot.yaml` (gains, scale, threshold, level
 length) differs from the robot it builds; pass the run's `robot.*`
