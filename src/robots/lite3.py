@@ -17,6 +17,7 @@ MODEL_DIR = (
     / "assets/deep_robotics_model/Lite3/mjcf"
 )
 FEET_ONLY = "lite3_feetonly.xml"
+FULL_MODEL = "lite3_full_collision.xml"
 HOME_POSE = " ".join(["0 -0.65 1.3"] * 4)
 GAINS = PDGains(kp=100.0, kd=2.5, damping=0.0)
 
@@ -28,7 +29,7 @@ def element(root: ET.Element, path: str) -> ET.Element:
     return node
 
 
-def feet_only_model(xml: str) -> bytes:
+def joystick_model(xml: str) -> ET.Element:
     root = ET.fromstring(xml)
     world = element(root, "worldbody")
     world.remove(element(world, "geom[@name='floor']"))
@@ -36,9 +37,6 @@ def feet_only_model(xml: str) -> bytes:
     root.remove(element(root, "sensor"))
     element(world, "body[@name='TORSO']").set("name", "trunk")
     element(world, ".//site[@name='imu_site']").set("name", "imu")
-    for body in world.iter("body"):
-        for geom in body.findall("geom[@class='collision'][@type='mesh']"):
-            body.remove(geom)
     sensors = ET.SubElement(root, "sensor")
     for kind, name in (
         ("accelerometer", "accelerometer"),
@@ -82,7 +80,7 @@ def feet_only_model(xml: str) -> bytes:
         motor.set("forcerange", motor.attrib["ctrlrange"])
         motor.set("ctrlrange", joint.attrib["range"])
     ET.SubElement(root, "option", iterations="1", ls_iterations="5")
-    return ET.tostring(root)
+    return root
 
 
 class Lite3Terrain(Go1Terrain):
@@ -90,7 +88,7 @@ class Lite3Terrain(Go1Terrain):
     SCALE = 3.4
     # Go1 joystick forward limit, using the same duration rule as Spot.
     EPISODE_SCALE = round(WOJTEK_VX[1] * SCALE / 1.5, 1)
-    FULL_COLLISION = None
+    FULL_COLLISION = (FEET_ONLY, FULL_MODEL)
 
     @staticmethod
     def default_config() -> Any:
@@ -121,7 +119,12 @@ class Lite3Terrain(Go1Terrain):
         assets = {
             p.name: p.read_bytes() for p in (MODEL_DIR / "meshes").glob("*.STL")
         }
-        assets[FEET_ONLY] = feet_only_model(model.read_text())
+        robot = joystick_model(model.read_text())
+        assets[FULL_MODEL] = ET.tostring(robot)
+        for body in robot.iter("body"):
+            for geom in body.findall("geom[@class='collision'][@type='mesh']"):
+                body.remove(geom)
+        assets[FEET_ONLY] = ET.tostring(robot)
         return assets
 
     def _build_env(self, config: Any, hfield: HFieldConfig) -> None:

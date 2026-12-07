@@ -123,7 +123,7 @@ network and deterministic policy as eval_brax; no physics DR.
   | `mjx_match` | none | CPU MuJoCo vs MJX implementation; must match eval_brax within noise |
   | `newton_elliptic` | elliptic cones, 100 iterations / 50 line search (training: pyramidal, Wojtek 2 / Go1 1 iterations) | reliance on the unconverged training solver |
   | `half_dt` | training timestep halved (Lite3 0.001 -> 0.0005 s), 2 CPU steps per training substep (policy rate unchanged); solref time constants below the training 2·dt floor pinned at that floor | integration-step sensitivity only |
-  | `full_collision` | Wojtek: the source model's per-link `*_collision` meshes collide with the terrain (`build_model` disables them; spec recompiled for convex hulls). Go1 and Spot: Playground's `go1_mjx_fullcollisions.xml` / `spot_mjx.xml`; Barkour, Go2, Lite3: refused | contacts the MJX model drops (shins, thighs, trunk) |
+  | `full_collision` | Wojtek: the source model's per-link `*_collision` meshes collide with the terrain (`build_model` disables them; spec recompiled for convex hulls). Go1 and Spot: Playground's `go1_mjx_fullcollisions.xml` / `spot_mjx.xml`; Lite3: all original torso and leg collision meshes plus the four foot spheres; Barkour, Go2: refused | contacts the MJX model drops (shins, thighs, trunk) |
   | `soft_contact` | geom solref time constant x2 (`SOFT_TIMECONST_SCALE`) of the value training runs at: Wojtek 0.001 s (runs at the 0.008 s floor) -> 0.016 s, Go1 0.02 -> 0.04 s; damping ratio, solimp unchanged | contact stiffness, relative to each robot |
 
 - Levels: `flat` (`suite_instances`), `param/uniform` = first `num_levels`

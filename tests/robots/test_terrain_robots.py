@@ -455,3 +455,23 @@ def test_lite3_scan_reads_terrain_only_in_the_critic() -> None:
         0.2 * setup.config.amplitude,
         atol=1e-5,
     )
+
+
+def test_lite3_cpu_variant_restores_only_link_collision_meshes() -> None:
+    base = TERRAIN_ROBOTS["lite3"](ARENA)
+    train = base.mj_model
+    full = full_collision(train, base)
+    links = {"TORSO"} | {
+        f"{leg}_{link}"
+        for leg in ("FL", "FR", "HL", "HR")
+        for link in ("HIP", "THIGH", "SHANK")
+    }
+    names = {full.geom(i).name for i in range(full.ngeom)}
+    names -= {train.geom(i).name for i in range(train.ngeom)}
+    assert names == {f"{link}_collision" for link in links}
+    for name in names:
+        geom = full.geom(name)
+        assert geom.type[0] == mujoco.mjtGeom.mjGEOM_MESH
+        assert (geom.contype[0], geom.conaffinity[0]) == (0, 1)
+    np.testing.assert_array_equal(full.actuator_biasprm, train.actuator_biasprm)
+    np.testing.assert_array_equal(full.body_mass, train.body_mass)

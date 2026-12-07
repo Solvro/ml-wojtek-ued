@@ -91,8 +91,8 @@ a robot file keeps its constants, scene and what differs):
   `ensure_menagerie_exists()` clones it at the pinned commit
   ([setup.md](setup.md#build-generated-assets)); on a cluster whose login node cannot
   import mujoco, clone it on a compute node or by hand.
-- `eval_sim2sim`'s `full_collision` variant exists for Go1 and Spot only
-  (`FULL_COLLISION`); Barkour, Go2 and Lite3 refuse this variant.
+- `eval_sim2sim`'s `full_collision` variant exists for Go1, Spot and Lite3
+  (`FULL_COLLISION`); Barkour and Go2 refuse this variant.
 
 ## Overrides: gains and scale
 
@@ -167,7 +167,12 @@ must be > 0, `kd` and `damping` >= 0:
 - **Model and order.** The 12 unit-gear motors become position servos.
   Their original torque control ranges become force limits (±30 Nm) and
   each joint's angle limits become position target limits. Only the four
-  original 22 mm foot spheres collide. The trunk, IMU and feet gain
+  original 22 mm foot spheres collide during training. CPU sim2sim's
+  `full_collision` restores all 13 original collision meshes (torso, hips,
+  thighs and shanks) alongside those spheres. It retains the upstream
+  collision classes and geometry transforms. The tiled floor replaces the
+  original plane, and the original adjacent-link exclusions are redundant
+  because the robot geoms collide only with terrain. The trunk, IMU and feet gain
   Playground names and contact/velocity sensors. FL, FR, HL, HR each carry
   HipX, HipY, Knee in both the MJCF and the vendor's RL runner. HipX rotates
   about −x, HipY and Knee about −y, matching the corresponding URDF axes.
