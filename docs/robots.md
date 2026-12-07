@@ -1,6 +1,6 @@
 # Robots
 
-The benchmark's six MuJoCo Playground quadrupeds (open serial chains) next
+The benchmark's seven MuJoCo Playground quadrupeds (open serial chains) next
 to Wojtek (closed-chain legs, [environment.md](environment.md)). Select with
 `robot=<name>` in every entry point with a `robot` group, `ROBOT=<name>` in
 `slurm/`; sizes and the robot list: [overview.md](overview.md#robots).
@@ -12,6 +12,7 @@ to Wojtek (closed-chain legs, [environment.md](environment.md)). Select with
 | `spot` | `SpotTerrain` | Playground `spot_mjx_feetonly.xml` | 4.3 | 0.433 | none (Playground has none) |
 | `go2` | `Go2Terrain` | menagerie `unitree_go2/go2_mjx.xml`, rewritten feet-only | 2.7 | 0.270 | Go1's `randomize.py` |
 | `lite3` | `Lite3Terrain` | Deep Robotics Lite3 MJCF, rewritten feet-only | 3.4 | 0.338 | Go1's `randomize.py` |
+| `a1` | `A1Terrain` | Menagerie `unitree_a1/a1.xml`, rewritten feet-only | 2.4 | 0.239 | Go1's `randomize.py` |
 | `anymal_c` | `AnymalCTerrain` | Menagerie `anybotics_anymal_c/anymal_c_mjx.xml` | 5.5 | 0.550 | Go1's `randomize.py` |
 
 Shared (`robots/terrain.py` `TerrainRobot`, a mixin over the Playground env;
@@ -33,14 +34,14 @@ a robot file keeps its constants, scene and what differs):
 
   | robot | vx (m/s) | vy (m/s) | wz (rad/s) | source |
   |---|---|---|---|---|
-  | Go1, Go2, Lite3, ANYmal C | 0-1.5 | +-0.8 | +-1.2 | `go1/joystick.py` `command_config.a` |
+  | A1, Go1, Go2, Lite3, ANYmal C | 0-1.5 | +-0.8 | +-1.2 | `go1/joystick.py` `command_config.a` |
   | Barkour | 0-1.5 | +-0.8 | +-0.7 | `barkour/joystick.py` `lin_vel_x/y`, `ang_vel_yaw` |
   | Spot | 0-1.0 | +-0.8 | +-1.0 | `spot/joystick.py` `command_config` |
 
 - Eval commands (`make_env(..., eval_travel=)`, used by brax_ued's eval,
   eval_brax and eval_sim2sim): vx only from `EVAL_SPEED_MARGIN` (1.2) x
   threshold / episode time up to the max, so every eval command can reach
-  the success threshold (below) in the robot's level: Go1, Barkour 0.5-1.5,
+  the success threshold (below) in the robot's level: A1 0.48-1.5, Go1, Barkour 0.5-1.5,
   Go2 0.54-1.5, Lite3 0.486-1.5, ANYmal C 0.500-1.5, Spot 0.33-1.0 m/s at the benchmark's `min_travel=1.0`,
   `level_steps=300`.
   Training draws the full forward slice, so train success tops out below 1.
@@ -62,13 +63,14 @@ a robot file keeps its constants, scene and what differs):
   |---|---|---|---|---|
   | Wojtek | 1.0 | 300 | 0.83 | 0.28 |
   | Go1 | 2.5 | 300 | 0.83 | 0.28 |
+  | A1 | 2.4 | 300 | 0.83 | 0.27 |
   | Go2 | 2.7 | 300 | 0.83 | 0.30 |
   | Lite3 | 3.4 | 420 | 0.83 | 0.27 |
   | ANYmal C | 5.5 | 660 | 0.83 | 0.28 |
   | Barkour | 2.5 | 300 | 0.83 | 0.28 |
   | Spot | 4.3 | 780 | 0.83 | 0.28 |
 
-  Spot redraws its command every 200 steps (Barkour 500, Go1 / Go2 / Lite3 / ANYmal C every
+  Spot redraws its command every 200 steps (Barkour 500, Go1 / A1 / Go2 / Lite3 / ANYmal C every
   5 s on average); with turning, perfect tracking of eval commands reaches
   the threshold in 62 % of Spot's levels, 70 % of Go1's and Go2's, 95 %
   of Barkour's.
@@ -89,12 +91,12 @@ a robot file keeps its constants, scene and what differs):
   `tests/robots/test_terrain_robots.py` re-measures it per robot. `SCALE`
   scales the arena (`hfield_config`, `reach` included), level lengths and
   `min_travel`; slopes do not scale.
-- Lite3 loads the assets from `just fetch-lite3`. Go1, Go2, Barkour, Spot and ANYmal C
+- Lite3 loads the assets from `just fetch-lite3`. A1, Go1, Go2, Barkour, Spot and ANYmal C
   need `mujoco_menagerie` under Playground's `external_deps` (meshes);
   `ensure_menagerie_exists()` clones it at the pinned commit
   ([setup.md](setup.md#build-generated-assets)); on a cluster whose login node cannot
   import mujoco, clone it on a compute node or by hand.
-- `eval_sim2sim`'s `full_collision` variant exists for Go1, Spot, Lite3 and ANYmal C
+- `eval_sim2sim`'s `full_collision` variant exists for A1, Go1, Spot, Lite3 and ANYmal C
   (`FULL_COLLISION`); Barkour and Go2 refuse this variant.
 
 ## Overrides: gains and scale
@@ -104,12 +106,12 @@ a robot file keeps its constants, scene and what differs):
 number replaces the robot's own value (`robot.kp=50 robot.scale=2.0`). `kp`
 must be > 0, `kd` and `damping` >= 0:
 
-| field | sets | Go1 | Go2 | Barkour | Spot | Lite3 | ANYmal C |
-|---|---|---|---|---|---|---|---|
-| `kp` | actuator position gain (`gainprm[0]`, `biasprm[1] = -kp`) | 35 | 100 | 50 | 300 | 100 | 200 |
-| `kd` | actuator velocity gain kv (`biasprm[2] = -kd`) | 0 | 0.707 | 0.5 | 20 | 2.5 | 15 / 15 / 4 |
-| `damping` | passive damping of the 12 leg joints (`dof_damping[6:]`; Playground's `Kd` for Go1 / Spot) | 0.5 | 2.828 | 0.024 | 1 | 0 | 0 |
-| `scale` | size relative to Wojtek (`SCALE`) | 2.5 | 2.7 | 2.5 | 4.3 | 3.4 | 5.5 |
+| field | sets | Go1 | Go2 | Barkour | Spot | Lite3 | ANYmal C | A1 |
+|---|---|---|---|---|---|---|---|---|
+| `kp` | actuator position gain (`gainprm[0]`, `biasprm[1] = -kp`) | 35 | 100 | 50 | 300 | 100 | 200 | 35 |
+| `kd` | actuator velocity gain kv (`biasprm[2] = -kd`) | 0 | 0.707 | 0.5 | 20 | 2.5 | 15 / 15 / 4 | 0.5 |
+| `damping` | passive damping of the 12 leg joints (`dof_damping[6:]`; Playground's `Kd` for Go1 / Spot) | 0.5 | 2.828 | 0.024 | 1 | 0 | 0 | 0.01 |
+| `scale` | size relative to Wojtek (`SCALE`) | 2.5 | 2.7 | 2.5 | 4.3 | 3.4 | 5.5 | 2.4 |
 
 - Gains: `PDGains` (`robots/terrain.py`) edits the compiled `MjModel`
   after the robot's own setup and rebuilds the MJX model; all-null leaves
@@ -265,3 +267,22 @@ The BSD-3-Clause Menagerie MJX model supplies the mass distribution, joint limit
 [any-urdf]: https://github.com/ANYbotics/anymal_c_simple_description/blob/87b68511622f0f17e78d9ddca7d862f150a93fb4/urdf/anymal.urdf#L619-L774
 [any-eth]: https://github.com/leggedrobotics/legged_gym/blob/8fa29acc6fd1910c3d9659eef6310bdd301cde0a/legged_gym/envs/anymal_c/mixed_terrains/anymal_c_rough_config.py#L41-L69
 [any-isaac]: https://github.com/isaac-sim/IsaacLab/blob/b394817136b0411788b3498fe132b548298e7e73/source/isaaclab_assets/isaaclab_assets/robots/anymal.py#L38-L134
+
+### A1
+
+At a six-second standing height of 0.239 m, the A1 has scale 2.4. Its top speed per unit size meets the Wojtek reference, so it uses the base 300-control level. The duration multiplier lengthens levels for slower robots. The 2.4 m threshold is 83% of the distance at the evaluation speed floor and 27% at top speed.
+
+- The A1 uses the 12.453 kg Menagerie model with its original joint order (FR, FL, RR, RL, each with hip, thigh and calf), masses and inertia tensors. The home keyframe starts the trunk at 0.27 m and targets (0, 0.9, −1.8) rad per leg. The IMU is at the trunk origin as in Unitree’s URDF. Each original 20 mm foot sphere gets a colocated site and Go1’s contact and velocity sensors. Native `full_collision` enables all 33 original non-foot collision primitives, including the two coincident cylinders on the front-left hip. [Menagerie plant][a1-mj], [home and actuators][a1-pose], [Unitree IMU and limits][a1-urdf].
+- The benchmark uses Go1’s stiffness of 35 Nm/rad to support the loaded home pose. ETH’s A1 controller supplies the 0.5 Nm·s/rad velocity gain. Both feedback terms share the ±33.5 Nm motor cap. Unitree specifies passive damping of 0.01 Nm·s/rad and friction loss of 0.2 Nm. The benchmark retains both and Menagerie’s 0.01 kg·m² joint armature. Unitree’s 21 rad/s velocity limit is unmodelled. Menagerie supplies stiffness 100 and passive damping 1/2/2. ETH pairs stiffness 20 with its velocity gain. [Go1 controller][a1-go1], [Menagerie defaults][a1-mj], [ETH A1 controller][a1-eth], [manufacturer limits][a1-urdf].
+- With an action bounded at ±1, Go1’s ±0.5 rad offset spans 62%, 19% and 56% of the hip, thigh and calf ranges. Target limits match the joint limits. ETH uses a 0.25 action scale, a 0.42 m spawn, abducted hips and different front and rear thigh angles. The benchmark retains Go1’s 50 Hz policy, 0.10 m swing target and forward joystick command box. ETH’s inherited velocity box is ±1 m/s in both horizontal directions with ±1 rad/s yaw. [ETH pose and actions][a1-eth], [ETH command ranges][a1-box], [Go1 task][a1-go1].
+- Each control runs five 4 ms Euler steps. Actuator feedback is explicit and clipped. The small passive damping term is explicit and acts outside the motor limit. The contact solve uses pyramidal friction, Menagerie’s impedance ratio of 100, four Newton iterations and eight line searches. One iteration biases the exploration reward on this plant. The four feet use zero margin and lower priority than the floor, which supplies three-dimensional contact, impedance and randomized sliding friction. Go1’s randomizer also changes link masses, trunk mass and centre of mass, joint references, armature and friction loss. [MJX conversion precedent][a1-go2], [Go1 feet-only model][a1-feet], [randomization ranges][a1-dr].
+
+[a1-mj]: https://github.com/google-deepmind/mujoco_menagerie/blob/1b86ece576591213e2b666ebf59508454200ca97/unitree_a1/a1.xml#L4-L185
+[a1-pose]: https://github.com/google-deepmind/mujoco_menagerie/blob/1b86ece576591213e2b666ebf59508454200ca97/unitree_a1/a1.xml#L188-L205
+[a1-urdf]: https://github.com/unitreerobotics/unitree_ros/blob/de7f712acbe0b9dde77ca4e1c35183396c2a9b82/robots/a1_description/urdf/a1.urdf#L338-L439
+[a1-eth]: https://github.com/leggedrobotics/legged_gym/blob/8fa29acc6fd1910c3d9659eef6310bdd301cde0a/legged_gym/envs/a1/a1_config.py#L33-L74
+[a1-box]: https://github.com/leggedrobotics/legged_gym/blob/8fa29acc6fd1910c3d9659eef6310bdd301cde0a/legged_gym/envs/base/legged_robot_config.py#L68-L78
+[a1-go1]: https://github.com/google-deepmind/mujoco_playground/blob/124a73fa3303f75a62f8fe04d329b829ed0ebdfb/mujoco_playground/_src/locomotion/go1/joystick.py#L28-L94
+[a1-feet]: https://github.com/google-deepmind/mujoco_playground/blob/124a73fa3303f75a62f8fe04d329b829ed0ebdfb/mujoco_playground/_src/locomotion/go1/xmls/go1_mjx_feetonly.xml#L4-L69
+[a1-go2]: https://github.com/google-deepmind/mujoco_menagerie/blob/1b86ece576591213e2b666ebf59508454200ca97/unitree_go2/go2_mjx.xml#L4-L45
+[a1-dr]: https://github.com/google-deepmind/mujoco_playground/blob/124a73fa3303f75a62f8fe04d329b829ed0ebdfb/mujoco_playground/_src/locomotion/go1/randomize.py#L23-L88
