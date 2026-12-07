@@ -1,3 +1,4 @@
+from robots.anymal_c import AnymalCTerrain
 from robots.barkour import BarkourTerrain
 from robots.go1 import Go1Terrain
 from robots.go2 import Go2Terrain
@@ -12,4 +13,5 @@ TERRAIN_ROBOTS: dict[str, type[TerrainRobot]] = {
     "spot": SpotTerrain,
     "go2": Go2Terrain,
     "lite3": Lite3Terrain,
+    "anymal_c": AnymalCTerrain,
 }
