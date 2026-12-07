@@ -198,18 +198,18 @@ must be > 0, `kd` and `damping` >= 0:
   dynamics with minimum-norm vertical foot loads (26.4–32.1 N) requires
   1.81–2.35 Nm at HipX, 0.38–0.51 Nm at HipY and 3.22–3.94 Nm at the
   knees (absolute values). With kp 30 these knee moments imply 0.107–0.131
-  rad of deflection. In native MuJoCo from the unperturbed spawn the body
-  sinks and pitches back, shifting its centre of mass to the rear feet by
-  1.0 s. It crosses the fall-height threshold at 1.324 s. Peak torque up to
-  the fall is 12.1 Nm. At 100/2.5, MJX settles at 0.338 m. The shared
+  rad of deflection. In native MuJoCo from the unperturbed spawn on the
+  robot-scaled flat test arena, the body sinks and pitches back. At 1.70 s
+  its trunk crosses the fall-height threshold, 0.223 m behind spawn with
+  0.66 rad of backward pitch. Peak torque up to the fall is 26.8 Nm.
+  At 100/2.5, MJX settles at 0.338 m. The shared
   rounding rule gives scale 3.4. The duration multiplier is
   `round(0.6 × 3.4 / 1.5, 1) = 1.4`, preserving the threshold's share
   of maximum travel over 420 steps.
 - **Timing and observations.** The benchmark and Isaac policy run at 50 Hz.
-  The MJX model uses 20 Euler substeps of 1 ms, matching the vendor
-  simulator's physics timestep. A 4 ms explicit step was unstable with
-  the sourced stand-up gains. Contact solver iterations (1) and line-search
-  iterations (5) follow Playground's Go1 feet-only XML. The deployment
+  Lite3 uses 15 `implicitfast` substeps of 1/750 s (1⅓ ms) per policy
+  action. The vendor simulator uses 1 ms. Contact solver iterations (1)
+  and line-search iterations (5) follow Playground's Go1 feet-only XML. The deployment
   runner requests inference every 12 incoming state updates (nominally
   12 ms for 1 ms updates). It assembles 45 inputs, scales gyro by 0.25
   and joint velocity by 0.05, and places commands before joint positions.
@@ -218,6 +218,32 @@ must be > 0, `kd` and `damping` >= 0:
   [simulator clock][clock], [runner decimation][decimation],
   [runner scheduling][schedule], [runner observations][obs],
   [export contract](export.md#robots).
+- **Timestep comparison.** On the flat tiled arena, four matched reset seeds
+  ran a full 420-step level at each setting. The 1 ms Euler reference
+  completed all four zero, smooth and uniform-random action sequences.
+  At 2 ms, explicit actuator damping tipped all four standing robots.
+  Passive damping and `implicitfast` both held the standing pose, but
+  two and three random rollouts fell, respectively. At 4 ms all random
+  rollouts fell with either method. Even with zero action, the 4 ms
+  `implicitfast` robot travelled 2.58–3.56 m from its initial position.
+  MJX 3.10.0 Euler integrates passive damping implicitly. Its
+  `implicitfast` integrator also includes the actuator velocity derivative.
+  Moving the velocity term into the joints adds an uncapped
+  `−2.5 × joint velocity` Nm to the clipped motor torque. At 2 rad/s,
+  typical of the upper end of the smooth sequence, that is another 5 Nm
+  when both terms brake in the same direction. At 2 ms, actuator plus
+  passive torque exceeded 30 Nm in 2.45% of random joint-substep samples
+  and peaked at 441 Nm. The benchmark keeps damping inside the motor limit.
+  Across 16 seeds the selected 1⅓ ms setting and the 1 ms reference both
+  finished every standing and smooth rollout upright. On the smooth sequence
+  their paired RMS differences were 5.8 mm in trunk height and 0.040 rad
+  over the 12 joints. Random actions caused 2/16 falls at 1⅓ ms, 3/16 at
+  the reference, 5/16 at the next coarser `implicitfast` step (20/14 ms)
+  and 15/16 at 2 ms. Different fall outcomes raised the full-level random
+  RMS height difference at 1⅓ ms to 186 mm. Up to the first fall of either
+  paired run the differences were 10.7 mm and 0.057 rad. For comparison,
+  adding 0.000001 rad to one initial hip angle at 1 ms gave 174 mm over
+  the full random level and 10.1 mm before either run fell.
 - **Venture trim.** The compiled MJCF totals 11.9376 kg with no added
   payload. Deep Robotics lists the second trim (Venture/Discovery) at
   approximately 12.2 kg with battery, 4.5 kg continuous payload, one
