@@ -244,6 +244,25 @@ must be > 0, `kd` and `damping` >= 0:
   paired run the differences were 10.7 mm and 0.057 rad. For comparison,
   adding 0.000001 rad to one initial hip angle at 1 ms gave 174 mm over
   the full random level and 10.1 mm before either run fell.
+- **Joint armature.** The vendor MJCF and Isaac model use zero. Deep
+  Robotics' Lite3 VMC dynamics code overwrites its initial rotor tensor
+  with the identity before scaling it by 10⁻⁶ kg·m². Its hip/knee
+  ratios of 12/18 give joint armatures of
+  0.000144/0.000324 kg·m². The published J60 specifications do not
+  identify a measured rotor inertia for either joint. [MJCF][model],
+  [Isaac actuator groups][asset], [VMC rotor and gearing][vmc], [J60 specifications][j60].
+  With the VMC values and 2 ms `implicitfast`, all 16 flat-terrain
+  standing trials settled, but 13/16 random trials fell versus 1/16 at
+  the same armature and 1 ms Euler. With uniform armatures of 0.005
+  and 0.01 kg·m², 15/16 and 16/16 standing trials settled at 2 ms
+  under actuator-damped Euler, but 8/16 and 7/16 random trials fell.
+  Both 1 ms references had 2/16 random falls. At 4 ms with the same
+  integrator and damping, neither model settled on any seed. At 1 ms the
+  added armature shifted the 30/1 native tip-over from 1.623 s to
+  1.743 s and 1.822 s, respectively. At 600 Hz, 0.005 kg·m² with actuator
+  damping and Euler ran 1.24× as fast as the default on an Apple M1.
+  All standing and smooth trials stayed upright, with 5/16 random falls.
+  This tradeoff uses a borrowed inertia.
 - **Venture trim.** The compiled MJCF totals 11.9376 kg with no added
   payload. Deep Robotics lists the second trim (Venture/Discovery) at
   approximately 12.2 kg with battery, 4.5 kg continuous payload, one
@@ -254,6 +273,8 @@ must be > 0, `kd` and `damping` >= 0:
   calibration. [Lite3 trim comparison][venture], [manufacturer specifications][spec],
   [MJCF bodies and sensor frames][model].
 
+[vmc]: https://github.com/DeepRoboticsLab/Lite3_VMC/blob/724aa54dee0cc374bd5417c86d649fb08d4d309a/src/quadruped/src/robots/qr_robot_lite3.cpp#L190-L238
+[j60]: https://www.deeprobotics.cn/en/products/detail/8.html
 [model]: https://github.com/DeepRoboticsLab/deep_robotics_model/blob/d87167d022441480821c5b952781b51ff7521b4c/Lite3/mjcf/Lite3.xml#L45-L172
 [urdf]: https://github.com/DeepRoboticsLab/deep_robotics_model/blob/d87167d022441480821c5b952781b51ff7521b4c/Lite3/urdf/Lite3.urdf#L78-L448
 [asset]: https://github.com/DeepRoboticsLab/rl_training/blob/704ebfaa9312873f726906ec8b1cd960879a5a6d/source/rl_training/rl_training/assets/deeprobotics.py#L31-L63
