@@ -173,17 +173,19 @@ def test_standing_height_is_the_measured_scale(setup: Setup) -> None:
     # Soft ANYmal feet creep after touchdown before reaching equilibrium.
     settle_steps = 6000 if setup.robot.name == Robot.anymal_c else SETTLE_STEPS
 
+    # The episode wrapper would respawn the robot during a long settle.
     @jax.jit
-    def settle(arena: jax.Array) -> jax.Array:
-        _, state = setup.env.reset(key, arena, tile_xy=centre)
+    def settle(key: jax.Array) -> jax.Array:
+        state = setup.base.reset(key)
 
         def step(state: Any, _x: None) -> tuple[Any, jax.Array]:
-            _, state, _, _, _ = setup.env.step(key, state, action, arena)
+            state = setup.base.step(state, action)
             return state, state.data.qpos[2]
 
         return jax.lax.scan(step, state, None, settle_steps)[1]
 
-    standing = float(settle(arena)[-SETTLE_STEPS // 4 :].mean())
+    with setup.env._swapped_model(arena, None, centre):
+        standing = float(settle(key)[-SETTLE_STEPS // 4 :].mean())
     if setup.robot.name == Robot.anymal_c:
         assert standing == pytest.approx(cls.STANDING_HEIGHT, abs=0.003)
         assert round(standing / WOJTEK_HEIGHT, 1) == cls.SCALE
