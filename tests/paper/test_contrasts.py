@@ -149,7 +149,7 @@ def test_stats_writes_contrasts(
         "paper_stats",
         "eval_dir=synthetic",
         f"out={tmp_path}",
-        "prefixes={wojtek:null,go1:exp,go2:null,barkour:null,spot:null}",
+        "prefixes={wojtek:null,go1:exp,go2:null,lite3:null,barkour:null,spot:null}",
         "reps=25",
         "poi_reps=25",
         "pairs=[[cl_yoked,cl_matched]]",
@@ -188,7 +188,7 @@ def test_tied_means_write_contrasts_before_aggregate_normalisation(
         "paper_stats",
         "eval_dir=synthetic",
         f"out={tmp_path}",
-        "prefixes={wojtek:null,go1:null,go2:null,barkour:null,spot:exp}",
+        "prefixes={wojtek:null,go1:null,go2:null,lite3:null,barkour:null,spot:exp}",
         f"contrast_metrics=[{D025}]",
         "margin=0.01",
     )

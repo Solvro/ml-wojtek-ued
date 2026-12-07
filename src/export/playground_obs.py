@@ -187,7 +187,7 @@ def scaled_units(units: Sequence[str], gains: Sequence[float]) -> str:
 
 
 def channels(robot: Robot, cfg: Any) -> tuple[Channel, ...]:
-    if robot in (Robot.go1, Robot.go2):
+    if robot in (Robot.go1, Robot.go2, Robot.lite3):
         return _go1_channels(cfg)
     if robot == Robot.spot:
         return _spot_channels(cfg)

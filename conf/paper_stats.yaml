@@ -6,6 +6,7 @@ prefixes:
   wojtek: ued_wojtek
   go1: ued_go1
   go2: ued_go2
+  lite3: ued_lite3
   barkour: ued_barkour
   spot: ued_spot
 eval_dir: ???

@@ -4,12 +4,11 @@ feet-only (docs/robots.md)."""
 import re
 from typing import Any
 
-from mujoco import mjx
 from mujoco_playground._src import mjx_env
 
 from config.hfield_config import HFieldConfig
 from robots.go1 import Go1Terrain
-from robots.terrain import PDGains, arena_scene, compile_scene
+from robots.terrain import PDGains, arena_scene
 
 FEET = ("FL", "FR", "RL", "RR")
 HOME_POSE = "0 0.9 -1.8 0 0.9 -1.8 0 0.9 -1.8 0 0.9 -1.8"
@@ -94,21 +93,4 @@ class Go2Terrain(Go1Terrain):
         return {**assets, FEET_ONLY: robot.encode()}
 
     def _build_env(self, config: Any, hfield: HFieldConfig) -> None:
-        mjx_env.MjxEnv.__init__(self, config, None)
-        self._xml_path = self._write_scene(hfield)
-        self._model_assets = self.assets()
-        model = compile_scene(self.scene_xml(hfield), self._model_assets)
-        # Go1Env's setup with Go2's own gains: Go1's kp 35 sags the heavier
-        # Go2 well below its keyframe
-        GAINS.apply(model)
-        model.opt.timestep = config.sim_dt
-        model.opt.ccd_iterations = 20
-        model.vis.global_.offwidth = 3840
-        model.vis.global_.offheight = 2160
-        self._mj_model = model
-        self._mjx_model = mjx.put_model(model, impl=config.impl)
-        self._imu_site_id = model.site("imu").id
-        self._feet_floor_found_sensor = [
-            model.sensor(f"{foot}_floor_found").id for foot in FEET
-        ]
-        self._post_init()
+        self._build_position_model(config, hfield, GAINS, FEET)

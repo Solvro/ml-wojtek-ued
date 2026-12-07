@@ -37,6 +37,7 @@ REQUIRED = {
     "arena": (),
     "check_hfield": (),
     "paper_tables": (),
+    "paper_stats": ("eval_dir=e",),
     "paper_figures": (),
     "domination": ("eval_dir=e",),
 }
@@ -52,7 +53,7 @@ GROUPS = {
     "paper_figures": ("arena",),
 }
 OPTIONS = {
-    "robot": ("wojtek", "go1", "barkour", "spot", "go2"),
+    "robot": ("wojtek", "go1", "barkour", "spot", "go2", "lite3"),
     "mode": (
         "dr",
         "dr_easy",
@@ -235,7 +236,7 @@ def test_lists_from_the_command_line(compose_cfg: Compose) -> None:
 
 
 @pytest.mark.parametrize(
-    "name", ["paper_tables", "paper_figures", "domination"]
+    "name", ["paper_tables", "paper_figures", "paper_stats", "domination"]
 )
 def test_paper_prefixes_default_to_the_slurm_run_names(
     compose_cfg: Compose, name: str
@@ -252,6 +253,7 @@ def test_paper_prefixes_per_robot(compose_cfg: Compose) -> None:
         Robot.barkour: "ued_barkour",
         Robot.spot: None,
         Robot.go2: "ued_go2",
+        Robot.lite3: "ued_lite3",
     }
 
 

@@ -33,7 +33,14 @@ ARENA = HFieldConfig(
     tiles=2,
     reach=2.0,
 )
-OBS_DIMS = {"wojtek": 54, "go1": 48, "go2": 48, "spot": 81, "barkour": 465}
+OBS_DIMS = {
+    "wojtek": 54,
+    "go1": 48,
+    "go2": 48,
+    "lite3": 48,
+    "spot": 81,
+    "barkour": 465,
+}
 VERIFICATION = Verification(256, 3e-7, 400, 4e-7)
 SUMMARY = TrainingSummary(
     env_steps=1500,

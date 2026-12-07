@@ -11,7 +11,7 @@ from mujoco_playground._src.locomotion.go1 import joystick
 from mujoco_playground._src.locomotion.go1 import randomize as go1_randomize
 
 from config.hfield_config import HFieldConfig
-from robots.terrain import TerrainRobot, arena_scene
+from robots.terrain import PDGains, TerrainRobot, arena_scene, compile_scene
 
 HOME_POSE = "0.1 0.9 -1.8 -0.1 0.9 -1.8 0.1 0.9 -1.8 -0.1 0.9 -1.8"
 
@@ -50,6 +50,31 @@ class Go1Terrain(TerrainRobot, joystick.Joystick):
     def _build_env(self, config: Any, hfield: HFieldConfig) -> None:
         xml_path = self._write_scene(hfield)
         go1_base.Go1Env.__init__(self, xml_path=xml_path, config=config)
+        self._post_init()
+
+    def _build_position_model(
+        self,
+        config: Any,
+        hfield: HFieldConfig,
+        gains: PDGains,
+        feet: tuple[str, ...],
+    ) -> None:
+        """Go1 joystick on a replacement model with its own position servos."""
+        mjx_env.MjxEnv.__init__(self, config, None)
+        self._xml_path = self._write_scene(hfield)
+        self._model_assets = self.assets()
+        model = compile_scene(self.scene_xml(hfield), self._model_assets)
+        gains.apply(model)
+        model.opt.timestep = config.sim_dt
+        model.opt.ccd_iterations = 20
+        model.vis.global_.offwidth = 3840
+        model.vis.global_.offheight = 2160
+        self._mj_model = model
+        self._mjx_model = mjx.put_model(model, impl=config.impl)
+        self._imu_site_id = model.site("imu").id
+        self._feet_floor_found_sensor = [
+            model.sensor(f"{foot}_floor_found").id for foot in feet
+        ]
         self._post_init()
 
     def actor_obs(self, state: mjx_env.State) -> jax.Array:

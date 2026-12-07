@@ -26,7 +26,12 @@ from robots.go1 import Go1Terrain
 from robots.registry import TERRAIN_ROBOTS
 from robots.scale import default_robot, hfield_config, level_steps, min_travel
 from robots.spot import SpotTerrain
-from robots.terrain import FALL_HEIGHT_RATIO, WOJTEK_HEIGHT, playground_backend
+from robots.terrain import (
+    FALL_HEIGHT_RATIO,
+    WOJTEK_HEIGHT,
+    PDGains,
+    playground_backend,
+)
 
 ARENA = HFieldConfig(
     patch_radius=1.5,
@@ -183,6 +188,7 @@ def test_standing_height_is_the_measured_scale(setup: Setup) -> None:
 # Playground's command box of each env: (vx max, |vy| max, |wz| max)
 NATIVE_COMMANDS = {
     "Go1Terrain": (1.5, 0.8, 1.2),  # go1/joystick.py command_config.a
+    "Lite3Terrain": (1.5, 0.8, 1.2),
     "Go2Terrain": (1.5, 0.8, 1.2),  # Go1's joystick config
     "BarkourTerrain": (1.5, 0.8, 0.7),  # barkour/joystick.py lin_vel_*
     "SpotTerrain": (1.0, 0.8, 1.0),  # spot/joystick.py command_config
@@ -307,9 +313,8 @@ def test_playground_robots_run_on_jax() -> None:
 def test_domain_randomization_only_where_playground_has_one(
     setup: Setup,
 ) -> None:
-    name = type(setup.base).__name__
     model, _ = setup.env.sample_dr(jax.random.key(0), 3)
-    if name in ("Go1Terrain", "Go2Terrain"):
+    if isinstance(setup.base, Go1Terrain):
         assert model is not None
         friction = np.asarray(model.geom_friction)[:, 0, 0]
         assert ((friction >= 0.4) & (friction <= 1.0)).all()
@@ -344,3 +349,109 @@ def test_a_diverged_step_does_not_end_the_next_episode(setup: Setup) -> None:
         _, state, reward, _, info = env.step(key, state, zero, arena)
         assert float(info["diverged"]) == 0.0
         assert np.isfinite(float(reward))
+
+
+def test_lite3_position_servos_and_feet() -> None:
+    base = TERRAIN_ROBOTS["lite3"](ARENA)
+    m = base.mj_model
+    joints = [
+        f"{leg}_{joint}_joint"
+        for leg in ("FL", "FR", "HL", "HR")
+        for joint in ("HipX", "HipY", "Knee")
+    ]
+    assert [m.joint(i + 1).name for i in range(12)] == joints
+    assert [m.actuator(i).name for i in range(12)] == [
+        f"{j}_ctrl" for j in joints
+    ]
+    np.testing.assert_array_equal(m.actuator_trnid[:, 0], np.arange(1, 13))
+    np.testing.assert_allclose(m.key("home").ctrl, [0, -0.65, 1.3] * 4)
+    scales = base._config.action_scale
+    np.testing.assert_allclose(scales, [0.125, 0.25, 0.25] * 4)
+    home = m.key("home").ctrl
+    assert (home - scales > m.jnt_range[1:, 0]).all()
+    assert (home + scales < m.jnt_range[1:, 1]).all()
+    assert m.actuator_forcelimited.all()
+    np.testing.assert_array_equal(m.actuator_forcerange, [[-30, 30]] * 12)
+    assert {
+        m.geom(i).name
+        for i in range(m.ngeom)
+        if m.geom_contype[i] or m.geom_conaffinity[i]
+    } == {"floor", "FL", "FR", "RL", "RR"}
+
+
+def test_lite3_rl_gains_tip_back_under_zero_action() -> None:
+    base = TERRAIN_ROBOTS["lite3"](ARENA, gains=PDGains(kp=30, kd=1))
+    m = base.mj_model
+    m.hfield_data[:] = 0.5
+    data = mujoco.MjData(m)
+    mujoco.mj_resetDataKeyframe(m, data, m.key("home").id)
+    for _ in range(round(2.0 / m.opt.timestep)):
+        mujoco.mj_step(m, data)
+        if data.qpos[2] < FALL_HEIGHT_RATIO * base.STANDING_HEIGHT:
+            break
+    assert data.qpos[2] < FALL_HEIGHT_RATIO * base.STANDING_HEIGHT
+    assert data.qpos[0] < -0.1
+
+
+def test_lite3_full_level_without_auto_reset() -> None:
+    setup = Setup("lite3")
+    base = setup.base
+    steps = level_steps(setup.robot, 300)
+
+    # Base env reports falls without respawning. A wrapper reset could hide one.
+    def run(key: jax.Array, amplitude: jax.Array) -> Any:
+        state = base.reset(key)
+
+        def step(state: Any, key: jax.Array) -> Any:
+            action = amplitude * jax.random.uniform(
+                key, (12,), minval=-1, maxval=1
+            )
+            state = base.step(state, action)
+            return state, (
+                state.data.qpos,
+                state.done,
+                state.data.actuator_force,
+                state.info["last_contact"],
+                state.obs["privileged_state"][-25:],
+            )
+
+        return jax.lax.scan(step, state, jax.random.split(key, steps))[1]
+
+    with setup.env._swapped_model(
+        setup.flat(), None, setup.layout.tile_xy(1, 1)[0]
+    ):
+        rollout = jax.jit(run)
+        qpos, done, force, contact, scan = map(
+            np.asarray, rollout(jax.random.key(0), jnp.array(0.0))
+        )
+        assert not done.any()
+        assert contact[-1].all()
+        assert np.isfinite(scan).all() and scan.shape == (steps, 25)
+        np.testing.assert_allclose(scan[-1], scan[-1, 0], atol=1e-5)
+        assert np.abs(force).max() <= 30.0
+        assert np.ptp(qpos[-50:, :2], axis=0).max() < 0.002
+        assert abs(qpos[-50:, 2].mean() - base.STANDING_HEIGHT) < 0.003
+        assert (qpos[-50:, 7:] > base._lowers + 0.05).all()
+        assert (qpos[-50:, 7:] < base._uppers - 0.05).all()
+        qpos, _, force, _, scan = map(
+            np.asarray, rollout(jax.random.key(0), jnp.array(1.0))
+        )
+        assert np.isfinite(qpos).all() and np.isfinite(scan).all()
+        assert np.abs(force).max() <= 30.0
+
+
+def test_lite3_scan_reads_terrain_only_in_the_critic() -> None:
+    setup = Setup("lite3")
+    key = jax.random.key(42)
+    centre = setup.layout.tile_xy(1, 1)[0]
+    with setup.env._swapped_model(setup.flat(), None, centre):
+        state = setup.base.reset(key)
+    with setup.env._swapped_model(setup.flat() + 0.1, None, centre):
+        raised = setup.base.reset(key)
+    np.testing.assert_array_equal(state.obs["state"], raised.obs["state"])
+    np.testing.assert_allclose(
+        raised.obs["privileged_state"][-25:]
+        - state.obs["privileged_state"][-25:],
+        0.2 * setup.config.amplitude,
+        atol=1e-5,
+    )
