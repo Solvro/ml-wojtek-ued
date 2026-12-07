@@ -19,14 +19,7 @@ from robots.scale import ROBOT_SCALE, default_robot, hfield_config
 mj: Any = mujoco
 
 WIDTH, HEIGHT = 640, 480
-PAPER_ORDER = (
-    Robot.wojtek,
-    Robot.go1,
-    Robot.go2,
-    Robot.barkour,
-    Robot.spot,
-    Robot.lite3,
-)
+PAPER_ORDER = (Robot.wojtek, Robot.go1, Robot.go2, Robot.barkour, Robot.spot)
 # (lookat ahead, distance, elevation): lengths x the robot's scale; close
 # enough that the robot fills the panel
 ROBOT_VIEW = (0.3, 1.2, -30.0)

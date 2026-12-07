@@ -5,7 +5,8 @@
 A benchmark of Unsupervised Environment Design (UED) and domain-randomization
 curricula for legged locomotion. A brax-PPO student walks on procedurally
 generated heightfield levels; the curriculum decides which levels it sees.
-The pipeline supports 14 curricula and six quadrupeds. Physics runs on MJX (jax or warp backend).
+14 curricula x 6 quadrupeds, trained, evaluated and compared with one
+pipeline. Physics runs on MJX (jax or warp backend).
 
 **Methods** (`mode=`, [details](docs/overview.md#methods)):
 DR, DR-easy, DR-mixed, Terrain-CL, PLR⊥, SFL, ACCEL, ACCEL-grow, ACCEL-SFL,

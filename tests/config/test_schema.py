@@ -242,11 +242,19 @@ def test_paper_prefixes_default_to_the_slurm_run_names(
     compose_cfg: Compose, name: str
 ) -> None:
     cfg = compose_cfg(name, *REQUIRED[name])
-    assert cfg.prefixes == {robot: f"ued_{robot}" for robot in Robot}
+    assert cfg.prefixes == {
+        robot: None if robot == Robot.lite3 else f"ued_{robot}"
+        for robot in Robot
+    }
 
 
 def test_paper_prefixes_per_robot(compose_cfg: Compose) -> None:
-    cfg = compose_cfg("paper_tables", "prefixes.go1=x", "prefixes.spot=null")
+    cfg = compose_cfg(
+        "paper_tables",
+        "prefixes.go1=x",
+        "prefixes.spot=null",
+        "prefixes.lite3=ued_lite3",
+    )
     assert cfg.prefixes == {
         Robot.wojtek: "ued_wojtek",
         Robot.go1: "x",

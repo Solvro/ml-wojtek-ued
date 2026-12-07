@@ -355,7 +355,7 @@ data layout), `level_space` (always `param`), `alphas` and `tags`;
 
 | field | default | meaning |
 |---|---|---|
-| `prefixes.<robot>` (`wojtek`, `go1`, `barkour`, `spot`, `go2`, `lite3`) | `ued_<robot>` | run-name prefix per robot; a robot set to `null` is skipped |
+| `prefixes.<robot>` (`wojtek`, `go1`, `barkour`, `spot`, `go2`, `lite3`) | `ued_<robot>` (Lite3: `null`) | run-name prefix per robot; a robot set to `null` is skipped |
 | `eval_dir` | `null` | tables: dir of `eval_brax.py` outputs (required unless `dump_wandb`) |
 | `train_summaries` | `null` | tables: JSON from `dump_wandb`, for `compute.tex` |
 | `dump_wandb` | `null` | tables: write training summaries JSON, exit |

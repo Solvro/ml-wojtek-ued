@@ -18,7 +18,8 @@ just paper-tables eval_dir=<evals> \
 ```
 
 - `prefixes.<robot>=<prefix>` (`conf/paper_tables.yaml`, default
-  `ued_<robot>`; a robot set to `null` is skipped): one column group / row
+  `ued_<robot>` for robots with paper runs, `null` for Lite3; a robot set to
+  `null` is skipped): one column group / row
   group per robot. Every `conf/mode` option has a paper name
   (`paper/labels.py`), in this order: DR, DR-easy, DR-mixed, Terrain-CL,
   Static DR, Scheduled DR, Matched-Schedule, Yoked-CL (Terrain-CL's
@@ -216,9 +217,12 @@ JAX_PLATFORMS=cpu just paper-figures terrains=true
   (`figures._legend`). The PAIRED family is dashed, the controls dotted.
 - `terrains.pdf` / `robots.pdf` (`paper/terrains.py`): offscreen MuJoCo
   renders of one level per feature at full strength plus uniform samples, and
-  all six robots on one shared genome. Needs the built assets (`just build`,
-  `just build-accel-arena`, Menagerie, `just fetch-lite3`); the recipe sets `MUJOCO_GL` as `render-video`
+  the five paper robots on one shared genome. Needs the built assets (`just build`,
+  `just build-accel-arena`, Menagerie); the recipe sets `MUJOCO_GL` as `render-video`
   does, and `arena` (default `benchmark`) is the arena the levels render on.
+- When Lite3 has paper runs, set `prefixes.lite3=ued_lite3` in the paper
+  and domination configs. To include it in `robots.pdf`, run `just fetch-lite3`
+  and add `Robot.lite3` to `PAPER_ORDER` in `paper/terrains.py`.
 - Overleaf: upload the PDFs into a `figs/` folder; `\resultfig` falls back to a
   placeholder while a file is missing.
 

@@ -7,7 +7,7 @@ prefixes:
   wojtek: ued_wojtek
   go1: ued_go1
   go2: ued_go2
-  lite3: ued_lite3
+  lite3: null
   barkour: ued_barkour
   spot: ued_spot
 dump_history: null
