@@ -30,7 +30,7 @@ in one file:
 | section | fields | notes |
 |---|---|---|
 | `defaults` | `override /robot`, `/mode`, `/level_space` | the option names; they must match the values below (`robot.name`, the `mode` switches, `level_space.kind`). A group choice on the CLI (`robot=go1`, `mode=sfl`) is refused by `train-export`: the file's values win over the option, so edit them (`mode.score=learnability` as a value override works) |
-| robot | `robot.name` | wojtek, go1, barkour, spot, go2, lite3 |
+| robot | `robot.name` | wojtek, go1, barkour, spot, go2, lite3, anymal_c |
 | run | `name`, `seed`, `backend`, `num_timesteps`, `checkpoint_dir`, `num_snapshots`, `curriculum_trace`, `export_dir`, wandb `entity` / `project` / `tags` | `name` names the wandb run, the checkpoint and `artifacts/export/<name>/` |
 | training levels | `num_lanes`, `envs_per_lane`, `level_steps`, `min_travel`, `eval_*` | `level_steps` is a multiple of `ppo.unroll_length` |
 | terrain | `arena.*`, `level_space.*` | difficulty envelope: `arena.amplitude`, `coarse_n`, `pad_*`, ..., `level_space.kind`, ACCEL edit strength |
@@ -195,9 +195,11 @@ in. Sections:
 | robot | `obs_dim` | actor observation (in order) | caveat |
 |---|---|---|---|
 | `wojtek` | 54 | gyro 3, gravity 3, joint_pos 12, joint_vel 12, last_act 12, command 4 (vx, vy, wz, height), phase 8 | needs the gait clock and the action filter |
-| `go1`, `go2`, `lite3` | 48 | linvel 3, gyro 3, gravity 3, joint_pos 12, joint_vel 12, last_act 12, command 3 | `linvel` needs a state estimator |
+| `go1`, `go2`, `lite3`, `anymal_c` | 48 | linvel 3, gyro 3, gravity 3, joint_pos 12, joint_vel 12, last_act 12, command 3 | `linvel` needs a state estimator |
 | `spot` | 81 | gyro 3, gravity 3, joint_pos 12, qpos_error_history 36, feet_pos 12, last_act 12, command 3 | `feet_pos` from forward kinematics |
 | `barkour` | 465 | 15 frames x (gyro_z 1, gravity 3, command 3, joint_pos 12, last_act 12), newest first | frame history kept by the control loop |
+
+The ANYmal C export follows Menagerie's LF, RF, LH, RH leg order, with HAA, HFE and KFE in each leg. Its exported velocity gain includes passive joint damping. [ANYmal C model and controls](robots.md#anymal-c).
 
 The Lite3 export lists FL, FR, HL, HR, with HipX, HipY, Knee in each leg.
 Deep Robotics' ONNX runner shares the order and uses its own 45-input

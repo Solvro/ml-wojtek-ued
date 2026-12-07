@@ -65,7 +65,7 @@ just build-accel-arena   # write the "accel" arena (scene/hfield/spec/lookup)
 `accel` terrain arena. See [environment.md](environment.md#assets) for what each
 file is and why they must sit next to the robot XML.
 
-The Playground robots (`go1`, `barkour`, `spot`, `go2`) also need
+The Playground robots (`go1`, `barkour`, `spot`, `go2`, `anymal_c`) also need
 `mujoco_menagerie` (meshes) at Playground's pinned commit, cloned into the
 venv:
 

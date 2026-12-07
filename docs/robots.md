@@ -1,6 +1,6 @@
 # Robots
 
-The benchmark's five MuJoCo Playground quadrupeds (open serial chains) next
+The benchmark's six MuJoCo Playground quadrupeds (open serial chains) next
 to Wojtek (closed-chain legs, [environment.md](environment.md)). Select with
 `robot=<name>` in every entry point with a `robot` group, `ROBOT=<name>` in
 `slurm/`; sizes and the robot list: [overview.md](overview.md#robots).
@@ -12,6 +12,7 @@ to Wojtek (closed-chain legs, [environment.md](environment.md)). Select with
 | `spot` | `SpotTerrain` | Playground `spot_mjx_feetonly.xml` | 4.3 | 0.433 | none (Playground has none) |
 | `go2` | `Go2Terrain` | menagerie `unitree_go2/go2_mjx.xml`, rewritten feet-only | 2.7 | 0.270 | Go1's `randomize.py` |
 | `lite3` | `Lite3Terrain` | Deep Robotics Lite3 MJCF, rewritten feet-only | 3.4 | 0.338 | Go1's `randomize.py` |
+| `anymal_c` | `AnymalCTerrain` | Menagerie `anybotics_anymal_c/anymal_c_mjx.xml` | 5.1 | 0.508 | Go1's `randomize.py` |
 
 Shared (`robots/terrain.py` `TerrainRobot`, a mixin over the Playground env;
 a robot file keeps its constants, scene and what differs):
@@ -32,7 +33,7 @@ a robot file keeps its constants, scene and what differs):
 
   | robot | vx (m/s) | vy (m/s) | wz (rad/s) | source |
   |---|---|---|---|---|
-  | Go1, Go2, Lite3 | 0-1.5 | +-0.8 | +-1.2 | `go1/joystick.py` `command_config.a` |
+  | Go1, Go2, Lite3, ANYmal C | 0-1.5 | +-0.8 | +-1.2 | `go1/joystick.py` `command_config.a` |
   | Barkour | 0-1.5 | +-0.8 | +-0.7 | `barkour/joystick.py` `lin_vel_x/y`, `ang_vel_yaw` |
   | Spot | 0-1.0 | +-0.8 | +-1.0 | `spot/joystick.py` `command_config` |
 
@@ -40,7 +41,7 @@ a robot file keeps its constants, scene and what differs):
   eval_brax and eval_sim2sim): vx only from `EVAL_SPEED_MARGIN` (1.2) x
   threshold / episode time up to the max, so every eval command can reach
   the success threshold (below) in the robot's level: Go1, Barkour 0.5-1.5,
-  Go2 0.54-1.5, Lite3 0.486-1.5, Spot 0.33-1.0 m/s at the benchmark's `min_travel=1.0`,
+  Go2 0.54-1.5, Lite3 0.486-1.5, ANYmal C 0.510-1.5, Spot 0.33-1.0 m/s at the benchmark's `min_travel=1.0`,
   `level_steps=300`.
   Training draws the full forward slice, so train success tops out below 1.
 - Success threshold: `robots.scale.min_travel(cfg.robot, cfg.min_travel)`
@@ -50,11 +51,12 @@ a robot file keeps its constants, scene and what differs):
 - Level length: `robots.scale.level_steps(cfg.robot, cfg.level_steps)` =
   `level_steps` x the robot's `EPISODE_SCALE` control steps, the one source
   for training (unrolls per iteration, env-step count), eval, sim2sim and
-  the export README; `level_steps` is in Wojtek's steps. `EPISODE_SCALE` is
-  1 except Lite3's 1.4 (420 steps, 8.4 s) and Spot's 2.6 (780 steps, 15.6 s): Wojtek's top vx per unit size
-  (0.6 m/s / 0.1 m) over Spot's (1.0 m/s / 0.43 m), rounded to 0.1, so the
-  4.3 m threshold is the same share of the distance at top speed as for
-  Wojtek, Go1 and Barkour. `robot.scale` does not change it.
+  the export README. Lite3 uses 1.4 (420 steps), ANYmal C uses 2.0
+  (600 steps), and Spot uses 2.6 (780 steps). For these robots the duration
+  multiplier is Wojtek's top speed (0.6 m/s) times the robot's default scale
+  divided by its top speed, rounded to one decimal place. This keeps the
+  success threshold near the same fraction of top-speed travel. Other robots
+  use 1.0. A `robot.scale` override leaves the duration fixed.
 
   | robot | threshold (m) | steps | / distance at eval vx floor | / distance at vx max |
   |---|---|---|---|---|
@@ -62,10 +64,11 @@ a robot file keeps its constants, scene and what differs):
   | Go1 | 2.5 | 300 | 0.83 | 0.28 |
   | Go2 | 2.7 | 300 | 0.83 | 0.30 |
   | Lite3 | 3.4 | 420 | 0.83 | 0.27 |
+  | ANYmal C | 5.1 | 600 | 0.83 | 0.28 |
   | Barkour | 2.5 | 300 | 0.83 | 0.28 |
   | Spot | 4.3 | 780 | 0.83 | 0.28 |
 
-  Spot redraws its command every 200 steps (Barkour 500, Go1 / Go2 / Lite3 every
+  Spot redraws its command every 200 steps (Barkour 500, Go1 / Go2 / Lite3 / ANYmal C every
   5 s on average); with turning, perfect tracking of eval commands reaches
   the threshold in 62 % of Spot's levels, 70 % of Go1's and Go2's, 95 %
   of Barkour's.
@@ -86,12 +89,12 @@ a robot file keeps its constants, scene and what differs):
   `tests/robots/test_terrain_robots.py` re-measures it per robot. `SCALE`
   scales the arena (`hfield_config`, `reach` included), level lengths and
   `min_travel`; slopes do not scale.
-- Lite3 loads the assets from `just fetch-lite3`. Go1, Go2, Barkour and Spot
+- Lite3 loads the assets from `just fetch-lite3`. Go1, Go2, Barkour, Spot and ANYmal C
   need `mujoco_menagerie` under Playground's `external_deps` (meshes);
   `ensure_menagerie_exists()` clones it at the pinned commit
   ([setup.md](setup.md#build-generated-assets)); on a cluster whose login node cannot
   import mujoco, clone it on a compute node or by hand.
-- `eval_sim2sim`'s `full_collision` variant exists for Go1, Spot and Lite3
+- `eval_sim2sim`'s `full_collision` variant exists for Go1, Spot, Lite3 and ANYmal C
   (`FULL_COLLISION`); Barkour and Go2 refuse this variant.
 
 ## Overrides: gains and scale
@@ -101,12 +104,12 @@ a robot file keeps its constants, scene and what differs):
 number replaces the robot's own value (`robot.kp=50 robot.scale=2.0`). `kp`
 must be > 0, `kd` and `damping` >= 0:
 
-| field | sets | Go1 | Go2 | Barkour | Spot | Lite3 |
-|---|---|---|---|---|---|---|
-| `kp` | actuator position gain (`gainprm[0]`, `biasprm[1] = -kp`) | 35 | 100 | 50 | 300 | 100 |
-| `kd` | actuator velocity gain kv (`biasprm[2] = -kd`) | 0 | 0.707 | 0.5 | 20 | 2.5 |
-| `damping` | passive damping of the 12 leg joints (`dof_damping[6:]`; Playground's `Kd` for Go1 / Spot) | 0.5 | 2.828 | 0.024 | 1 | 0 |
-| `scale` | size relative to Wojtek (`SCALE`) | 2.5 | 2.7 | 2.5 | 4.3 | 3.4 |
+| field | sets | Go1 | Go2 | Barkour | Spot | Lite3 | ANYmal C |
+|---|---|---|---|---|---|---|---|
+| `kp` | actuator position gain (`gainprm[0]`, `biasprm[1] = -kp`) | 35 | 100 | 50 | 300 | 100 | 200 |
+| `kd` | actuator velocity gain kv (`biasprm[2] = -kd`) | 0 | 0.707 | 0.5 | 20 | 2.5 | 0 |
+| `damping` | passive damping of the 12 leg joints (`dof_damping[6:]`; Playground's `Kd` for Go1 / Spot) | 0.5 | 2.828 | 0.024 | 1 | 0 | √2 |
+| `scale` | size relative to Wojtek (`SCALE`) | 2.5 | 2.7 | 2.5 | 4.3 | 3.4 | 5.1 |
 
 - Gains: `PDGains` (`robots/terrain.py`) edits the compiled `MjModel`
   after the robot's own setup and rebuilds the MJX model; all-null leaves
@@ -241,3 +244,20 @@ must be > 0, `kd` and `damping` >= 0:
 [obs]: https://github.com/DeepRoboticsLab/Lite3_rl_deploy/blob/1c4a8f14c9c531903fa5a26783e3f9b99d1039d9/run_policy/lite3_test_policy_runner_onnx.cpp#L148-L165
 [venture]: https://www.deeprobotics.cn/en/index/lite3.html
 [spec]: https://www.deeprobotics.cn/en/products/detail/7.html
+
+### ANYmal C
+
+The BSD-3-Clause Menagerie MJX model supplies the mass distribution, joint limits and four 30 mm foot spheres. The arena preserves the foot positions and adds the named sites and sensors used by Go1. Native `full_collision` restores the trunk and leg primitives from the companion model. [MJX model][any-mjx], [full model][any-full], [licence][any-license].
+
+- The standing keyframe starts the trunk at 0.56 m. Joint order is LF, RF, LH, RH, each with HAA, HFE and KFE. The front angles are (0, π/6, −π/4) and the hind legs reverse both flexion signs. Go1's bounded ±0.5 radian target offset spans 82% of each HAA range after clipping and 5.3% of the HFE and KFE ranges. Servo target limits match the joint limits. [Standing pose and actuator order][any-pose].
+- Each position actuator delivers up to 80 Nm. The benchmark uses 200 Nm/rad stiffness to limit loaded stance sag and scales Menagerie's passive damping from 1 to √2 Nm·s/rad to preserve its damping ratio. Actuator velocity gain, armature and friction loss are zero. The source stiffness is 100 Nm/rad. The manufacturer's description also lists 80 Nm and 7.5 rad/s. The benchmark models position servos with an effort limit. ETH and Isaac Lab use a learned ANYdrive actuator model for their ANYmal C tasks. [Menagerie defaults][any-mjx], [manufacturer URDF][any-urdf], [ETH controller][any-eth], [Isaac Lab actuators][any-isaac].
+- Policy targets update every 20 ms. Ten Euler steps of 2 ms resolve the foot contacts and clipped actuator response. The model retains its Newton solver, pyramidal friction cone, one solver iteration, four line searches and disabled Euler damping flag. Passive damping therefore acts explicitly. [Solver options][any-mjx].
+- Go1's 0.10 m swing target fits the kinematic workspace. The task retains Go1's torque, energy and tracking weights and forward command box. The measured standing height determines arena scale, travel threshold and fall height. Go1's randomizer addresses the floor at geom 0, the trunk at body 1 and the 12 leg joints after the free joint. It varies floor friction, link and torso mass, torso COM and joint reference positions. Multiplying the model's zero joint armature and friction loss leaves both zero.
+
+[any-mjx]: https://github.com/google-deepmind/mujoco_menagerie/blob/1b86ece576591213e2b666ebf59508454200ca97/anybotics_anymal_c/anymal_c_mjx.xml#L4-L28
+[any-pose]: https://github.com/google-deepmind/mujoco_menagerie/blob/1b86ece576591213e2b666ebf59508454200ca97/anybotics_anymal_c/anymal_c_mjx.xml#L233-L253
+[any-full]: https://github.com/google-deepmind/mujoco_menagerie/blob/1b86ece576591213e2b666ebf59508454200ca97/anybotics_anymal_c/anymal_c.xml
+[any-license]: https://github.com/google-deepmind/mujoco_menagerie/blob/1b86ece576591213e2b666ebf59508454200ca97/anybotics_anymal_c/LICENSE
+[any-urdf]: https://github.com/ANYbotics/anymal_c_simple_description/blob/87b68511622f0f17e78d9ddca7d862f150a93fb4/urdf/anymal.urdf#L619-L774
+[any-eth]: https://github.com/leggedrobotics/legged_gym/blob/8fa29acc6fd1910c3d9659eef6310bdd301cde0a/legged_gym/envs/anymal_c/mixed_terrains/anymal_c_rough_config.py#L41-L69
+[any-isaac]: https://github.com/isaac-sim/IsaacLab/blob/b394817136b0411788b3498fe132b548298e7e73/source/isaaclab_assets/isaaclab_assets/robots/anymal.py#L38-L134

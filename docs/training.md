@@ -128,7 +128,7 @@ levels.
   original: the buffer persists with rank/staleness replay and explore
   iterations do not train, where SFL periodically rebuilds a top-K buffer
   from a large random pool and trains on a buffer/random mix.
-- `robot=go1|barkour|spot|go2|lite3`: a Playground quadruped instead of Wojtek,
+- `robot=go1|barkour|spot|go2|lite3|anymal_c`: a Playground quadruped instead of Wojtek,
   see [Playground robots](robots.md).
 - Eval every `eval_every` iterations: deterministic policy on `eval_levels`
   fixed uniform draws (2 episodes each, in chunks of at most `tiles²`

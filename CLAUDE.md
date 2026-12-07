@@ -16,7 +16,7 @@ when the code changes.** Page map: [docs/index.md](docs/index.md).
 | `wojtek_env`, `FunctionalEnv`, the tiled arena, backends | [docs/environment.md](docs/environment.md) |
 | `hfield/`: levels, level spaces, arena assets | [docs/levels.md](docs/levels.md) |
 | `training/`: trainer, curricula, PAIRED, throughput | [docs/training.md](docs/training.md) |
-| `robots/`: Go1, Go2, Barkour vB, Spot, Lite3 | [docs/robots.md](docs/robots.md) |
+| `robots/`: Go1, Go2, Barkour vB, Spot, Lite3, ANYmal C | [docs/robots.md](docs/robots.md) |
 | `evaluation/`, `rendering/`: final eval, sim2sim, videos | [docs/evaluation.md](docs/evaluation.md) |
 | `paper/`: tables, figures, domination | [docs/results.md](docs/results.md) |
 | `export/`, `conf/policy/`: train-from-template, ONNX export, the deployment README | [docs/export.md](docs/export.md) |

@@ -62,6 +62,7 @@ python src/scripts/brax_ued.py --cfg job mode=dr name=x   # print the composed c
 | `spot` | `spot` — Spot |
 | `go2` | `go2` — Unitree Go2 (Go1's env on the Go2 model) |
 | `lite3` | Deep Robotics Lite3 (Go1 joystick) |
+| `anymal_c` | ANYbotics ANYmal C (Go1 joystick) |
 
 | field | default | meaning |
 |---|---|---|
@@ -82,6 +83,7 @@ reads them: [robots.md](robots.md#overrides-gains-and-scale).
 | go1 | 35 | 0 | 0.5 | 2.5 | 2.5 | 300 |
 | go2 | 100 | 0.707 | 2.828 | 2.7 | 2.7 | 300 |
 | lite3 | 100 | 2.5 | 0 | 3.4 | 3.4 | 420 |
+| anymal_c | 200 | 0 | √2 | 5.1 | 5.1 | 600 |
 | barkour | 50 | 0.5 | 0.024 | 2.5 | 2.5 | 300 |
 | spot | 300 | 20 | 1 | 4.3 | 4.3 | 780 |
 
@@ -90,7 +92,7 @@ The robot's size (`robots.scale.robot_scale`: `robot.scale`, else
 arena, level lengths and commands; the success threshold is
 `robots.scale.min_travel` (`min_travel` x the size) and the steps per level
 `robots.scale.level_steps` (`level_steps` x the robot's `EPISODE_SCALE`:
-1, Lite3 1.4, Spot 2.6), both at the defaults `min_travel=1.0`, `level_steps=300`.
+1, Lite3 1.4, ANYmal C 2.0, Spot 2.6), both at the defaults `min_travel=1.0`, `level_steps=300`.
 
 ### `mode/` — `ModeConfig` (train only, required)
 
@@ -239,7 +241,7 @@ body; command-line overrides win. `template.yaml` is the starting point
 | `num_timesteps` | `300000000` | env steps (protagonist only for PAIRED); ≥ 1, the run stops at the first iteration that reaches it |
 | `num_lanes` | `256` | levels per iteration, ≤ `arena.tiles²` |
 | `envs_per_lane` | `32` | envs per level |
-| `level_steps` | `300` | Wojtek's steps per iteration (Lite3 runs 1.4x, Spot 2.6x: `robots.scale.level_steps`); the robot's count is a multiple of the 20-step unroll |
+| `level_steps` | `300` | Wojtek's steps per iteration (Lite3 runs 1.4x, ANYmal C 2.0x, Spot 2.6x: `robots.scale.level_steps`); the robot's count is a multiple of the 20-step unroll |
 | `eval_every` | `10` | iterations between in-training evals, starting at iteration 0. The final iteration also gets an eval |
 | `eval_levels` | `512` | uniform levels per eval difficulty |
 | `min_travel` | `1.0` | m (Wojtek units) from spawn for a success |
@@ -355,7 +357,7 @@ data layout), `level_space` (always `param`), `alphas` and `tags`;
 
 | field | default | meaning |
 |---|---|---|
-| `prefixes.<robot>` (`wojtek`, `go1`, `barkour`, `spot`, `go2`, `lite3`) | `ued_<robot>` (Lite3: `null`) | run-name prefix per robot; a robot set to `null` is skipped |
+| `prefixes.<robot>` (`wojtek`, `go1`, `barkour`, `spot`, `go2`, `lite3`, `anymal_c`) | `ued_<robot>` (`null` for Lite3 and ANYmal C) | run-name prefix per robot; a robot set to `null` is skipped |
 | `eval_dir` | `null` | tables: dir of `eval_brax.py` outputs (required unless `dump_wandb`) |
 | `train_summaries` | `null` | tables: JSON from `dump_wandb`, for `compute.tex` |
 | `dump_wandb` | `null` | tables: write training summaries JSON, exit |
