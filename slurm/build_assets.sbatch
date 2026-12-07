@@ -37,3 +37,4 @@ uv run --no-sync python -m wojtek_env.tools.build_model
 uv run --no-sync python -m hfield.arena
 uv run --no-sync python -c "from mujoco_playground._src.mjx_env import \
 ensure_menagerie_exists; ensure_menagerie_exists()"
+bash "$SRC/robots/fetch_lite3.sh"

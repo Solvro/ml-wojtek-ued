@@ -4,6 +4,7 @@ ROBOT_LABEL = {
     "barkour": "Barkour vB",
     "spot": "Spot",
     "go2": "Go2",
+    "lite3": "Lite3",
 }
 METHODS = {
     "dr": "DR",

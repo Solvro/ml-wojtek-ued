@@ -33,7 +33,14 @@ ARENA = HFieldConfig(
     tiles=2,
     reach=2.0,
 )
-OBS_DIMS = {"wojtek": 54, "go1": 48, "go2": 48, "spot": 81, "barkour": 465}
+OBS_DIMS = {
+    "wojtek": 54,
+    "go1": 48,
+    "go2": 48,
+    "lite3": 48,
+    "spot": 81,
+    "barkour": 465,
+}
 VERIFICATION = Verification(256, 3e-7, 400, 4e-7)
 SUMMARY = TrainingSummary(
     env_steps=1500,
@@ -97,9 +104,13 @@ def test_the_contract_covers_the_whole_actor_observation(
 def test_joint_tables_are_complete_and_ordered(
     built: tuple[Robot, Contract, FunctionalEnv],
 ) -> None:
-    _, contract, _ = built
+    robot, contract, _ = built
     names = [j.name for j in contract.joints]
     assert len(set(names)) == 12
+    if robot == Robot.lite3:
+        assert [j.kd for j in contract.joints] == [2.5] * 12
+        assert [j.torque_limit for j in contract.joints] == [24, 24, 36] * 4
+        assert [j.action_scale for j in contract.joints] == [0.5] * 12
     for joint in contract.joints:
         assert joint.kp > 0 and joint.kd >= 0
         assert joint.target_min < joint.target_max

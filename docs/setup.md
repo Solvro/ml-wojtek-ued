@@ -74,7 +74,14 @@ uv run python -c "from mujoco_playground._src.mjx_env import \
 ensure_menagerie_exists; ensure_menagerie_exists()"
 ```
 
-On SLURM, `slurm/build_assets.sbatch` does all three in a frozen copy
+For `robot=lite3`, run `just fetch-lite3`. It checks out
+`Lite3/mjcf/` and the licence under the gitignored
+`assets/deep_robotics_model/`. The environment rewrites the MJCF in memory
+and reads the four visual meshes locally. The model is pinned to
+`d87167d022441480821c5b952781b51ff7521b4c`.
+[Deep Robotics model and BSD-3-Clause licence](https://github.com/DeepRoboticsLab/deep_robotics_model/blob/d87167d022441480821c5b952781b51ff7521b4c/LICENSE.txt).
+
+On SLURM, `slurm/build_assets.sbatch` runs all four steps in a frozen copy
 ([slurm.md](slurm.md#frozen-copy)).
 
 ## mjpython on macOS

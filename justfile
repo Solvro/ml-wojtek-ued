@@ -78,6 +78,11 @@ build:
 build-accel-arena *args:
     uv run python -m hfield.arena {{ args }}
 
+# Fetch Deep Robotics' pinned Lite3 model and visual meshes
+[group('build')]
+fetch-lite3:
+    bash src/robots/fetch_lite3.sh
+
 # --- training ---
 
 # Train with brax_ued.py; args are Hydra overrides of conf/train.yaml (e.g. `just train mode=accel name=my_run`)

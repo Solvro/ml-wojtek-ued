@@ -21,6 +21,7 @@ class Robot(StrEnum):
     barkour = "barkour"
     spot = "spot"
     go2 = "go2"
+    lite3 = "lite3"
 
 
 class Backend(StrEnum):

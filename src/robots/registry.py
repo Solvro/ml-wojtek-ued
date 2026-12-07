@@ -1,6 +1,7 @@
 from robots.barkour import BarkourTerrain
 from robots.go1 import Go1Terrain
 from robots.go2 import Go2Terrain
+from robots.lite3 import Lite3Terrain
 from robots.spot import SpotTerrain
 from robots.terrain import TerrainRobot
 
@@ -10,4 +11,5 @@ TERRAIN_ROBOTS: dict[str, type[TerrainRobot]] = {
     "barkour": BarkourTerrain,
     "spot": SpotTerrain,
     "go2": Go2Terrain,
+    "lite3": Lite3Terrain,
 }
