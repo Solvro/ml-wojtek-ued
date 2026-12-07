@@ -9,6 +9,7 @@ prefixes:
   go2: ued_go2
   lite3: null
   anymal_c: null
+  a1: null
   barkour: ued_barkour
   spot: ued_spot
 dump_history: null
