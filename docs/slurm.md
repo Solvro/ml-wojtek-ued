@@ -82,7 +82,7 @@ and submitting the initial array.
 | `wojtek` | `300000000` | `warp` (`auto` resolves to it on a GPU) | the default; 263k env steps/s ([training.md](training.md#throughput)) |
 | `go1`, `go2`, `barkour`, `spot` | `1000000000` | `jax` | foot contacts diverge on warp ([robots.md](robots.md)); `backend=warp` is refused |
 | `lite3` | `1000000000` | `jax` | provisional budget. Each 20 ms action takes 20 physics steps, versus 5 for Go1 |
-| `anymal_c` | `1000000000` | `jax` | provisional Playground budget. Ten 2 ms physics steps per action. GPU throughput is unmeasured |
+| `anymal_c` | `1000000000` | `jax` | provisional Playground budget. Ten 2 ms substeps per action. A batched CPU environment step costs about 2.5× Go1. GPU throughput is unmeasured |
 
 - Lite3 uses 1 ms Euler to preserve the clipped motor response in training
   and native evaluation. Its GPU throughput is unmeasured.

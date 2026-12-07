@@ -560,6 +560,9 @@ def test_anymal_c_position_servos_and_collision_models() -> None:
     np.testing.assert_array_equal(full.body_inertia, train.body_inertia)
     for m in (train, full, base.mjx_model):
         assert m.opt.integrator == mujoco.mjtIntegrator.mjINT_EULER
+        assert (m.opt.iterations, m.opt.ls_iterations) == (4, 8)
+        assert m.opt.solver == mujoco.mjtSolver.mjSOL_NEWTON
+        assert m.opt.impratio == 100
         assert m.opt.timestep == pytest.approx(0.002)
         np.testing.assert_allclose(m.actuator_gainprm[:, 0], 200)
         np.testing.assert_allclose(m.actuator_biasprm[:, 1], -200)

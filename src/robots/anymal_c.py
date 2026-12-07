@@ -32,6 +32,9 @@ def element(root: ET.Element, path: str) -> ET.Element:
 
 def joystick_model(xml: bytes) -> ET.Element:
     root = ET.fromstring(xml)
+    option = element(root, "option")
+    option.set("iterations", "4")
+    option.set("ls_iterations", "8")
     root.remove(element(root, "keyframe"))
     root.remove(element(root, "contact"))
     trunk = element(root, "./worldbody/body[@name='base']")
@@ -72,7 +75,7 @@ def add_link_collisions(robot: ET.Element, full_xml: bytes) -> None:
 
 
 class AnymalCTerrain(Go1Terrain):
-    STANDING_HEIGHT = 0.552
+    STANDING_HEIGHT = 0.550
     SCALE = 5.5
     EPISODE_SCALE = round(WOJTEK_VX[1] * SCALE / 1.5, 1)
     FULL_COLLISION = (FEET_ONLY, FULL_MODEL)
