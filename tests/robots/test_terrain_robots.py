@@ -380,7 +380,8 @@ def test_lite3_position_servos_and_feet() -> None:
 
 
 def test_lite3_rl_gains_tip_back_under_zero_action() -> None:
-    base = TERRAIN_ROBOTS["lite3"](ARENA, gains=PDGains(kp=30, kd=1))
+    arena = hfield_config(default_robot(Robot.lite3), ARENA)
+    base = TERRAIN_ROBOTS["lite3"](arena, gains=PDGains(kp=30, kd=1))
     m = base.mj_model
     m.hfield_data[:] = 0.5
     data = mujoco.MjData(m)
@@ -391,6 +392,8 @@ def test_lite3_rl_gains_tip_back_under_zero_action() -> None:
             break
     assert data.qpos[2] < FALL_HEIGHT_RATIO * base.STANDING_HEIGHT
     assert data.qpos[0] < -0.1
+    # The trunk's forward axis points up as it pitches onto the rear feet.
+    assert data.body("trunk").xmat.reshape(3, 3)[2, 0] > 0.3
 
 
 def test_lite3_full_level_without_auto_reset() -> None:
@@ -461,6 +464,9 @@ def test_lite3_cpu_variant_restores_only_link_collision_meshes() -> None:
     base = TERRAIN_ROBOTS["lite3"](ARENA)
     train = base.mj_model
     full = full_collision(train, base)
+    for model in (base.mjx_model, train, full):
+        assert model.opt.integrator == mujoco.mjtIntegrator.mjINT_IMPLICITFAST
+        assert model.opt.timestep == pytest.approx(0.02 / 15)
     links = {"TORSO"} | {
         f"{leg}_{link}"
         for leg in ("FL", "FR", "HL", "HR")

@@ -79,7 +79,13 @@ def joystick_model(xml: str) -> ET.Element:
         motor.tag = "position"
         motor.set("forcerange", motor.attrib["ctrlrange"])
         motor.set("ctrlrange", joint.attrib["range"])
-    ET.SubElement(root, "option", iterations="1", ls_iterations="5")
+    ET.SubElement(
+        root,
+        "option",
+        integrator="implicitfast",
+        iterations="1",
+        ls_iterations="5",
+    )
     return root
 
 
@@ -93,7 +99,7 @@ class Lite3Terrain(Go1Terrain):
     @staticmethod
     def default_config() -> Any:
         config = Go1Terrain.default_config()
-        config.sim_dt = 0.001
+        config.sim_dt = config.ctrl_dt / 15
         with config.ignore_type():
             config.action_scale = np.tile([0.125, 0.25, 0.25], 4)
         return config
