@@ -107,8 +107,8 @@ must be > 0, `kd` and `damping` >= 0:
 | field | sets | Go1 | Go2 | Barkour | Spot | Lite3 | ANYmal C |
 |---|---|---|---|---|---|---|---|
 | `kp` | actuator position gain (`gainprm[0]`, `biasprm[1] = -kp`) | 35 | 100 | 50 | 300 | 100 | 200 |
-| `kd` | actuator velocity gain kv (`biasprm[2] = -kd`) | 0 | 0.707 | 0.5 | 20 | 2.5 | 0 |
-| `damping` | passive damping of the 12 leg joints (`dof_damping[6:]`; Playground's `Kd` for Go1 / Spot) | 0.5 | 2.828 | 0.024 | 1 | 0 | √2 |
+| `kd` | actuator velocity gain kv (`biasprm[2] = -kd`) | 0 | 0.707 | 0.5 | 20 | 2.5 | 14 |
+| `damping` | passive damping of the 12 leg joints (`dof_damping[6:]`; Playground's `Kd` for Go1 / Spot) | 0.5 | 2.828 | 0.024 | 1 | 0 | 0 |
 | `scale` | size relative to Wojtek (`SCALE`) | 2.5 | 2.7 | 2.5 | 4.3 | 3.4 | 5.1 |
 
 - Gains: `PDGains` (`robots/terrain.py`) edits the compiled `MjModel`
@@ -250,8 +250,8 @@ must be > 0, `kd` and `damping` >= 0:
 The BSD-3-Clause Menagerie MJX model supplies the mass distribution, joint limits and four 30 mm foot spheres. The arena preserves the foot positions and adds the named sites and sensors used by Go1. Native `full_collision` restores the trunk and leg primitives from the companion model. [MJX model][any-mjx], [full model][any-full], [licence][any-license].
 
 - The standing keyframe starts the trunk at 0.56 m. Joint order is LF, RF, LH, RH, each with HAA, HFE and KFE. The front angles are (0, π/6, −π/4) and the hind legs reverse both flexion signs. Go1's bounded ±0.5 radian target offset spans 82% of each HAA range after clipping and 5.3% of the HFE and KFE ranges. Servo target limits match the joint limits. [Standing pose and actuator order][any-pose].
-- Each position actuator delivers up to 80 Nm. The benchmark uses 200 Nm/rad stiffness to limit loaded stance sag and scales Menagerie's passive damping from 1 to √2 Nm·s/rad to preserve its damping ratio. Actuator velocity gain, armature and friction loss are zero. The source stiffness is 100 Nm/rad. The manufacturer's description also lists 80 Nm and 7.5 rad/s. The benchmark models position servos with an effort limit. ETH and Isaac Lab use a learned ANYdrive actuator model for their ANYmal C tasks. [Menagerie defaults][any-mjx], [manufacturer URDF][any-urdf], [ETH controller][any-eth], [Isaac Lab actuators][any-isaac].
-- Policy targets update every 20 ms. Ten Euler steps of 2 ms resolve the foot contacts and clipped actuator response. The model retains its Newton solver, pyramidal friction cone, one solver iteration, four line searches and disabled Euler damping flag. Passive damping therefore acts explicitly. [Solver options][any-mjx].
+- Each position servo uses 200 Nm/rad stiffness to limit stance sag and 14 Nm·s/rad velocity feedback to damp target changes. The velocity gain matches Spot’s total damping per unit stiffness, 200 × (20 + 1) / 300. Both terms act inside the ±80 Nm actuator limit. The manufacturer’s URDF specifies zero passive joint damping and friction, 80 Nm and 7.5 rad/s. The Menagerie model supplies zero armature and a source stiffness of 100 Nm/rad. ETH and Isaac Lab use learned actuator models for their ANYmal C tasks. [Benchmark gains](#overrides-gains-and-scale), [manufacturer URDF][any-urdf], [Menagerie defaults][any-mjx], [ETH controller][any-eth], [Isaac Lab actuators][any-isaac].
+- Policy targets update every 20 ms. Ten Euler steps of 2 ms resolve the foot contacts and clipped actuator response. The model retains its Newton solver, pyramidal friction cone, one solver iteration, four line searches and disabled Euler damping flag. [Solver options][any-mjx].
 - Go1's 0.10 m swing target fits the kinematic workspace. The task retains Go1's torque, energy and tracking weights and forward command box. The measured standing height determines arena scale, travel threshold and fall height. Go1's randomizer addresses the floor at geom 0, the trunk at body 1 and the 12 leg joints after the free joint. It varies floor friction, link and torso mass, torso COM and joint reference positions. Multiplying the model's zero joint armature and friction loss leaves both zero.
 
 [any-mjx]: https://github.com/google-deepmind/mujoco_menagerie/blob/1b86ece576591213e2b666ebf59508454200ca97/anybotics_anymal_c/anymal_c_mjx.xml#L4-L28

@@ -119,7 +119,7 @@ def test_joint_tables_are_complete_and_ordered(
             for joint in ("HAA", "HFE", "KFE")
         ]
         for joint in contract.joints:
-            assert joint.kp == 200 and joint.kd == pytest.approx(2**0.5)
+            assert joint.kp == 200 and joint.kd == 14
             assert joint.torque_limit == 80 and joint.action_scale == 0.5
     for joint in contract.joints:
         assert joint.kp > 0 and joint.kd >= 0

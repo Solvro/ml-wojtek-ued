@@ -199,7 +199,7 @@ in. Sections:
 | `spot` | 81 | gyro 3, gravity 3, joint_pos 12, qpos_error_history 36, feet_pos 12, last_act 12, command 3 | `feet_pos` from forward kinematics |
 | `barkour` | 465 | 15 frames x (gyro_z 1, gravity 3, command 3, joint_pos 12, last_act 12), newest first | frame history kept by the control loop |
 
-The ANYmal C export follows Menagerie's LF, RF, LH, RH leg order, with HAA, HFE and KFE in each leg. Its exported velocity gain includes passive joint damping. [ANYmal C model and controls](robots.md#anymal-c).
+The ANYmal C export follows Menagerie's LF, RF, LH, RH leg order, with HAA, HFE and KFE in each leg. Its 14 Nm·s/rad velocity gain acts inside the ±80 Nm actuator limit. [ANYmal C model and controls](robots.md#anymal-c).
 
 The Lite3 export lists FL, FR, HL, HR, with HipX, HipY, Knee in each leg.
 Deep Robotics' ONNX runner shares the order and uses its own 45-input

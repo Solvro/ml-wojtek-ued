@@ -1,6 +1,5 @@
 """ANYmal C on the Go1 joystick task, using Menagerie's MJX plant."""
 
-import math
 import xml.etree.ElementTree as ET
 from typing import Any
 
@@ -19,7 +18,7 @@ HOME_POSE = " ".join(
     ["0 0.5235987755982988 -0.7853981"] * 2
     + ["0 -0.5235987755982988 0.7853981"] * 2
 )
-GAINS = PDGains(kp=200.0, kd=0.0, damping=math.sqrt(2))
+GAINS = PDGains(kp=200.0, kd=14.0, damping=0.0)
 
 
 def element(root: ET.Element, path: str) -> ET.Element:

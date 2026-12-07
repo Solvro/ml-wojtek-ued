@@ -542,6 +542,14 @@ def test_anymal_c_position_servos_and_collision_models() -> None:
         np.testing.assert_array_equal(m.actuator_ctrlrange, m.jnt_range[1:])
         assert m.actuator_forcelimited.all() and m.actuator_ctrllimited.all()
         np.testing.assert_array_equal(m.actuator_forcerange, [[-80, 80]] * 12)
+        data = mujoco.MjData(m)
+        mujoco.mj_resetDataKeyframe(m, data, m.key("home").id)
+        data.ctrl[:] = data.qpos[7:] + 0.1
+        data.qvel[6:] = [9, 0, -9] * 4
+        mujoco.mj_forward(m, data)
+        # Both feedback terms share the motor limit, including while braking.
+        np.testing.assert_allclose(data.actuator_force, [-80, 20, 80] * 4)
+        np.testing.assert_allclose(data.qfrc_passive[6:], 0)
         for foot, leg in zip(feet, legs, strict=True):
             sphere, site = m.geom(foot), m.site(foot)
             assert (
@@ -563,8 +571,8 @@ def test_anymal_c_position_servos_and_collision_models() -> None:
         assert m.opt.timestep == pytest.approx(0.002)
         np.testing.assert_allclose(m.actuator_gainprm[:, 0], 200)
         np.testing.assert_allclose(m.actuator_biasprm[:, 1], -200)
-        np.testing.assert_allclose(m.actuator_biasprm[:, 2], 0)
-        np.testing.assert_allclose(m.dof_damping[6:], np.sqrt(2))
+        np.testing.assert_allclose(m.actuator_biasprm[:, 2], -14)
+        np.testing.assert_allclose(m.dof_damping[6:], 0)
         np.testing.assert_allclose(m.dof_armature[6:], 0)
         np.testing.assert_allclose(m.dof_frictionloss[6:], 0)
 
