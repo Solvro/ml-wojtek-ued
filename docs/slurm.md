@@ -81,13 +81,10 @@ and submitting the initial array.
 |---|---|---|---|
 | `wojtek` | `300000000` | `warp` (`auto` resolves to it on a GPU) | the default; 263k env steps/s ([training.md](training.md#throughput)) |
 | `go1`, `go2`, `barkour`, `spot` | `1000000000` | `jax` | foot contacts diverge on warp ([robots.md](robots.md)); `backend=warp` is refused |
-| `lite3` | `1000000000` | `jax` | provisional budget. Each 20 ms action takes 15 physics steps, versus 5 for the other Playground robots |
+| `lite3` | `1000000000` | `jax` | provisional budget. Each 20 ms action takes 20 physics steps, versus 5 for the other Playground robots |
 
-- On an Apple M1 with four JAX environments on flat terrain, Lite3 ran
-  1,469 environment steps/s, versus 1,125 at its previous 1 ms step and
-  4,092 for Go1. That is a 1.31× speedup for Lite3 and 2.78× the Go1
-  wall time per step. These CPU rollout timings exclude PPO and compilation.
-  GPU throughput for the provisional budget still needs measurement.
+- Lite3 uses 1 ms Euler to preserve the clipped motor response in training
+  and native evaluation. Its GPU throughput is unmeasured.
 - Evals use the backend of the training run (`BACKEND` as in training).
 - Compare runs only within one backend
   ([training.md](training.md#throughput)).

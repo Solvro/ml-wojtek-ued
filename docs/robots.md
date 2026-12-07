@@ -165,8 +165,7 @@ must be > 0, `kd` and `damping` >= 0:
 ### Lite3
 
 - **Model and order.** The 12 unit-gear motors become position servos.
-  Their original torque control ranges become force limits (±30 Nm) and
-  each joint's angle limits become position target limits. Only the four
+  Position targets use each joint's angle limits. Only the four
   original 22 mm foot spheres collide during training. CPU sim2sim's
   `full_collision` restores all 13 original collision meshes (torso, hips,
   thighs and shanks) alongside those spheres. It retains the upstream
@@ -178,91 +177,43 @@ must be > 0, `kd` and `damping` >= 0:
   about −x, HipY and Knee about −y, matching the corresponding URDF axes.
   RL and RR are Playground site names for HL and HR. [Official MJCF][model],
   [URDF axes][urdf], [Isaac joint order][order], [runner joint order][runner].
-- **Pose and targets.** Spawn z is 0.375 m. Each leg starts at
-  (0, −0.65, 1.30) rad. A unit policy action offsets its joints by
-  (0.125, 0.25, 0.25) rad. The benchmark uses the Go1 command box above,
-  including its ±1.2 rad/s yaw range. Deep Robotics' rough-terrain config
-  uses ±0.8 rad/s yaw. [Isaac spawn and pose][asset],
-  [action scales][actions], [native command box][commands], [runner][runner].
-- **Gains.** The benchmark uses the manufacturer's stand-up gains, kp 100
-  Nm/rad and kv 2.5 Nm·s/rad, so zero action holds the pose used to measure
-  scale. The actuator supplies all damping and the MJCF supplies zero
-  passive joint damping. The manufacturer's RL gains are accessible with
-  `robot.kp=30 robot.kd=1`. Its MuJoCo simulator receives the commanded
-  gains and joint targets from its C++ runner and uses its bundled
-  `Lite3_stair.xml` model. Isaac's actuator effort limits are 24 Nm
-  (hips) and 36 Nm (knees). This benchmark keeps the MJCF motor limits.
-  [Stand-up constants][stand], [stand-up state][standuse],
-  [RL gains and effort limits][asset], [ONNX runner][runner], [simulator PD][sim].
-- **Zero-action comparison.** On flat ground at the RL home pose, inverse
-  dynamics with minimum-norm vertical foot loads (26.4–32.1 N) requires
-  1.81–2.35 Nm at HipX, 0.38–0.51 Nm at HipY and 3.22–3.94 Nm at the
-  knees (absolute values). With kp 30 these knee moments imply 0.107–0.131
-  rad of deflection. In native MuJoCo from the unperturbed spawn on the
-  robot-scaled flat test arena, the body sinks and pitches back. At 1.70 s
-  its trunk crosses the fall-height threshold, 0.223 m behind spawn with
-  0.66 rad of backward pitch. Peak torque up to the fall is 26.8 Nm.
-  At 100/2.5, MJX settles at 0.338 m. The shared
-  rounding rule gives scale 3.4. The duration multiplier is
-  `round(0.6 × 3.4 / 1.5, 1) = 1.4`, preserving the threshold's share
-  of maximum travel over 420 steps.
-- **Timing and observations.** The benchmark and Isaac policy run at 50 Hz.
-  Lite3 uses 15 `implicitfast` substeps of 1/750 s (1⅓ ms) per policy
-  action. The vendor simulator uses 1 ms. Contact solver iterations (1)
-  and line-search iterations (5) follow Playground's Go1 feet-only XML. The deployment
-  runner requests inference every 12 incoming state updates (nominally
-  12 ms for 1 ms updates). It assembles 45 inputs, scales gyro by 0.25
-  and joint velocity by 0.05, and places commands before joint positions.
-  The benchmark export defines its 48 inputs, including estimated body
-  linear velocity, scaling, and its 20 ms period. [Isaac policy period][rate],
-  [simulator clock][clock], [runner decimation][decimation],
-  [runner scheduling][schedule], [runner observations][obs],
-  [export contract](export.md#robots).
-- **Timestep comparison.** On the flat tiled arena, four matched reset seeds
-  ran a full 420-step level at each setting. The 1 ms Euler reference
-  completed all four zero, smooth and uniform-random action sequences.
-  At 2 ms, explicit actuator damping tipped all four standing robots.
-  Passive damping and `implicitfast` both held the standing pose, but
-  two and three random rollouts fell, respectively. At 4 ms all random
-  rollouts fell with either method. Even with zero action, the 4 ms
-  `implicitfast` robot travelled 2.58–3.56 m from its initial position.
-  MJX 3.10.0 Euler integrates passive damping implicitly. Its
-  `implicitfast` integrator also includes the actuator velocity derivative.
-  Moving the velocity term into the joints adds an uncapped
-  `−2.5 × joint velocity` Nm to the clipped motor torque. At 2 rad/s,
-  typical of the upper end of the smooth sequence, that is another 5 Nm
-  when both terms brake in the same direction. At 2 ms, actuator plus
-  passive torque exceeded 30 Nm in 2.45% of random joint-substep samples
-  and peaked at 441 Nm. The benchmark keeps damping inside the motor limit.
-  Across 16 seeds the selected 1⅓ ms setting and the 1 ms reference both
-  finished every standing and smooth rollout upright. On the smooth sequence
-  their paired RMS differences were 5.8 mm in trunk height and 0.040 rad
-  over the 12 joints. Random actions caused 2/16 falls at 1⅓ ms, 3/16 at
-  the reference, 5/16 at the next coarser `implicitfast` step (20/14 ms)
-  and 15/16 at 2 ms. Different fall outcomes raised the full-level random
-  RMS height difference at 1⅓ ms to 186 mm. Up to the first fall of either
-  paired run the differences were 10.7 mm and 0.057 rad. For comparison,
-  adding 0.000001 rad to one initial hip angle at 1 ms gave 174 mm over
-  the full random level and 10.1 mm before either run fell.
-- **Joint armature.** The vendor MJCF and Isaac model use zero. Deep
-  Robotics' Lite3 VMC dynamics code overwrites its initial rotor tensor
-  with the identity before scaling it by 10⁻⁶ kg·m². Its hip/knee
-  ratios of 12/18 give joint armatures of
-  0.000144/0.000324 kg·m². The published J60 specifications do not
-  identify a measured rotor inertia for either joint. [MJCF][model],
-  [Isaac actuator groups][asset], [VMC rotor and gearing][vmc], [J60 specifications][j60].
-  With the VMC values and 2 ms `implicitfast`, all 16 flat-terrain
-  standing trials settled, but 13/16 random trials fell versus 1/16 at
-  the same armature and 1 ms Euler. With uniform armatures of 0.005
-  and 0.01 kg·m², 15/16 and 16/16 standing trials settled at 2 ms
-  under actuator-damped Euler, but 8/16 and 7/16 random trials fell.
-  Both 1 ms references had 2/16 random falls. At 4 ms with the same
-  integrator and damping, neither model settled on any seed. At 1 ms the
-  added armature shifted the 30/1 native tip-over from 1.623 s to
-  1.743 s and 1.822 s, respectively. At 600 Hz, 0.005 kg·m² with actuator
-  damping and Euler ran 1.24× as fast as the default on an Apple M1.
-  All standing and smooth trials stayed upright, with 5/16 random falls.
-  This tradeoff uses a borrowed inertia.
+- **Pose and targets.** Spawn height is 0.375 m and the home angles are
+  (0, −0.65, 1.30) rad per leg. Like Go1 and Go2, the benchmark maps a
+  tanh-bounded policy action to a joint offset of up to 0.5 rad. Deep
+  Robotics scales its Gaussian policy actions by (0.125, 0.25, 0.25) rad
+  and clips actions at ±100. Its scales would restrict foot clearance with
+  the benchmark's ±1 actions. The benchmark uses Go1's command range,
+  including ±1.2 rad/s yaw. The vendor uses ±0.8 rad/s.
+  [Isaac spawn and pose][asset], [vendor action scales and clipping][actions],
+  [vendor command box][commands].
+- **Gains and limits.** The stand-up gains of 100 Nm/rad and 2.5 Nm·s/rad
+  hold the zero-action calibration pose. The actuator clips the complete PD
+  torque at ±24 Nm for HipX and HipY and ±36 Nm for Knee, matching both the
+  URDF and Isaac. The source MJCF uses ±30 Nm throughout and the deployment
+  controller specifies 40/40/65 Nm. The URDF's speed limits of 26.2 rad/s
+  for hips and 17.3 rad/s for knees are unmodelled. The manufacturer's RL
+  gains are available via `robot.kp=30 robot.kd=1`. At those gains the
+  zero-action robot pitches backward on flat ground. At the benchmark gains
+  it settles at 0.338 m, giving scale 3.4 and 420 control steps per level.
+  [URDF limits][urdf], [Isaac effort limits and RL gains][asset],
+  [MJCF motors][model], [deployment gains and limits][stand], [stand-up state][standuse].
+- **Integration and randomization.** Each 50 Hz policy action runs for
+  twenty 1 ms Euler steps. This uses the vendor simulator's timestep and
+  preserves torque clipping in both MJX and native MuJoCo. All velocity
+  feedback is inside the motor limit, with zero passive joint damping.
+  Joint armature stays at the MJCF and Isaac value of zero. The J60 data
+  sheet supplies no measured rotor inertia to replace it. Go1's multiplicative
+  armature and friction-loss randomization leaves both at zero on Lite3.
+  Gain or armature randomization for hardware transfer requires an explicit
+  implementation. [Simulator clock][clock], [Isaac actuators][asset],
+  [J60 specifications][j60].
+- **Controller interface.** The contact solver uses one iteration and five
+  line-search iterations, as in Go1. The benchmark and Isaac policy run at
+  50 Hz. The vendor deployment runner requests inference every 12 incoming
+  state updates and assembles 45 inputs. The benchmark export defines its
+  48 inputs, their scaling and its 20 ms period. [Isaac policy period][rate],
+  [runner decimation][decimation], [scheduling][schedule],
+  [runner observations][obs], [benchmark export](export.md#robots).
 - **Venture trim.** The compiled MJCF totals 11.9376 kg with no added
   payload. Deep Robotics lists the second trim (Venture/Discovery) at
   approximately 12.2 kg with battery, 4.5 kg continuous payload, one
@@ -273,7 +224,6 @@ must be > 0, `kd` and `damping` >= 0:
   calibration. [Lite3 trim comparison][venture], [manufacturer specifications][spec],
   [MJCF bodies and sensor frames][model].
 
-[vmc]: https://github.com/DeepRoboticsLab/Lite3_VMC/blob/724aa54dee0cc374bd5417c86d649fb08d4d309a/src/quadruped/src/robots/qr_robot_lite3.cpp#L190-L238
 [j60]: https://www.deeprobotics.cn/en/products/detail/8.html
 [model]: https://github.com/DeepRoboticsLab/deep_robotics_model/blob/d87167d022441480821c5b952781b51ff7521b4c/Lite3/mjcf/Lite3.xml#L45-L172
 [urdf]: https://github.com/DeepRoboticsLab/deep_robotics_model/blob/d87167d022441480821c5b952781b51ff7521b4c/Lite3/urdf/Lite3.urdf#L78-L448
@@ -282,13 +232,12 @@ must be > 0, `kd` and `damping` >= 0:
 [actions]: https://github.com/DeepRoboticsLab/rl_training/blob/704ebfaa9312873f726906ec8b1cd960879a5a6d/source/rl_training/rl_training/tasks/manager_based/locomotion/velocity/config/quadruped/deeprobotics_lite3/rough_env_cfg.py#L70-L74
 [commands]: https://github.com/DeepRoboticsLab/rl_training/blob/704ebfaa9312873f726906ec8b1cd960879a5a6d/source/rl_training/rl_training/tasks/manager_based/locomotion/velocity/config/quadruped/deeprobotics_lite3/rough_env_cfg.py#L213-L215
 [rate]: https://github.com/DeepRoboticsLab/rl_training/blob/704ebfaa9312873f726906ec8b1cd960879a5a6d/source/rl_training/rl_training/tasks/manager_based/locomotion/velocity/velocity_env_cfg.py#L927-L931
-[stand]: https://github.com/DeepRoboticsLab/Lite3_rl_deploy/blob/1c4a8f14c9c531903fa5a26783e3f9b99d1039d9/state_machine/parameters/lite3_control_parameters.cpp#L10-L13
+[stand]: https://github.com/DeepRoboticsLab/Lite3_rl_deploy/blob/1c4a8f14c9c531903fa5a26783e3f9b99d1039d9/state_machine/parameters/lite3_control_parameters.cpp#L10-L20
 [standuse]: https://github.com/DeepRoboticsLab/Lite3_rl_deploy/blob/1c4a8f14c9c531903fa5a26783e3f9b99d1039d9/state_machine/standup_state.hpp#L79-L89
 [runner]: https://github.com/DeepRoboticsLab/Lite3_rl_deploy/blob/1c4a8f14c9c531903fa5a26783e3f9b99d1039d9/run_policy/lite3_test_policy_runner_onnx.cpp#L62-L101
 [clock]: https://github.com/DeepRoboticsLab/Lite3_rl_deploy/blob/1c4a8f14c9c531903fa5a26783e3f9b99d1039d9/interface/robot/simulation/mujoco_simulation.py#L16-L25
 [decimation]: https://github.com/DeepRoboticsLab/Lite3_rl_deploy/blob/1c4a8f14c9c531903fa5a26783e3f9b99d1039d9/run_policy/lite3_test_policy_runner_onnx.cpp#L127
 [schedule]: https://github.com/DeepRoboticsLab/Lite3_rl_deploy/blob/1c4a8f14c9c531903fa5a26783e3f9b99d1039d9/state_machine/rl_control_state_onnx.hpp#L66-L76
 [obs]: https://github.com/DeepRoboticsLab/Lite3_rl_deploy/blob/1c4a8f14c9c531903fa5a26783e3f9b99d1039d9/run_policy/lite3_test_policy_runner_onnx.cpp#L148-L165
-[sim]: https://github.com/DeepRoboticsLab/Lite3_rl_deploy/blob/1c4a8f14c9c531903fa5a26783e3f9b99d1039d9/interface/robot/simulation/mujoco_simulation.py#L164-L195
 [venture]: https://www.deeprobotics.cn/en/index/lite3.html
 [spec]: https://www.deeprobotics.cn/en/products/detail/7.html

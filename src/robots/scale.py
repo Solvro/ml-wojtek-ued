@@ -66,8 +66,7 @@ def min_travel(robot: RobotConfig, wojtek_m: float) -> float:
 
 
 def level_steps(robot: RobotConfig, wojtek_steps: int) -> int:
-    """Control steps per level for `wojtek_steps` of Wojtek's: longer for a
-    robot whose top speed per unit size is below Wojtek's (Lite3, Spot)."""
+    """Apply the robot's duration multiplier to the Wojtek level length."""
     terrain_robot = TERRAIN_ROBOTS.get(robot.name)
     if terrain_robot is None:
         return wojtek_steps

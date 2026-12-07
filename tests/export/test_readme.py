@@ -109,6 +109,8 @@ def test_joint_tables_are_complete_and_ordered(
     assert len(set(names)) == 12
     if robot == Robot.lite3:
         assert [j.kd for j in contract.joints] == [2.5] * 12
+        assert [j.torque_limit for j in contract.joints] == [24, 24, 36] * 4
+        assert [j.action_scale for j in contract.joints] == [0.5] * 12
     for joint in contract.joints:
         assert joint.kp > 0 and joint.kd >= 0
         assert joint.target_min < joint.target_max

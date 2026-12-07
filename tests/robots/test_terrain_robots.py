@@ -366,12 +366,23 @@ def test_lite3_position_servos_and_feet() -> None:
     np.testing.assert_array_equal(m.actuator_trnid[:, 0], np.arange(1, 13))
     np.testing.assert_allclose(m.key("home").ctrl, [0, -0.65, 1.3] * 4)
     scales = base._config.action_scale
-    np.testing.assert_allclose(scales, [0.125, 0.25, 0.25] * 4)
+    assert scales == 0.5
+    np.testing.assert_array_equal(m.actuator_ctrlrange, m.jnt_range[1:])
     home = m.key("home").ctrl
     assert (home - scales > m.jnt_range[1:, 0]).all()
     assert (home + scales < m.jnt_range[1:, 1]).all()
     assert m.actuator_forcelimited.all()
-    np.testing.assert_array_equal(m.actuator_forcerange, [[-30, 30]] * 12)
+    limits = np.array([24, 24, 36] * 4)
+    np.testing.assert_array_equal(m.actuator_forcerange[:, 0], -limits)
+    np.testing.assert_array_equal(m.actuator_forcerange[:, 1], limits)
+    for foot, body in zip(
+        ("FL", "FR", "RL", "RR"),
+        ("FL_FOOT", "FR_FOOT", "HL_FOOT", "HR_FOOT"),
+        strict=True,
+    ):
+        assert (
+            m.site(foot).bodyid[0] == m.geom(foot).bodyid[0] == m.body(body).id
+        )
     assert {
         m.geom(i).name
         for i in range(m.ngeom)
@@ -424,14 +435,13 @@ def test_lite3_full_level_without_auto_reset() -> None:
         setup.flat(), None, setup.layout.tile_xy(1, 1)[0]
     ):
         rollout = jax.jit(run)
-        qpos, done, force, contact, scan = map(
+        qpos, done, _, contact, scan = map(
             np.asarray, rollout(jax.random.key(0), jnp.array(0.0))
         )
         assert not done.any()
         assert contact[-1].all()
         assert np.isfinite(scan).all() and scan.shape == (steps, 25)
         np.testing.assert_allclose(scan[-1], scan[-1, 0], atol=1e-5)
-        assert np.abs(force).max() <= 30.0
         assert np.ptp(qpos[-50:, :2], axis=0).max() < 0.002
         assert abs(qpos[-50:, 2].mean() - base.STANDING_HEIGHT) < 0.003
         assert (qpos[-50:, 7:] > base._lowers + 0.05).all()
@@ -440,7 +450,10 @@ def test_lite3_full_level_without_auto_reset() -> None:
             np.asarray, rollout(jax.random.key(0), jnp.array(1.0))
         )
         assert np.isfinite(qpos).all() and np.isfinite(scan).all()
-        assert np.abs(force).max() <= 30.0
+        peaks = np.max(np.abs(force), axis=0)
+        limits = np.array([24, 24, 36] * 4)
+        assert np.all(peaks <= limits)
+        assert np.any(peaks == limits)
 
 
 def test_lite3_scan_reads_terrain_only_in_the_critic() -> None:
@@ -465,8 +478,8 @@ def test_lite3_cpu_variant_restores_only_link_collision_meshes() -> None:
     train = base.mj_model
     full = full_collision(train, base)
     for model in (base.mjx_model, train, full):
-        assert model.opt.integrator == mujoco.mjtIntegrator.mjINT_IMPLICITFAST
-        assert model.opt.timestep == pytest.approx(0.02 / 15)
+        assert model.opt.integrator == mujoco.mjtIntegrator.mjINT_EULER
+        assert model.opt.timestep == pytest.approx(0.001)
     links = {"TORSO"} | {
         f"{leg}_{link}"
         for leg in ("FL", "FR", "HL", "HR")
@@ -479,5 +492,8 @@ def test_lite3_cpu_variant_restores_only_link_collision_meshes() -> None:
         geom = full.geom(name)
         assert geom.type[0] == mujoco.mjtGeom.mjGEOM_MESH
         assert (geom.contype[0], geom.conaffinity[0]) == (0, 1)
+    np.testing.assert_array_equal(
+        full.actuator_forcerange, train.actuator_forcerange
+    )
     np.testing.assert_array_equal(full.actuator_biasprm, train.actuator_biasprm)
     np.testing.assert_array_equal(full.body_mass, train.body_mass)

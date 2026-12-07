@@ -4,7 +4,6 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 from mujoco_playground._src.locomotion.go1 import go1_constants as consts
 
 from config.hfield_config import HFieldConfig
@@ -19,6 +18,7 @@ MODEL_DIR = (
 FEET_ONLY = "lite3_feetonly.xml"
 FULL_MODEL = "lite3_full_collision.xml"
 HOME_POSE = " ".join(["0 -0.65 1.3"] * 4)
+EFFORT_LIMIT = {"HipX": 24, "HipY": 24, "Knee": 36}
 GAINS = PDGains(kp=100.0, kd=2.5, damping=0.0)
 
 
@@ -77,12 +77,14 @@ def joystick_model(xml: str) -> ET.Element:
     for motor in root.findall("actuator/motor"):
         joint = element(world, f".//joint[@name='{motor.attrib['joint']}']")
         motor.tag = "position"
-        motor.set("forcerange", motor.attrib["ctrlrange"])
+        _, joint_type, _ = joint.attrib["name"].split("_")
+        limit = EFFORT_LIMIT[joint_type]
+        motor.set("forcerange", f"{-limit} {limit}")
         motor.set("ctrlrange", joint.attrib["range"])
     ET.SubElement(
         root,
         "option",
-        integrator="implicitfast",
+        integrator="Euler",
         iterations="1",
         ls_iterations="5",
     )
@@ -99,9 +101,7 @@ class Lite3Terrain(Go1Terrain):
     @staticmethod
     def default_config() -> Any:
         config = Go1Terrain.default_config()
-        config.sim_dt = config.ctrl_dt / 15
-        with config.ignore_type():
-            config.action_scale = np.tile([0.125, 0.25, 0.25], 4)
+        config.sim_dt = 0.001
         return config
 
     @classmethod
