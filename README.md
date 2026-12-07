@@ -13,8 +13,8 @@ DR, DR-easy, DR-mixed, Terrain-CL, PLR⊥, SFL, ACCEL, ACCEL-grow, ACCEL-SFL,
 ACCEL-LP, PAIRED, PAIRED+UniBC, PAIRED+BiBC, PAIRED+Evo.
 
 **Robots** (`robot=`, [details](docs/robots.md)): Wojtek (W01-TEK), Unitree
-Go1, Unitree A1, Unitree Go2, Google Barkour vB, Boston Dynamics Spot, Deep Robotics Lite3,
-and ANYbotics ANYmal C.
+Go1, Unitree A1, Unitree Go2, Google Barkour vB, Boston Dynamics Spot,
+Deep Robotics Lite3, and ANYbotics ANYmal C.
 
 ## Quickstart
 
