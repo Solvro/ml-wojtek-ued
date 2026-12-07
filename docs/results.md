@@ -18,7 +18,7 @@ just paper-tables eval_dir=<evals> \
 ```
 
 - `prefixes.<robot>=<prefix>` (`conf/paper_tables.yaml`, default
-  `ued_<robot>` for robots with paper runs, `null` for Lite3; a robot set to
+  `ued_<robot>` for robots with paper runs, `null` for Lite3 and ANYmal C; a robot set to
   `null` is skipped): one column group / row
   group per robot. Every `conf/mode` option has a paper name
   (`paper/labels.py`), in this order: DR, DR-easy, DR-mixed, Terrain-CL,
@@ -223,6 +223,7 @@ JAX_PLATFORMS=cpu just paper-figures terrains=true
 - When Lite3 has paper runs, set `prefixes.lite3=ued_lite3` in the paper
   and domination configs. To include it in `robots.pdf`, run `just fetch-lite3`
   and add `Robot.lite3` to `PAPER_ORDER` in `paper/terrains.py`.
+- When ANYmal C runs exist, set `prefixes.anymal_c=ued_anymal_c` in the paper and domination configs. The robots figure uses the explicit `PAPER_ORDER` list.
 - Overleaf: upload the PDFs into a `figs/` folder; `\resultfig` falls back to a
   placeholder while a file is missing.
 

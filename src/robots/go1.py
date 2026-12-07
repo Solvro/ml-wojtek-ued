@@ -1,6 +1,7 @@
 """Unitree Go1: Playground's Go1JoystickRoughTerrain on the tiled arena."""
 
 import dataclasses
+import xml.etree.ElementTree as ET
 from typing import Any
 
 import jax
@@ -14,6 +15,49 @@ from config.hfield_config import HFieldConfig
 from robots.terrain import PDGains, TerrainRobot, arena_scene, compile_scene
 
 HOME_POSE = "0.1 0.9 -1.8 -0.1 0.9 -1.8 0.1 0.9 -1.8 -0.1 0.9 -1.8"
+
+
+def joystick_sensors(root: ET.Element) -> ET.Element:
+    """Create the sensors read by the Go1 joystick task at its IMU site."""
+    sensors = ET.SubElement(root, "sensor")
+    for kind, name in (
+        ("accelerometer", "accelerometer"),
+        ("gyro", "gyro"),
+        ("velocimeter", "local_linvel"),
+    ):
+        ET.SubElement(sensors, kind, site="imu", name=name)
+    for kind, name in (
+        ("framezaxis", "upvector"),
+        ("framelinvel", "global_linvel"),
+        ("frameangvel", "global_angvel"),
+    ):
+        ET.SubElement(sensors, kind, objtype="site", objname="imu", name=name)
+    return sensors
+
+
+def joystick_foot(
+    sensors: ET.Element, body: ET.Element, sphere: ET.Element, foot: str
+) -> None:
+    """Place the named site and its contact and velocity sensors on the foot."""
+    sphere.set("name", foot)
+    ET.SubElement(body, "site", name=foot, pos=sphere.attrib["pos"])
+    ET.SubElement(
+        sensors,
+        "framelinvel",
+        objtype="site",
+        objname=foot,
+        name=f"{foot}_global_linvel",
+    )
+    ET.SubElement(
+        sensors,
+        "contact",
+        name=f"{foot}_floor_found",
+        geom1=foot,
+        geom2="floor",
+        reduce="mindist",
+        num="1",
+        data="found",
+    )
 
 
 class Go1Terrain(TerrainRobot, joystick.Joystick):

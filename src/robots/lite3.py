@@ -8,7 +8,7 @@ from mujoco_playground._src.locomotion.go1 import go1_constants as consts
 
 from config.hfield_config import HFieldConfig
 from env.overrides import WOJTEK_VX
-from robots.go1 import Go1Terrain
+from robots.go1 import Go1Terrain, joystick_foot, joystick_sensors
 from robots.terrain import PDGains, arena_scene
 
 MODEL_DIR = (
@@ -37,43 +37,13 @@ def joystick_model(xml: str) -> ET.Element:
     root.remove(element(root, "sensor"))
     element(world, "body[@name='TORSO']").set("name", "trunk")
     element(world, ".//site[@name='imu_site']").set("name", "imu")
-    sensors = ET.SubElement(root, "sensor")
-    for kind, name in (
-        ("accelerometer", "accelerometer"),
-        ("gyro", "gyro"),
-        ("velocimeter", "local_linvel"),
-    ):
-        ET.SubElement(sensors, kind, site="imu", name=name)
-    for kind, name in (
-        ("framezaxis", "upvector"),
-        ("framelinvel", "global_linvel"),
-        ("frameangvel", "global_angvel"),
-    ):
-        ET.SubElement(sensors, kind, objtype="site", objname="imu", name=name)
+    sensors = joystick_sensors(root)
     for leg, foot in zip(
         ("FL", "FR", "HL", "HR"), ("FL", "FR", "RL", "RR"), strict=True
     ):
         body = element(world, f".//body[@name='{leg}_FOOT']")
         sphere = element(body, "geom[@class='collision'][@type='sphere']")
-        sphere.set("name", foot)
-        ET.SubElement(body, "site", name=foot, pos=sphere.attrib["pos"])
-        ET.SubElement(
-            sensors,
-            "framelinvel",
-            objtype="site",
-            objname=foot,
-            name=f"{foot}_global_linvel",
-        )
-        ET.SubElement(
-            sensors,
-            "contact",
-            name=f"{foot}_floor_found",
-            geom1=foot,
-            geom2="floor",
-            reduce="mindist",
-            num="1",
-            data="found",
-        )
+        joystick_foot(sensors, body, sphere, foot)
     for motor in root.findall("actuator/motor"):
         joint = element(world, f".//joint[@name='{motor.attrib['joint']}']")
         motor.tag = "position"

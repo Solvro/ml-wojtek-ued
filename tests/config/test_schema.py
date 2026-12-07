@@ -53,7 +53,7 @@ GROUPS = {
     "paper_figures": ("arena",),
 }
 OPTIONS = {
-    "robot": ("wojtek", "go1", "barkour", "spot", "go2", "lite3"),
+    "robot": ("wojtek", "go1", "barkour", "spot", "go2", "lite3", "anymal_c"),
     "mode": (
         "dr",
         "dr_easy",
@@ -243,7 +243,9 @@ def test_paper_prefixes_default_to_the_slurm_run_names(
 ) -> None:
     cfg = compose_cfg(name, *REQUIRED[name])
     assert cfg.prefixes == {
-        robot: None if robot == Robot.lite3 else f"ued_{robot}"
+        robot: None
+        if robot in (Robot.lite3, Robot.anymal_c)
+        else f"ued_{robot}"
         for robot in Robot
     }
 
@@ -254,6 +256,7 @@ def test_paper_prefixes_per_robot(compose_cfg: Compose) -> None:
         "prefixes.go1=x",
         "prefixes.spot=null",
         "prefixes.lite3=ued_lite3",
+        "prefixes.anymal_c=ued_anymal_c",
     )
     assert cfg.prefixes == {
         Robot.wojtek: "ued_wojtek",
@@ -262,6 +265,7 @@ def test_paper_prefixes_per_robot(compose_cfg: Compose) -> None:
         Robot.spot: None,
         Robot.go2: "ued_go2",
         Robot.lite3: "ued_lite3",
+        Robot.anymal_c: "ued_anymal_c",
     }
 
 

@@ -40,7 +40,7 @@ export_dir: artifacts/export
 
 # --- robot -----------------------------------------------------------------
 robot:
-  name: wojtek # wojtek | go1 | barkour | spot | go2 | lite3
+  name: wojtek # wojtek | go1 | barkour | spot | go2 | lite3 | anymal_c
   # Playground robots only; null = the robot's own value (docs/robots.md)
   kp: null # actuator position gain
   kd: null # actuator velocity gain (kv)

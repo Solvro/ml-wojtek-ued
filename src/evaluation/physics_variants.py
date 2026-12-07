@@ -111,7 +111,7 @@ def full_collision(model: mujoco.MjModel, base: Any) -> mujoco.MjModel:
         raise ValueError(
             f"{type(base).__name__} has no full-collision model, so "
             "eval_sim2sim cannot run its full_collision variant; use "
-            "robot=wojtek, go1 or spot"
+            "robot=wojtek, go1, spot, lite3 or anymal_c"
         )
     # Playground's full-collision model (capsule/cylinder links, trunk)
     feet_only, full = base.FULL_COLLISION

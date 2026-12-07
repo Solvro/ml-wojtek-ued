@@ -114,7 +114,7 @@ live in `tests/`, mirroring `src/` (`tests/evaluation/test_sim2sim.py` for
   enum value (`config/schema.py`), a `TERRAIN_ROBOTS` entry
   (`robots/registry.py`), a `ROBOT_LABEL` entry (`paper/labels.py`) and
   `prefixes.<robot>` entries in `conf/paper_*.yaml` / `conf/domination.yaml`
-  (default `ued_<robot>`). See [robots.md](robots.md).
+  (use `null` until paper runs exist). See [robots.md](robots.md).
 - New config field → add it to the schema dataclass in `config/schema.py`
   (field `= MISSING`) and its value to the YAML in `conf/`; the composition
   tests (`tests/config/test_schema.py`) fail on a field left unset.

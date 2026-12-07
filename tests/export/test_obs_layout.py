@@ -74,7 +74,7 @@ def go1_readers() -> dict[str, Reader]:
     }
 
 
-@pytest.mark.parametrize("robot", ["go1", "go2", "lite3"])
+@pytest.mark.parametrize("robot", ["go1", "go2", "lite3", "anymal_c"])
 def test_go1_family_slices_hold_their_signals(
     compose_cfg: Compose, robot: str
 ) -> None:
