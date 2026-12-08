@@ -206,10 +206,11 @@ must be > 0, `kd` and `damping` >= 0:
   [MJCF motors][model], [deployment gains and limits][stand], [stand-up state][standuse].
 - **Integration and randomization.** Each 50 Hz policy action runs for
   twenty 1 ms Euler steps. This uses the vendor simulator's timestep and
-  preserves torque clipping in both MJX and native MuJoCo. Three Newton
-  iterations and five line-search iterations resolve foot contact on
-  low-friction floors under random actions. All velocity feedback is inside
-  the motor limit, with zero passive joint damping.
+  preserves torque clipping in both MJX and native MuJoCo. The contact
+  solver allows three Newton iterations and seven line-search iterations.
+  All velocity feedback is inside the motor limit. With zero passive joint
+  damping, disabling implicit Euler damping makes MJX advance the solver’s
+  acceleration directly, as native MuJoCo does.
   Joint armature stays at the MJCF and Isaac value of zero. The J60 data
   sheet supplies no measured rotor inertia to replace it. Go1's multiplicative
   armature and friction-loss randomization leaves both at zero on Lite3.

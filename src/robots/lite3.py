@@ -51,13 +51,14 @@ def joystick_model(xml: str) -> ET.Element:
         limit = EFFORT_LIMIT[joint_type]
         motor.set("forcerange", f"{-limit} {limit}")
         motor.set("ctrlrange", joint.attrib["range"])
-    ET.SubElement(
+    option = ET.SubElement(
         root,
         "option",
         integrator="Euler",
         iterations="3",
-        ls_iterations="5",
+        ls_iterations="7",
     )
+    ET.SubElement(option, "flag", eulerdamp="disable")
     return root
 
 

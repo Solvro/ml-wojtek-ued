@@ -360,6 +360,7 @@ def test_a_diverged_step_does_not_end_the_next_episode(setup: Setup) -> None:
 
 @pytest.mark.slow
 def test_lite3_random_actions_on_low_friction_floor() -> None:
+    """Cover the 1/5 guard failure with implicit Euler damping enabled."""
     setup = Setup("lite3")
     env = setup.env
     arena = setup.flat()
@@ -524,7 +525,8 @@ def test_lite3_cpu_variant_restores_only_link_collision_meshes() -> None:
     for model in (base.mjx_model, train, full):
         assert model.opt.integrator == mujoco.mjtIntegrator.mjINT_EULER
         assert model.opt.timestep == pytest.approx(0.001)
-        assert (model.opt.iterations, model.opt.ls_iterations) == (3, 5)
+        assert model.opt.disableflags & mujoco.mjtDisableBit.mjDSBL_EULERDAMP
+        assert (model.opt.iterations, model.opt.ls_iterations) == (3, 7)
     links = {"TORSO"} | {
         f"{leg}_{link}"
         for leg in ("FL", "FR", "HL", "HR")
