@@ -41,8 +41,9 @@ a robot file keeps its constants, scene and what differs):
   | Spot | 0-1.0 | +-0.8 | +-1.0 | `spot/joystick.py` `command_config` |
 
 - Eval commands (`make_env(..., eval_travel=)`, used by brax_ued's eval,
-  eval_brax and eval_sim2sim): vx only from `EVAL_SPEED_MARGIN` (1.2) x
-  threshold / episode time up to the max, so every eval command can reach
+  eval_brax and eval_sim2sim): straight ahead (vy = wz = 0), vx from
+  `EVAL_SPEED_MARGIN` (1.2) x threshold / episode time up to the max, so
+  every eval command can reach
   the success threshold (below) in the robot's level: A1 and B2 0.48-1.5, A2 0.53-1.5, Go1, Barkour 0.5-1.5,
   Go2 0.54-1.5, Lite3 0.486-1.5, ANYmal C 0.500-1.5, Spot 0.33-1.0 m/s at the benchmark's `min_travel=1.0`,
   `level_steps=300`.
@@ -75,10 +76,11 @@ a robot file keeps its constants, scene and what differs):
   | Spot | 4.3 | 780 | 0.83 | 0.28 |
 
   Spot redraws its command every 200 steps (Barkour 500, Go1 / A1 / A2 / B2 / Go2 / Lite3 / ANYmal C every
-  5 s on average); with turning, perfect tracking of eval commands reaches
-  the threshold on flat ground in about 62 % of Spot levels, 70 % for Go1,
-  68 % for Go2, 95 % for Barkour, 71 % for A1, 60 % for A2, 57 % for Lite3, 48 % for B2 and 44 %
-  for ANYmal C.
+  5 s on average). Straight commands are what make every level passable:
+  with Playground's full yaw and strafe ranges held for the whole level,
+  perfect tracking would reach the threshold in about 0.3 of Spot's levels,
+  0.6 of Go1's, Go2's and A1's, 0.5 of A2's, 0.4 of Lite3's, 0.3 of B2's and
+  ANYmal C's, and 0.95 of Barkour's.
 - `forward_vel` (train and eval logs) is measured along the commands' x
   axis: `FunctionalEnv.forward_velocity`, for these robots the
   `local_linvel` velocimeter the reward tracks (`command_frame_velocity`).

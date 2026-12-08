@@ -19,11 +19,16 @@ from training.unroll import Unroll
 
 
 class Episodes(NamedTuple):
-    """Per (level, episode)."""
+    """Per (level, episode), up to the first done."""
 
     fell: np.ndarray
-    travel: np.ndarray
+    travel: np.ndarray  # m from spawn at the end, or just before the fall
     episode_return: np.ndarray
+    peak_travel: np.ndarray  # m, farthest from spawn before any fall
+    # Chebyshev offset from the tile centre over the patch half-width: > 1
+    # is off the level, past its rim onto the flat gap
+    reach: np.ndarray  # the farthest
+    end_reach: np.ndarray  # at the end, or just before the fall
 
 
 Passes = list[Episodes]
@@ -86,13 +91,49 @@ def episode_return(reward: jax.Array, discount: jax.Array) -> jax.Array:
     return (reward * before).sum(axis=1)
 
 
+class Trajectory(NamedTuple):
+    travel: jax.Array
+    peak_travel: jax.Array
+    reach: jax.Array
+    end_reach: jax.Array
+
+
+def trajectory(
+    xy: jax.Array,
+    start_xy: jax.Array,
+    tile_xy: jax.Array,
+    discount: jax.Array,
+    patch_radius: float,
+) -> Trajectory:
+    """xy (envs, steps, 2) after each step. Only the steps before the first
+    done count: the done step's xy and later ones are the auto-reset's."""
+    valid = jnp.cumprod(discount, axis=1) > 0
+    last = valid.sum(axis=1) - 1
+    disp = jnp.linalg.norm(xy - start_xy[:, None], axis=-1)
+    reach = jnp.max(jnp.abs(xy - tile_xy[:, None]), axis=-1) / patch_radius
+    start_reach = jnp.max(jnp.abs(start_xy - tile_xy), axis=-1) / patch_radius
+
+    def at_end(a: jax.Array, before_first_step: jax.Array) -> jax.Array:
+        picked = jnp.take_along_axis(a, jnp.maximum(last, 0)[:, None], 1)
+        return jnp.where(last >= 0, picked[:, 0], before_first_step)
+
+    return Trajectory(
+        travel=at_end(disp, jnp.zeros_like(start_reach)),
+        peak_travel=jnp.max(jnp.where(valid, disp, 0.0), axis=1),
+        reach=jnp.maximum(
+            jnp.max(jnp.where(valid, reach, 0.0), axis=1), start_reach
+        ),
+        end_reach=at_end(reach, start_reach),
+    )
+
+
 def rollout(
     ctx: EvalContext[Any], hfields: np.ndarray, key: jax.Array
 ) -> Episodes:
     """hfields: (levels, N)."""
     cfg, layout = ctx.cfg, ctx.layout
     per_chunk = levels_per_chunk(cfg, layout)
-    fell, travel, returns = [], [], []
+    per_episode: list[list[np.ndarray]] = [[] for _ in Episodes._fields]
     for start in range(0, len(hfields), per_chunk):
         levels = jnp.asarray(hfields[start : start + per_chunk])
         arena = ctx.assemble(levels)
@@ -111,16 +152,25 @@ def rollout(
             length=level_steps(cfg.robot, cfg.level_steps),
         )
         log = data.extras["log"]
-        end_xy = log["xy"][:, -1]
-        fell.append(np.asarray(log["fell"].max(axis=1)))
-        travel.append(np.asarray(jnp.linalg.norm(end_xy - start_xy, axis=-1)))
-        returns.append(np.asarray(episode_return(data.reward, data.discount)))
+        path = trajectory(
+            log["xy"],
+            start_xy,
+            tile_xy,
+            data.discount,
+            ctx.config.patch_radius,
+        )
+        chunk = (
+            log["fell"].max(axis=1),
+            path.travel,
+            episode_return(data.reward, data.discount),
+            path.peak_travel,
+            path.reach,
+            path.end_reach,
+        )
+        for out, value in zip(per_episode, chunk, strict=True):
+            out.append(np.asarray(value))
     shape = (len(hfields), cfg.episodes)
-    return Episodes(
-        np.concatenate(fell).reshape(shape),
-        np.concatenate(travel).reshape(shape),
-        np.concatenate(returns).reshape(shape),
-    )
+    return Episodes(*(np.concatenate(v).reshape(shape) for v in per_episode))
 
 
 def two_passes(

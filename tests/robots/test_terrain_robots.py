@@ -246,7 +246,10 @@ def test_eval_commands_reach_the_success_threshold(setup: Setup) -> None:
     meters = min_travel(setup.robot, 1.0)
     steps = level_steps(setup.robot, 300)
     base = cls(setup.config, "jax", eval_travel=(meters, steps))
-    vx = commands(base)[:, 0]
+    drawn = commands(base)
+    vx = drawn[:, 0]
+    # straight ahead: a turn or strafe would bend the scored travel
+    assert (drawn[:, 1:] == 0.0).all()
     floor = 1.2 * meters / (steps * base.dt)
     assert vx.min() >= floor - 1e-6
     assert vx.min() < floor + 0.02
