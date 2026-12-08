@@ -47,6 +47,7 @@ touching any of those pins.
 | `just fix-mjpython-macos` | macOS only: symlink `libpython` for `mjpython` ([setup.md](setup.md#mjpython-on-macos)); run by `sync` / `install` |
 | `just fmt` | `ruff format` + `ruff check --fix` on `src` |
 | `just lint` | `ruff check` + `ruff format --check` on `src` |
+| `just fetch-b2` | fetch the pinned Unitree B2 model and meshes |
 | `just fetch-lite3` | fetch the pinned Deep Robotics Lite3 model and meshes |
 | `just build` | build the MJX model XMLs |
 | `just build-accel-arena *args` | write the `accel` terrain arena (`conf/arena.yaml`) |
