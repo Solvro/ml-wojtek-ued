@@ -1,7 +1,7 @@
 import dataclasses
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, NamedTuple, TypeVar
 
 import jax
 import jax.numpy as jnp
@@ -17,8 +17,16 @@ from robots.record import check_record, robot_record
 from robots.scale import hfield_config, level_steps, min_travel
 from training.unroll import Unroll
 
-# per (level, episode): fell, final travel
-Passes = list[tuple[np.ndarray, np.ndarray]]
+
+class Episodes(NamedTuple):
+    """Per (level, episode)."""
+
+    fell: np.ndarray
+    travel: np.ndarray
+    episode_return: np.ndarray
+
+
+Passes = list[Episodes]
 
 
 C = TypeVar("C", EvalConfig, Sim2SimConfig)
@@ -70,13 +78,21 @@ def load_params(cfg: EvalConfig | Sim2SimConfig) -> Any:
     return brax_model.load_params(cfg.checkpoint)
 
 
+def episode_return(reward: jax.Array, discount: jax.Array) -> jax.Array:
+    """Reward summed up to and including the first done, per env: the env
+    auto-resets after it, so later steps belong to a new episode."""
+    alive = jnp.cumprod(discount, axis=1)
+    before = jnp.concatenate([jnp.ones_like(alive[:, :1]), alive[:, :-1]], 1)
+    return (reward * before).sum(axis=1)
+
+
 def rollout(
     ctx: EvalContext[Any], hfields: np.ndarray, key: jax.Array
-) -> tuple[np.ndarray, np.ndarray]:
-    """Per (level, episode): fell and final travel. hfields: (levels, N)."""
+) -> Episodes:
+    """hfields: (levels, N)."""
     cfg, layout = ctx.cfg, ctx.layout
     per_chunk = levels_per_chunk(cfg, layout)
-    fell, travel = [], []
+    fell, travel, returns = [], [], []
     for start in range(0, len(hfields), per_chunk):
         levels = jnp.asarray(hfields[start : start + per_chunk])
         arena = ctx.assemble(levels)
@@ -98,10 +114,12 @@ def rollout(
         end_xy = log["xy"][:, -1]
         fell.append(np.asarray(log["fell"].max(axis=1)))
         travel.append(np.asarray(jnp.linalg.norm(end_xy - start_xy, axis=-1)))
+        returns.append(np.asarray(episode_return(data.reward, data.discount)))
     shape = (len(hfields), cfg.episodes)
-    return (
+    return Episodes(
         np.concatenate(fell).reshape(shape),
         np.concatenate(travel).reshape(shape),
+        np.concatenate(returns).reshape(shape),
     )
 
 

@@ -8,6 +8,7 @@ from hydra.core.config_store import ConfigStore
 from omegaconf import MISSING, DictConfig, OmegaConf
 from omegaconf.errors import MissingMandatoryValue
 
+from config.eval_name import eval_name
 from config.hfield_config import HFieldConfig
 
 # conf/ sits beside src/, like the assets wojtek_env.paths resolves
@@ -20,6 +21,8 @@ class Robot(StrEnum):
     barkour = "barkour"
     spot = "spot"
     go2 = "go2"
+    lite3 = "lite3"
+    anymal_c = "anymal_c"
 
 
 class Backend(StrEnum):
@@ -37,6 +40,17 @@ class Curriculum(StrEnum):
     plr = "plr"
     paired = "paired"
     paired_evo = "paired_evo"
+    # diagnostic controls of terrain_cl (training/controls.py)
+    cl_yoked = "cl_yoked"
+    cl_matched = "cl_matched"
+    cl_static = "cl_static"
+    cl_scheduled = "cl_scheduled"
+
+
+# curricula that train a protagonist and an antagonist
+PAIRED = (Curriculum.paired, Curriculum.paired_evo)
+# curricula on ACCEL's level buffer (`accel_iteration`)
+BUFFERED = (Curriculum.accel, Curriculum.plr, Curriculum.paired_evo)
 
 
 class Mutation(StrEnum):
@@ -108,6 +122,11 @@ class ModeConfig:
     bc: BC = MISSING
     bc_coef: float = MISSING
     bc_every: int = MISSING
+    # the donor run's `.curriculum.npz` (cl_yoked, cl_matched, cl_static)
+    donor: str | None = MISSING
+    # cl_scheduled: target difficulty at the start and end of the budget
+    schedule_start: float = MISSING
+    schedule_end: float = MISSING
     novelty_coef: float = MISSING
     novelty_window: int = MISSING
     novelty_pairs: int = MISSING
@@ -158,6 +177,12 @@ class TrainConfig(WandbConfig):
     eval_levels: int = MISSING
     min_travel: float = MISSING
     checkpoint_dir: str | None = MISSING
+    state_fractions: list[float] = MISSING
+    resume: str | None = MISSING
+    fork_from: str | None = MISSING
+    num_snapshots: int = MISSING
+    # <checkpoint_dir>/<name>.curriculum.npz (training/trace.py)
+    curriculum_trace: bool = MISSING
     export_dir: str = MISSING
     tags: list[str] = MISSING
 
@@ -172,6 +197,7 @@ class EvalConfig(WandbConfig):
     checkpoint: str = MISSING
     out_dir: str = MISSING
     num_levels: int = MISSING
+    difficulties: list[float] = MISSING
     episodes: int = MISSING
     suite_instances: int = MISSING
     chunk_envs: int = MISSING
@@ -255,6 +281,11 @@ class PaperStatsConfig:
     prefixes: dict[Robot, str | None] = MISSING
     eval_dir: str = MISSING
     pairs: list[list[str]] = MISSING
+    contrasts: list[list[str]] = MISSING
+    contrast_metrics: list[str] = MISSING
+    pairwise_metrics: list[str] = MISSING
+    margin: float = MISSING
+    history: str | None = MISSING
     reps: int = MISSING
     poi_reps: int = MISSING
     seed: int = MISSING
@@ -314,6 +345,7 @@ def _run_name(*, _root_: DictConfig) -> str:
 
 
 OmegaConf.register_new_resolver("run_name", _run_name, replace=True)
+OmegaConf.register_new_resolver("eval_name", eval_name, replace=True)
 
 
 def to_dataclass(cfg: DictConfig, schema: type[T]) -> T:

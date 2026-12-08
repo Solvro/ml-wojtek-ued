@@ -47,6 +47,7 @@ touching any of those pins.
 | `just fix-mjpython-macos` | macOS only: symlink `libpython` for `mjpython` ([setup.md](setup.md#mjpython-on-macos)); run by `sync` / `install` |
 | `just fmt` | `ruff format` + `ruff check --fix` on `src` |
 | `just lint` | `ruff check` + `ruff format --check` on `src` |
+| `just fetch-lite3` | fetch the pinned Deep Robotics Lite3 model and meshes |
 | `just build` | build the MJX model XMLs |
 | `just build-accel-arena *args` | write the `accel` terrain arena (`conf/arena.yaml`) |
 | `just train *args` | `scripts/brax_ued.py` (`conf/train.yaml`) |
@@ -115,7 +116,7 @@ live in `tests/`, mirroring `src/` (`tests/evaluation/test_sim2sim.py` for
   enum value (`config/schema.py`), a `TERRAIN_ROBOTS` entry
   (`robots/registry.py`), a `ROBOT_LABEL` entry (`paper/labels.py`) and
   `prefixes.<robot>` entries in `conf/paper_*.yaml` / `conf/domination.yaml`
-  (default `ued_<robot>`). See [robots.md](robots.md).
+  (use `null` until paper runs exist). See [robots.md](robots.md).
 - New config field → add it to the schema dataclass in `config/schema.py`
   (field `= MISSING`) and its value to the YAML in `conf/`; the composition
   tests (`tests/config/test_schema.py`) fail on a field left unset.

@@ -7,12 +7,14 @@ defaults:
   - network: default
 
 checkpoint: ???
-name: ???
+name: ${eval_name:${oc.select:checkpoint,null}}
 entity: ""
 project: wojtek-benchmark-iclr
 out_dir: ???
 backend: auto
 num_levels: 2048
+# random/d<d> sets: the same genomes shrunk toward flat by d (paired over d)
+difficulties: [0.0, 0.1, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 0.75, 0.8, 0.9, 1.0]
 episodes: 4
 suite_instances: 64
 chunk_envs: 4096

@@ -127,6 +127,7 @@ def test_pit_tile_lowers_only_its_own_robot(run: Any) -> None:
     levels[1] = pit
     keys = jnp.stack([jax.random.key(0)] * LAYOUT.n_tiles)
     _, z, xy, done = (np.asarray(x) for x in run(jnp.asarray(levels), keys))
+    assert z[1, 0] == pytest.approx(z[0, 0] - PIT_M, abs=1e-6)
     late = z[:, -STEPS // 4 :].mean(axis=1)
     # physics and the fall check's lookup both follow the env's tile: the
     # pit robot stands PIT_M lower and does not register a fall

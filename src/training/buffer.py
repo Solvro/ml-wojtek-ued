@@ -1,3 +1,5 @@
+from typing import Any
+
 import numpy as np
 
 
@@ -25,6 +27,9 @@ class LevelBuffer:
         self.staleness = staleness
         self.novelty_coef = novelty_coef
         self.levels: list[np.ndarray] = []
+        self.level_ids = np.empty(0, dtype=np.int64)
+        self.parent_ids = np.empty(0, dtype=np.int64)
+        self.next_id = 0
         self.scores = np.zeros(0)
         self.last_seen = np.zeros(0)
         self.roughness = np.zeros(0)
@@ -36,6 +41,12 @@ class LevelBuffer:
     def __len__(self) -> int:
         return len(self.levels)
 
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        # a training state saved before CENIE: no novelty, unmixed replay
+        state.setdefault("novelty_coef", 0.0)
+        state.setdefault("novelty", np.zeros(len(state["levels"])))
+        self.__dict__.update(state)
+
     def add(
         self,
         levels: np.ndarray,
@@ -43,10 +54,21 @@ class LevelBuffer:
         now: int,
         roughness: np.ndarray,
         returns: np.ndarray,
+        parent_ids: np.ndarray | None = None,
+        *,
         novelty: np.ndarray | None = None,
-    ) -> None:
+    ) -> np.ndarray:
+        """Return the new levels' run-unique IDs, including any evicted."""
+        ids = np.arange(
+            self.next_id, self.next_id + len(levels), dtype=np.int64
+        )
+        self.next_id += len(levels)
+        if parent_ids is None:
+            parent_ids = np.full_like(ids, -1)
         if novelty is None:
             novelty = np.zeros(len(scores))
+        self.level_ids = np.concatenate([self.level_ids, ids])
+        self.parent_ids = np.concatenate([self.parent_ids, parent_ids])
         self.levels.extend(levels)
         self.scores = np.concatenate([self.scores, scores])
         seen = np.full(len(scores), now)
@@ -57,11 +79,14 @@ class LevelBuffer:
         if len(self.levels) > self.capacity:
             keep = np.argsort(self.priority())[-self.capacity :]
             self.levels = [self.levels[i] for i in keep]
+            self.level_ids = self.level_ids[keep]
+            self.parent_ids = self.parent_ids[keep]
             self.scores = self.scores[keep]
             self.last_seen = self.last_seen[keep]
             self.roughness = self.roughness[keep]
             self.last_return = self.last_return[keep]
             self.novelty = self.novelty[keep]
+        return ids
 
     def score_weights(self) -> np.ndarray:
         """Replay weights before staleness: the score's rank weights, under

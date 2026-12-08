@@ -1,6 +1,7 @@
 """Unitree Go1: Playground's Go1JoystickRoughTerrain on the tiled arena."""
 
 import dataclasses
+import xml.etree.ElementTree as ET
 from typing import Any
 
 import jax
@@ -11,9 +12,52 @@ from mujoco_playground._src.locomotion.go1 import joystick
 from mujoco_playground._src.locomotion.go1 import randomize as go1_randomize
 
 from config.hfield_config import HFieldConfig
-from robots.terrain import TerrainRobot, arena_scene
+from robots.terrain import PDGains, TerrainRobot, arena_scene, compile_scene
 
 HOME_POSE = "0.1 0.9 -1.8 -0.1 0.9 -1.8 0.1 0.9 -1.8 -0.1 0.9 -1.8"
+
+
+def joystick_sensors(root: ET.Element) -> ET.Element:
+    """Create the sensors read by the Go1 joystick task at its IMU site."""
+    sensors = ET.SubElement(root, "sensor")
+    for kind, name in (
+        ("accelerometer", "accelerometer"),
+        ("gyro", "gyro"),
+        ("velocimeter", "local_linvel"),
+    ):
+        ET.SubElement(sensors, kind, site="imu", name=name)
+    for kind, name in (
+        ("framezaxis", "upvector"),
+        ("framelinvel", "global_linvel"),
+        ("frameangvel", "global_angvel"),
+    ):
+        ET.SubElement(sensors, kind, objtype="site", objname="imu", name=name)
+    return sensors
+
+
+def joystick_foot(
+    sensors: ET.Element, body: ET.Element, sphere: ET.Element, foot: str
+) -> None:
+    """Place the named site and its contact and velocity sensors on the foot."""
+    sphere.set("name", foot)
+    ET.SubElement(body, "site", name=foot, pos=sphere.attrib["pos"])
+    ET.SubElement(
+        sensors,
+        "framelinvel",
+        objtype="site",
+        objname=foot,
+        name=f"{foot}_global_linvel",
+    )
+    ET.SubElement(
+        sensors,
+        "contact",
+        name=f"{foot}_floor_found",
+        geom1=foot,
+        geom2="floor",
+        reduce="mindist",
+        num="1",
+        data="found",
+    )
 
 
 class Go1Terrain(TerrainRobot, joystick.Joystick):
@@ -50,6 +94,31 @@ class Go1Terrain(TerrainRobot, joystick.Joystick):
     def _build_env(self, config: Any, hfield: HFieldConfig) -> None:
         xml_path = self._write_scene(hfield)
         go1_base.Go1Env.__init__(self, xml_path=xml_path, config=config)
+        self._post_init()
+
+    def _build_position_model(
+        self,
+        config: Any,
+        hfield: HFieldConfig,
+        gains: PDGains,
+        feet: tuple[str, ...],
+    ) -> None:
+        """Go1 joystick on a replacement model with its own position servos."""
+        mjx_env.MjxEnv.__init__(self, config, None)
+        self._xml_path = self._write_scene(hfield)
+        self._model_assets = self.assets()
+        model = compile_scene(self.scene_xml(hfield), self._model_assets)
+        gains.apply(model)
+        model.opt.timestep = config.sim_dt
+        model.opt.ccd_iterations = 20
+        model.vis.global_.offwidth = 3840
+        model.vis.global_.offheight = 2160
+        self._mj_model = model
+        self._mjx_model = mjx.put_model(model, impl=config.impl)
+        self._imu_site_id = model.site("imu").id
+        self._feet_floor_found_sensor = [
+            model.sensor(f"{foot}_floor_found").id for foot in feet
+        ]
         self._post_init()
 
     def actor_obs(self, state: mjx_env.State) -> jax.Array:

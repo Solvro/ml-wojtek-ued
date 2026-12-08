@@ -1,7 +1,8 @@
 # Training
 
-The brax-PPO student, the 15 curricula (`conf/mode/`), PAIRED, and the
-measured throughput.
+The brax-PPO student, the 15 curricula (`conf/mode/`), Terrain-CL's four
+diagnostic controls, the curriculum trace, PAIRED, and the measured
+throughput.
 
 ## Trainer
 
@@ -11,6 +12,10 @@ Entry point `scripts/brax_ued.py`; code in `src/training/` (`student.py`,
 
 `just train mode=<option> name=<run> [overrides]` (`conf/train.yaml`;
 every field: [configuration.md](configuration.md)).
+
+`train()` runs `check_config`, then `build` (level space, donor, arena,
+envs), then starts the wandb run: a failing startup check leaves no wandb
+run behind.
 
 `brax_ued.py` uses brax's PPO pieces with the mujoco_playground recipe
 (networks, running obs normalizer, `compute_ppo_loss`, GAE, 20-step unrolls,
@@ -59,7 +64,11 @@ levels.
     tracker's mean displacement is ~0.43 of it on Spot, ~0.56 on Go1/Go2.
   - Logged: `terrain_cl/row_mean`, `/row_p10`, `/row_p90` (rows the
     iteration ran), `/promote_frac`, `/demote_frac`, `/top_reset_frac`,
-    plus the level composition.
+    plus the level composition; per-lane rows and moves go to the
+    [curriculum trace](#curriculum-trace).
+- `mode=cl_yoked` / `cl_matched` / `cl_static` / `cl_scheduled`:
+  Terrain-CL's lanes with rows chosen without the student's results;
+  diagnostic controls, see [Terrain-CL controls](#terrain-cl-controls).
 - `mode=accel`: replay iterations (`replay_prob`, once the buffer holds
   `num_lanes` levels) train on rank+staleness-prioritized buffer levels,
   refresh their scores and queue their mutations; explore iterations do not
@@ -133,7 +142,11 @@ levels.
       every pair of its window of 32 levels, one level per rollout; one
       iteration here trains 256); staleness outside the mix.
     - Logged: `novelty_mean` (the iteration's levels), `gmm_components`,
-      `gmm_silhouette` (the latest fit).
+      `gmm_silhouette` (the latest fit); the curriculum trace keeps each
+      lane's `lane_novelty`.
+    - Training states keep the window and its GMM; a fork that changes a
+      `novelty_*` setting rebuilds the curriculum
+      ([Training states](#training-states)).
   - Logged: `buffer_roughness_mean`/`_p90`, `buffer_score_roughness_spearman`
     (rank correlation of level score vs roughness), `children_roughness`,
     `train_success`, `learnability_mean`.
@@ -152,13 +165,19 @@ levels.
   original: the buffer persists with rank/staleness replay and explore
   iterations do not train, where SFL periodically rebuilds a top-K buffer
   from a large random pool and trains on a buffer/random mix.
-- `robot=go1|barkour|spot|go2`: a Playground quadruped instead of Wojtek,
+- `robot=go1|barkour|spot|go2|lite3|anymal_c`: a Playground quadruped instead of Wojtek,
   see [Playground robots](robots.md).
 - Eval every `eval_every` iterations: deterministic policy on `eval_levels`
-  fresh uniform levels (2 episodes each, in chunks of at most `tiles²`
+  fixed uniform draws (2 episodes each, in chunks of at most `tiles²`
   levels) at difficulties 0.25/0.5/0.75/1.0 — `eval/d<d>/success_rate` (no
   fall and >= `min_travel` m from spawn), fall rate, travel, forward vs
   commanded speed.
+- On iterations with PPO updates, wandb logs the mean of each Brax loss
+  diagnostic over minibatches, epochs and unrolls under `ppo/` for the
+  primary student and `antag_ppo/` for the PAIRED antagonist. These include
+  `policy_loss`, `v_loss`, `entropy_loss`, `total_loss`, `kl_mean` and the
+  policy distribution statistics. The PPO loss excludes BC. Explore
+  iterations omit these keys.
 - Curriculum composition (`level_space=param` only), every iteration over
   the levels the student ran on (replayed, explored or PAIRED-generated):
   `level/<param>` = mean physical value (`ParamSpace.physical`, robot
@@ -177,6 +196,335 @@ levels.
   `pad_radius`, height scale, level grid, tiles, gap); the error names the
   `just build-accel-arena arena...` command for it. Training and the
   builder read the same `arena` group, so the default needs no override.
+
+## Terrain-CL controls
+
+Four diagnostic controls of `terrain_cl`, not benchmark methods
+(`training/controls.py`). Each keeps Terrain-CL's structure and changes
+only how a lane's row is chosen, never from the student's results; each is
+compared with `terrain_cl` at equal `num_timesteps`.
+
+- Kept from Terrain-CL: one fixed column per lane, rows `0..10`, a lane's
+  level = `space.shrink(column, row / 10)`, a PPO update every iteration
+  (`replay` = 1, so `student_train_steps` = `env_steps`, as on
+  `terrain_cl`). `cl_yoked` instead trains where its donor trained (see
+  Donor below), which on a Terrain-CL donor is every iteration.
+
+| `mode=` | columns | rows at iteration t | holds fixed | removes |
+|---|---|---|---|---|
+| `cl_yoked` | the donor's | the donor's `rows[t]`, lane for lane; the lanes run the donor's `levels[t]` as stored, bit for bit (noise seeds included), and train when the donor's `replay[t]` is 1 | the donor's level sequence and train/explore pattern; only the student differs (network init, env and action noise, from `seed`) | this student's feedback |
+| `cl_matched` | the donor's | the donor's `rows[t]` permuted across lanes, a fresh permutation every iteration | the donor's per-iteration row histogram | the lane-level assignment: a lane's row is unrelated to its history |
+| `cl_static` | the donor's | each lane i.i.d. from `q(r) = mean_t q_t(r)`, `q_t` = the donor's row histogram of iteration t, over the donor's first T iterations (T = this run's); redrawn every iteration | the overall difficulty mix | time structure |
+| `cl_scheduled` | its own uniform draw, made as `terrain_cl` makes it (the same seed draws the same columns) | `10 x d(t)` stochastically rounded per lane (up with probability its fractional part), `d(t) = schedule_start + (schedule_end - schedule_start) x progress`, `progress` = fraction of `num_timesteps` done before iteration t: the mean row follows `10 d(t)` on the row grid | a fixed, feedback-free pace | Terrain-CL's pacing and feedback; needs no donor |
+
+- Donor: `mode.donor` = a run's `<run>.curriculum.npz`
+  ([curriculum trace](#curriculum-trace)), normally a `terrain_cl` run; a
+  control's trace has columns and rows too and can serve as one.
+  `cl_yoked` also takes a trace without rows (any curriculum): it replays
+  both the donor's `levels[t]` and its train/explore pattern (no PPO
+  update where `replay[t]` is 0, e.g. ACCEL/PLR explore iterations), so
+  its `student_train_steps` equal the donor's; it logs and traces no rows.
+  The other three controls train every iteration.
+- A donor longer than the run: all three donor controls use the donor's
+  first T iterations only (T = the iterations this run executes), Static's
+  histogram included. Yoked and Matched consume exactly those iterations,
+  so the three describe the same stretch of the donor: what a Terrain-CL
+  run of this budget went through. `load_donor` prints a note naming both
+  iteration counts.
+- Startup checks (`check_config`, then `load_donor` in `build`, before any
+  env and before the wandb run), each naming the fix:
+  - a donor mode without `mode.donor`; `mode.donor` on any other
+    curriculum; `schedule_start` / `schedule_end` outside `[0, 1]`;
+  - a missing donor file, or one `load_trace` refuses; `replay` flags
+    other than 0 and 1; a recorded `robot` that is not a mapping, or whose
+    `name` is not a robot or whose `scale` is invalid (the path and the
+    key named);
+  - the donor's recorded config differs from the run's in what renders a
+    genome or sizes an iteration (`controls.donor_clashes`):
+    `robot.name`, the effective robot scale (`robot.scale`, else the
+    robot's own), `level_space.kind`, the genome shape, any `arena.*`
+    field, `num_lanes`, `envs_per_lane`, or the resolved steps per level;
+  - `cl_matched` / `cl_static` on a donor without rows; donor rows outside
+    `0..10`;
+  - the donor holds fewer iterations than the run executes
+    (`ceil(num_timesteps / env steps per iteration)`, `training/budget.py`).
+  - Free to differ: the student side (`ppo`, `network`,
+    `mode.student_entropy_coef`, `seed`) and ACCEL's mutation strength
+    (`level_space.n_edits`, `edit_scale`), which no control uses.
+- Seeds: a `cl_yoked` run at its donor's `seed` reproduces the donor's
+  student: the curriculum's numpy rng does not feed it, so the jax key
+  stream, the policy and the lane outcomes equal the donor's. On a
+  Terrain-CL donor with the same student and eval settings every logged
+  training and eval value does too (Terrain-CL's move stats aside); on a
+  buffered donor (ACCEL, PLR, PAIRED+Evo) the buffer metrics are absent or
+  differ, since Yoked keeps no buffer. That is a determinism check (the CPU
+  smoke test holds it exactly on a Terrain-CL donor), not an error; for the
+  experiment the seeds must differ
+  (`slurm/brax_ued.sbatch` shifts the donor's seed,
+  [slurm.md](slurm.md#task-layout)).
+- Logged: `terrain_cl/row_mean`, `/row_p10`, `/row_p90` of the rows run, as
+  Terrain-CL, so its curves and the composition figures cover the
+  controls; no move stats.
+- Trace: `columns` and `rows`, no move masks: a control decides no moves,
+  and all-false masks would break Terrain-CL's row/move invariant. The
+  loader still refuses a trace whose recorded `mode.curriculum` is
+  `terrain_cl` without its moves.
+
+## Training states
+
+With `checkpoint_dir` set, `state_fractions=[0.25,0.5,0.75]` saves three
+full states by default. Each target rounds up to the first completed
+iteration reaching that fraction of `num_timesteps`. Targets in the same
+iteration produce one file. Use `state_fractions=[]` to disable them.
+Each file is published atomically after the iteration's updates, evaluation,
+snapshot and log row under
+`<checkpoint_dir>/<name>.states/<invocation>/iteration-<completed>.state`.
+The zero-padded number is also the next zero-based iteration. The printed
+path identifies the exact restart point.
+
+```bash
+just train mode=terrain_cl name=parent checkpoint_dir=artifacts/checkpoints
+# STATE is a trusted .state file printed by the run above.
+just train mode=terrain_cl name=parent checkpoint_dir=artifacts/checkpoints "resume=$STATE"
+just train mode=cl_yoked name=parent_fork_yoked checkpoint_dir=artifacts/checkpoints "fork_from=$STATE" \
+  mode.donor=artifacts/checkpoints/parent.curriculum.npz
+just train mode=terrain_cl name=parent_fork_lower_lr checkpoint_dir=artifacts/checkpoints "fork_from=$STATE" \
+  ppo.learning_rate=0.0001
+```
+
+- **Restart.** `resume` continues the saved configuration, including its
+  name, seed, evaluation and save schedules. Only `checkpoint_dir` and
+  `export_dir` may change. The two state-file options describe the current
+  invocation. Supply at most one. A mismatch lists each differing key and
+  its saved and requested values before the training environment is built.
+  A restart warns when the known revisions differ or when either the
+  saved or current working tree has uncommitted changes. The CPU acceptance tests compare the uninterrupted and restarted
+  policy bytes, trace measurements and non-timing wandb rows exactly.
+- **Fork.** `fork_from` requires the parent's seed, a distinct run name and
+  budget remaining after the saved iteration. Names ending in `_seed<k>`
+  are reserved for independent runs and fail at fork startup. Use
+  `<parent>_fork_<intervention>`, e.g. `ued_go1_terrain_cl_seed2_fork_lower_lr`.
+  Evaluate it as `<fork name>_final_eval`, keeping the intervention suffix.
+  The paper loader matches only `<prefix>_<method>_seed<k>_final_eval`.
+  Both students keep their policy, value function, Adam moments and
+  observation normalizer when the target needs them. A single-student
+  target continues the PAIRED protagonist. The random streams, counters,
+  summary window and trace prefix carry over. Trace metadata `fork`
+  records the next iteration, source state path and parent name.
+- **Curriculum continuity.** A student-side change (`ppo.*`,
+  `mode.student_entropy_coef`, or the BC settings) keeps the parent's
+  lanes, buffer with scores, returns, novelty and lineage, queued
+  children, CENIE's coverage window and GMM, and PAIRED adversary. The following differences rebuild the curriculum
+  from the saved random streams at the saved iteration:
+  - A different `mode.curriculum`.
+  - For ACCEL, PLR and PAIRED+Evo, a change to `mode.replay_prob`,
+    `buffer_size`, `score` or `novelty_coef`, and with CENIE on
+    (`novelty_coef` > 0) `novelty_window`, `novelty_pairs` or
+    `novelty_components`. A state saved before these fields existed counts
+    as `novelty_coef` 0. For ACCEL and PAIRED+Evo this also includes
+    `mode.mutation`, `generator`, `grow_max` for grow mutations,
+    `generator_scale` for the easy generator, or `level_space.n_edits`
+    and `level_space.edit_scale`.
+  - For DR-Easy, `mode.generator_scale`. For learned PAIRED,
+    `mode.latent_dim`, `gen_learning_rate` or `gen_entropy_coef`.
+  - For donor controls, `mode.donor`. For Scheduled, `mode.schedule_start`
+    or `mode.schedule_end`.
+  - All other compatible differences keep the curriculum. Controls use the
+    absolute iteration and the requested budget for their time schedule
+    or row histogram. Yoked reloads the donor from its saved absolute path
+    and checks its SHA-256 digest. Matched and Static retain the donor's
+    columns and rows in the state.
+- **Compatibility.** Robot configuration, network, arena, level-space kind,
+  lane count, envs per lane and level length must match. A single-student
+  state lacks the antagonist required by PAIRED. Enabling tracing requires
+  a saved trace prefix.
+- **Outputs.** Each invocation starts a new wandb run under `name`.
+  Its wandb step is the absolute iteration.
+  Continued traces record the full level and outcome
+  history. Fields belonging to only one regime, or with different fixed
+  columns/eval levels, appear under `segment_0/`, `segment_1/`, etc.
+  `load_trace(...).segments` exposes each segment's start iteration,
+  configuration (`meta`) and those fields. Groups with common coverage
+  keep their ordinary trace keys. Snapshot paths identify the policies
+  from each invocation. Keep earlier snapshot files when copying a state.
+  Restart resolves saved references from the original absolute checkpoint
+  directory and rewrites them relative to the new output. When moving a
+  checkpoint tree, keep the old snapshot paths reachable (for example via
+  a mount or symlink).
+- **Files.** A full state is a Python pickle containing the training
+  objects. Load trusted state files with the same code and package
+  versions. Final `.pkl` and intermediate `.snapshot` files contain
+  inference parameters.
+
+Estimated combined size in decimal MB for the three default saves, single
+ACCEL student, default network, 256 lanes, trace on, 512 eval levels. The
+estimate uses serialized prefixes with a full 4,000-level buffer and 256
+queued children at every save. Smaller buffers and empty queues use less.
+
+| run | completed iterations at saves | ACCEL `param` | ACCEL `grid` | Yoked donor references, all three saves¹ | Grid donor level copies avoided² |
+|---|---|---:|---:|---:|---:|
+| Wojtek, 300M | 31, 62, 92 | 24 MB | 109 MB | <0.003 MB | 128 MB |
+| Go1, 1B | 102, 204, 306 | 43 MB | 268 MB | <0.003 MB | 423 MB |
+
+¹ Donor input only, for paths under 800 bytes. Each state stores a path
+and SHA-256 digest. The student's parameters and its own trace prefix
+still contribute to total Yoked state size.
+² Three copies of the full donor levels at 123 or 407 iterations × 256
+lanes × 169 grid values × 8 bytes.
+
+Each student contributes roughly three policy checkpoints of data per save
+(parameters and two Adam moments). A full grid buffer contains 5.4 MB of
+genomes per save, plus IDs, scores, returns and timestamps. Each saved
+trace includes that iteration's entire prefix. PAIRED stores the second
+student and, in learned PAIRED, the generator and its optimizer. CENIE
+stores its window (`novelty_window` x `novelty_pairs` float32 pairs of the
+actor observation and action) and its GMM.
+
+## Policy snapshots
+
+A run with `checkpoint_dir` can save the inference policy at in-training
+evals. PAIRED saves the protagonist. For snapshot `k`, resolve
+`trace.snapshot_path[k]` against the final checkpoint's parent directory.
+The wandb and trace config also record `snapshot_dir`, the directory for
+this training invocation, relative to the same parent. For example, with
+`name=batch/run`, the parent is `<checkpoint_dir>/batch/` and
+`snapshot_dir` is `run.snapshots/<run-id>/`. Each policy file
+(`run_snapshot_<iteration>.snapshot`, a Brax pickle) becomes visible
+after its matching `.robot.yaml` is in place.
+
+`num_snapshots` defaults to 10. Zero disables snapshots. For T iterations
+and S = min(T, num_snapshots), target j (1 through S) is the zero-based
+iteration `ceil(j*T/S) - 1`. Save at the first evaluated iteration at or
+after each target. Evals run at iteration 0, every `eval_every`
+iterations, and on the final iteration. Targets that land on the same
+eval produce one snapshot. For example, with 7 iterations, 3 targets and
+`eval_every=4`, targets 2, 4 and 6 yield snapshots at 4 and 6. The final
+scheduled snapshot equals the final policy.
+
+A snapshot I/O failure logs a warning and training continues. The trace
+indexes only successfully saved policies. Reusing a run name preserves
+earlier snapshots. Use separate names for concurrent runs so their final
+checkpoints and traces stay distinct. A published snapshot can be scored
+before the final trace exists. See [evaluating a snapshot](evaluation.md#evaluating-a-snapshot).
+
+## Curriculum trace
+
+Every run with a `checkpoint_dir` (and `curriculum_trace=true`, the default)
+writes `<checkpoint_dir>/<name>.curriculum.npz` beside the checkpoint: which
+level each lane ran at each iteration, what it achieved there, for
+Terrain-CL and its controls each lane's column and row, and for Terrain-CL
+each lane's move (`training/trace.py`).
+
+- Recorded in `train()` from `run_iteration`'s output before
+  `iteration_log` reduces it to the wandb row; the recorder only copies, so
+  the rng, the key stream and every wandb value except the wall-clock ones
+  (`elapsed_s`, `steps_per_sec`) are the same with it off.
+- A checkpoint's trace is always its own run's or absent: saving a
+  checkpoint first deletes the `.curriculum.npz` beside it, and a run with
+  `curriculum_trace=false` (or one that recorded nothing) leaves none. This
+  holds for runs one after another: concurrent runs must not share a
+  `name` and `checkpoint_dir`, since their checkpoint and sidecars
+  (`.robot.yaml`, `.train.yaml`, `.curriculum.npz`) would interleave.
+- Written to a temporary file beside the checkpoint, then renamed into place
+  with the mode an ordinary file creation gets (umask): an interrupted save
+  leaves the previous file (or none), never a partial one. A run killed
+  before its final checkpoint writes no trace. An I/O error writing the
+  trace logs a warning. The saved final policy and summary remain usable.
+- Read it with `training.trace.load_trace(path)`: a frozen
+  `CurriculumTrace`, every array read-only, `eval` a read-only mapping,
+  `config` read-only all the way down (objects as mappings, lists as
+  tuples). `trace_path(checkpoint)` names the file beside a `.pkl`.
+- `load_trace` reads only the members below and refuses, naming the path
+  and field, missing required arrays, partial optional groups, moves
+  without rows, and a `terrain_cl` trace without moves. Genome arrays
+  (`levels`, `columns`, `eval_levels`) require float64. Field shapes and
+  dtype kinds must agree with the table. Invalid layouts raise ValueError,
+  or TypeError when `meta` is not a JSON object.
+
+In the table, T counts training iterations, L is `num_lanes`, E counts
+all in-training evals, V counts evals with recorded episodes, and K counts
+saved snapshots.
+
+| array | shape | meaning |
+|---|---|---|
+| `levels` | (T, L, *space.shape) float64 | the genomes passed to `run_levels`, lane i on tile i. Exact: `ParamSpace` seeds a level's noise from `int(level[-1] * 2**31)`. PAIRED's float32 `grid` genomes are stored upcast, which renders the same |
+| `replay` | (T,) | 1 when the student's PPO updated on the iteration |
+| `env_steps` | (T,) | cumulative `env_steps` after the iteration |
+| `lane_success`, `lane_travel`, `lane_cmd_distance`, `lane_episode_return`, `regret`, `score`, `lane_roughness` | (T, L) float64 | per-lane outputs of `run_levels` and the curriculum: success fraction, mean travel (m), mean commanded distance (m), mean first-episode return, mean positive GAE regret, the curriculum's level score (PAIRED regret on `paired*`, learning progress on `lp`), mean abs height (m). Protagonist values on PAIRED |
+| `columns` | (L, *space.shape) float64 | Terrain-CL and its controls only: each lane's column genome |
+| `rows` | (T, L) int | Terrain-CL and its controls only: the row each lane ran |
+| `promote`, `demote`, `top_reset` | (T, L) bool | Terrain-CL only: the move decided after iteration t (`terrain_cl.LaneMoves`) |
+| `eval_iteration`, `eval_env_steps` | (E,) | iteration and `env_steps` of each in-training `evaluate()` |
+| `eval_names`, `eval_values` | (M,) str, (E, M) | one column per aggregate metric returned by any eval (`CurriculumTrace.eval[name]` has shape (E,)). An eval that omitted the metric has NaN in that column |
+| `lane_fall_rate` | (T, L) float | fraction of envs in the lane with at least one fall during the iteration, protagonist on PAIRED |
+| `lane_level_id`, `lane_parent_id`, `lane_origin` | (T, L) int64, int64, uint8 | buffered curricula only. A new level gets a run-unique ID on first exploration, even if immediately evicted. Its parent is the level mutated, or −1 for a fresh draw. A replay retains both IDs. Origin describes this visit (0 fresh, 1 replay, 2 child) |
+| `lane_prot_mean_return`, `lane_antag_max_return` | (T, L) float | PAIRED only. Mean protagonist and maximum antagonist cumulative rollout return across the lane's envs. `max(antagonist max − protagonist mean, 0)` reproduces `score` |
+| `lane_antag_success`, `lane_antag_travel` | (T, L) float | PAIRED only. Antagonist's success fraction and mean travel (m) |
+| `lane_novelty` | (T, L) float | CENIE (`mode.novelty_coef` > 0) only. Each level's novelty on this visit, the negative mean log-likelihood of its pairs under the coverage GMM |
+| `eval_difficulties`, `eval_levels` | (D,) float, (D, N, *space.shape) float64 | difficulties and ordered eval genomes, saved once. N = `eval_levels` in the config |
+| `eval_episode_iteration` | (V,) int | training iteration of each row of `eval_fell` and `eval_travel`. Match its value to `eval_iteration` for aggregate metrics or `snapshot_iteration` for a policy |
+| `eval_fell`, `eval_travel` | (V, D, N, 2) bool, float | whether each episode fell and its final displacement in metres. Success uses the robot-scaled minimum travel and a fall-free episode |
+| `snapshot_iteration`, `snapshot_env_steps` | (K,) int | zero-based iteration and cumulative protagonist env steps for each saved snapshot |
+| `snapshot_path` | (K,) Unicode | policy filename including its invocation directory, relative to the final checkpoint's parent |
+| `meta` | () str | wandb's training config as JSON, including this invocation's `snapshot_dir` relative to the final checkpoint's parent (null when disabled). Its `provenance` object records `git_commit`, `git_dirty`, resolved physics `backend`, JAX `device` and `device_kind`, and `versions` for `jax`, `mujoco`, `mujoco-mjx`, `warp-lang` and `brax` |
+
+The loader also accepts traces without the falls, lineage, antagonist,
+novelty, episode or snapshot groups. Their attributes are `None` when
+absent.
+In older traces with episode arrays and no `eval_episode_iteration`, the
+rows follow `eval_iteration`. These traces may also record snapshot
+iterations and step counts without `snapshot_path`. The loader returns
+`None` for each absent field. The same donor checks apply to all layouts.
+Training logs a startup warning and records null `git_commit` and
+`git_dirty` when it cannot obtain a revision from the archive stamp or
+checkout. An unavailable package version is also recorded as null.
+
+Each in-training eval redraws the genomes from NumPy seed 1234. With the
+same level space, robot, terrain settings and number of levels, index
+`[difficulty, level]` identifies the same terrain across evals, curricula
+and run seeds. Each difficulty consumes a separate draw. The recorder
+checks the difficulties and ordered genomes against the first eval. If
+they change, it warns once and skips that eval's episode rows. The
+aggregate metrics still cover every eval, and later matching evals
+contribute episodes again. The CPU smoke test
+compares stored genomes across two training seeds. Episode reset keys
+come from the run's advancing JAX key stream, so the shared unit for
+paired comparisons is the level.
+
+Terrain-CL invariants (held in `tests/training/test_trace.py` and the CPU
+smoke run):
+
+- `levels[t] == space.shrink(columns, rows[t] / TOP_ROW)` (also on every
+  control with rows: `tests/training/test_controls.py`).
+- `rows[t+1] == max(rows[t] + promote[t] - demote[t], 0)` on every lane
+  where `top_reset[t]` is false; a `top_reset` lane went to a uniformly
+  random row.
+- `terrain_cl/row_mean` of iteration t = `rows[t].mean()`, `promote_frac`
+  = `promote[t].mean()`.
+
+Size (uncompressed; `savez_compressed` barely shrinks random genomes),
+T = ceil(`num_timesteps` / (`num_lanes` x `envs_per_lane` x resolved
+`level_steps`)) (the loop runs until `env_steps` reaches the budget):
+`levels` dominates at T x L x genome x 8 bytes.
+
+| run | T | `param` (9 genes) | `grid` (13² = 169 genes) |
+|---|---|---|---|
+| Wojtek, 300M steps | 123 | ~2 MB + ~2 MB lane arrays | ~43 MB + ~2 MB |
+| Go1 / Go2 / Barkour, 1B steps | 407 | ~8 MB + ~6 MB | ~141 MB + ~6 MB |
+| Spot, 1B steps (780-step levels) | 157 | ~3 MB + ~2 MB | ~54 MB + ~2 MB |
+
+Additional storage at default network size, 256 lanes, 512 eval levels per
+difficulty and `eval_every=10` (decimal MB, trace arrays before compression):
+
+| run | evals | 10 policy files | eval genomes and episodes, param / grid | lineage, buffered modes |
+|---|---:|---:|---:|---:|
+| Wojtek, 300M | 14 | 16.2 MB | 0.43 / 3.06 MB | 0.54 MB |
+| Go1, 1B | 42 | 17.4 MB | 1.01 / 3.63 MB | 1.77 MB |
+
+The estimates include one float64 genome per eval level, one bool and one
+float32 per eval episode, and 17 bytes per buffered lane/iteration. Each
+policy also has a small YAML robot record. Fall rates add four bytes per
+lane/iteration. PAIRED stores the four additional lane outcome arrays.
 
 ## PAIRED
 

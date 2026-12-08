@@ -3,7 +3,7 @@
 Quadruped UED Benchmark: Unsupervised Environment Design (UED) for quadruped
 locomotion on procedural terrain. A brax-PPO student trains against a
 curriculum that generates, replays or edits heightfield levels. 15 curricula
-(`conf/mode/`) x 5 robots (`conf/robot/`), every level of an iteration on its
+(`conf/mode/`) x 6 robots (`conf/robot/`), every level of an iteration on its
 own tile of one shared MJX heightfield. Commands to reproduce the paper:
 [README](../README.md#reproduce-the-paper).
 
@@ -48,6 +48,18 @@ flowchart LR
 | `paired_bi` | PAIRED + BiBC (both directions) | Mediratta et al. 2023 |
 | `paired_evo` | ACCEL's buffer and mutation scored by PAIRED regret, two students | PAIRED regret + ACCEL editing |
 
+Diagnostic controls of Terrain-CL, not benchmark methods: Terrain-CL's
+lanes with the rows chosen without the student's results, to separate what
+of Terrain-CL's result comes from its difficulty mix, its pacing and its
+feedback ([training.md](training.md#terrain-cl-controls)).
+
+| `mode=` | rows at iteration t | keeps | removes |
+|---|---|---|---|
+| `cl_static` | i.i.d. from a donor Terrain-CL run's time-aggregated row histogram | the difficulty mix | pacing, feedback |
+| `cl_scheduled` | `10 x d(t)` stochastically rounded, `d` linear in training progress | a fixed pacing | Terrain-CL's pacing, feedback |
+| `cl_matched` | the donor's rows of iteration t, permuted across lanes | the donor's pacing | per-lane feedback |
+| `cl_yoked` | the donor's rows of iteration t, lane for lane (its exact levels) | the donor's level sequence | this student's feedback |
+
 - Level score: positive value loss = mean positive GAE advantage of a lane
   (`plr`, `accel`, `accel_grow`); learnability (`sfl`, `accel_sfl`);
   learning progress (`accel_lp`); PAIRED regret (`paired*`). The `dr*`
@@ -67,10 +79,11 @@ flowchart LR
 | `barkour` | Google Barkour vB (Playground) | 2.5 | none |
 | `spot` | Boston Dynamics Spot (Playground) | 4.3 | none |
 | `go2` | Unitree Go2 (Go1's env on the menagerie model) | 2.7 | Go1's |
+| `lite3` | Deep Robotics Lite3 (Go1 joystick on the official MJCF) | 3.4 | Go1's |
+| `anymal_c` | ANYbotics ANYmal C (Go1 joystick on Menagerie's MJX model) | 5.5 | Go1's |
 
 - `SCALE` = standing trunk height / Wojtek's 0.10 m; scales arena lengths,
-  level lengths, commands and `min_travel` (slopes do not scale). Spot's
-  levels are 780 steps, not 300: [robots.md](robots.md).
+  level lengths, commands and `min_travel` (slopes do not scale). Lite3 levels run for 420 steps, ANYmal C levels for 660 and Spot levels for 780. See [robots.md](robots.md).
 - Details: [robots.md](robots.md).
 
 ## Export
@@ -98,7 +111,7 @@ flowchart LR
 Computed by `eval_brax.py`.
 
 - **Success**: no fall and >= `min_travel` (1 m x `SCALE`) from spawn after
-  300 steps (6 s; Spot 780, 15.6 s); deterministic policy, no physics DR.
+  300 steps (6 s; Lite3 420, 8.4 s; ANYmal C 660, 13.2 s; Spot 780, 15.6 s); deterministic policy, no physics DR.
 - **Sets**: `param/uniform` (2048 levels from the full box, headline),
   `random/d<d>` (difficulty 0.25/0.5/0.75/1.0), `suite/*` (28 held-out
   structured terrains), `flat`, `axis/<feature>` capability ramps.
@@ -146,7 +159,7 @@ src/
     warp.py          warp backend memory checks and graph cache
   robots/
     terrain.py       TerrainRobot: arena scene, spawn, fall, scan, commands
-    go1.py barkour.py spot.py go2.py   one file per Playground robot
+    go1.py barkour.py spot.py go2.py lite3.py anymal_c.py   one file per Playground robot
     registry.py      TERRAIN_ROBOTS: robot name -> class
     scale.py         robot_scale, pd_gains, hfield_config, min_travel (robot.* overrides)
   hfield/            heightfield levels  (see levels.md)
@@ -161,12 +174,14 @@ src/
     context.py       TrainContext (everything build makes), KeyStream
     build.py         build a TrainContext from TrainConfig, check_config
     iteration.py     run_levels: one outer iteration over the lanes
-    curricula.py     DR / Terrain-CL / ACCEL / PLR / PAIRED / PAIRED+Evo iterations
+    curricula.py     DR / Terrain-CL / its controls / ACCEL / PLR / PAIRED / PAIRED+Evo iterations
     buffer.py        LevelBuffer (rank + staleness replay)
     progress.py      learning progress scoring (accel_lp)
     novelty.py       CENIE state-action coverage and novelty (accel_cenie)
     gmm.py           diagonal GMM: k-means++, EM, silhouette selection
     terrain_cl.py    Terrain-CL curriculum
+    controls.py      Terrain-CL's controls: row rules, donor checks
+    budget.py        env steps per iteration, iterations per run
     adversary.py     PAIRED adversary (single-step PPO on regret)
     generator.py     LevelGenerator network (PAIRED adversary policy)
     paired.py        PAIRED regret, student BC KL, BC weights
@@ -174,6 +189,7 @@ src/
     metrics.py       level composition of the levels trained on
     train.py         the train loop: wandb, logging, checkpoint
     summary.py       final training metrics beside the checkpoint
+    trace.py         the curriculum trace beside the checkpoint
   export/            checkpoint + config -> ONNX policy + deployment README
     contract.py      obs layout, joints, gains, commands, built from the env
     onnx_graph.py    the deterministic actor as an ONNX graph

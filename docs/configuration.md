@@ -21,7 +21,7 @@ python src/scripts/brax_ued.py --cfg job mode=dr name=x   # print the composed c
   jax work. `???` in YAML = required on the command line.
 - **Record**: `hydra.job.chdir: false`; `hydra.run.dir` is
   `artifacts/hydra/${run_name:}` (train / eval / sim2sim; a missing
-  `name=` fails with "name is required ... pass name=<run name>") or
+  training or sim2sim `name=` fails with "name is required ... pass name=<run name>") or
   `artifacts/hydra/<entry point>/<timestamp>`; its `.hydra/config.yaml` is the
   composed config of the run. Checkpoint / eval / video paths are the
   config's own (`checkpoint_dir`, `out_dir`, `out`), relative to the launch
@@ -61,6 +61,8 @@ python src/scripts/brax_ued.py --cfg job mode=dr name=x   # print the composed c
 | `barkour` | `barkour` — Barkour vB |
 | `spot` | `spot` — Spot |
 | `go2` | `go2` — Unitree Go2 (Go1's env on the Go2 model) |
+| `lite3` | Deep Robotics Lite3 (Go1 joystick) |
+| `anymal_c` | ANYbotics ANYmal C (Go1 joystick) |
 
 | field | default | meaning |
 |---|---|---|
@@ -80,6 +82,8 @@ reads them: [robots.md](robots.md#overrides-gains-and-scale).
 | wojtek | — | — | — | 1.0 | 1.0 | 300 |
 | go1 | 35 | 0 | 0.5 | 2.5 | 2.5 | 300 |
 | go2 | 100 | 0.707 | 2.828 | 2.7 | 2.7 | 300 |
+| lite3 | 100 | 2.5 | 0 | 3.4 | 3.4 | 420 |
+| anymal_c | 200 | 15 / 15 / 4 | 0 | 5.5 | 5.5 | 660 |
 | barkour | 50 | 0.5 | 0.024 | 2.5 | 2.5 | 300 |
 | spot | 300 | 20 | 1 | 4.3 | 4.3 | 780 |
 
@@ -88,7 +92,7 @@ The robot's size (`robots.scale.robot_scale`: `robot.scale`, else
 arena, level lengths and commands; the success threshold is
 `robots.scale.min_travel` (`min_travel` x the size) and the steps per level
 `robots.scale.level_steps` (`level_steps` x the robot's `EPISODE_SCALE`:
-1, Spot 2.6), both at the defaults `min_travel=1.0`, `level_steps=300`.
+1, Lite3 1.4, ANYmal C 2.2, Spot 2.6), both at the defaults `min_travel=1.0`, `level_steps=300`.
 
 ### `mode/` — `ModeConfig` (train only, required)
 
@@ -112,10 +116,17 @@ each `mode/<option>.yaml` sets its switches.
 | `paired_uni` | `paired` | `bc: uni` |
 | `paired_bi` | `paired` | `bc: bi` |
 | `paired_evo` | `paired_evo` | — (`mode.bc=uni\|bi` for BC) |
+| `cl_yoked` | `cl_yoked` | — (`mode.donor` required) |
+| `cl_matched` | `cl_matched` | — (`mode.donor` required) |
+| `cl_static` | `cl_static` | — (`mode.donor` required) |
+| `cl_scheduled` | `cl_scheduled` | — (`mode.schedule_start` / `schedule_end`) |
+
+The four `cl_*` options are diagnostic controls of Terrain-CL, not
+benchmark methods ([training.md](training.md#terrain-cl-controls)).
 
 | field | default | meaning |
 |---|---|---|
-| `curriculum` | — | `dr` / `dr_easy` / `dr_mixed` / `terrain_cl` / `accel` / `plr` / `paired` / `paired_evo` ([training.md](training.md#trainer)) |
+| `curriculum` | — | `dr` / `dr_easy` / `dr_mixed` / `terrain_cl` / `accel` / `plr` / `paired` / `paired_evo` ([training.md](training.md#trainer)), or a Terrain-CL control `cl_yoked` / `cl_matched` / `cl_static` / `cl_scheduled` ([training.md](training.md#terrain-cl-controls)) |
 | `replay_prob` | `0.8` | ACCEL/PLR/PAIRED+Evo: replay probability once the buffer holds `num_lanes` levels |
 | `buffer_size` | `4000` | ACCEL/PLR/PAIRED+Evo: levels kept (highest score) |
 | `generator_scale` | `0.1` | easy generator: control points within this of flat (`dr_easy`, ACCEL explore) |
@@ -130,6 +141,9 @@ each `mode/<option>.yaml` sets its switches.
 | `bc` | `none` | PAIRED / PAIRED+Evo distillation: `none`, `uni` (protagonist <- antagonist), `bi` (also antagonist <- protagonist); other curricula fail on non-`none` |
 | `bc_coef` | `0.5` | weight of `KL(pi_teacher \|\| pi_student)` in the student loss |
 | `bc_every` | `1` | distil on iterations with `iteration % bc_every == 0` (>= 1) |
+| `donor` | `null` | `cl_yoked` / `cl_matched` / `cl_static`: path of the donor run's `<run>.curriculum.npz`, trained with this run's robot and scale, `level_space.kind`, `arena`, `num_lanes`, `envs_per_lane` and `level_steps` ([checks](training.md#terrain-cl-controls)); required there, refused (`null` only) on every other curriculum |
+| `schedule_start` | `0.0` | `cl_scheduled`: target difficulty `d` at the start of the budget, in `[0, 1]` |
+| `schedule_end` | `1.0` | `cl_scheduled`: `d` the schedule reaches at `num_timesteps`, in `[0, 1]` |
 | `novelty_coef` | `0.0` | CENIE: share of the novelty ranking in replay and eviction, in [0, 1]; buffered curricula only (`accel`, `plr`, `paired_evo`), 0 = off ([training.md](training.md#trainer)) |
 | `novelty_window` | `256` | CENIE: latest trained-on levels the coverage GMM is fit to (>= 1) |
 | `novelty_pairs` | `64` | CENIE: state-action pairs kept per level (>= 1) |
@@ -229,14 +243,19 @@ body; command-line overrides win. `template.yaml` is the starting point
 | `entity` / `project` | `""` / `wojtek-benchmark-iclr` | wandb |
 | `backend` | `auto` | physics: `auto` (warp on a GPU, jax on CPU; jax for the Playground robots) / `jax` / `warp` (refused for them) |
 | `seed` | `0` | |
-| `num_timesteps` | `300000000` | env steps (protagonist only for PAIRED) |
+| `num_timesteps` | `300000000` | env steps (protagonist only for PAIRED); ≥ 1, the run stops at the first iteration that reaches it |
 | `num_lanes` | `256` | levels per iteration, ≤ `arena.tiles²` |
 | `envs_per_lane` | `32` | envs per level |
-| `level_steps` | `300` | Wojtek's steps per iteration (Spot runs 2.6x: `robots.scale.level_steps`); the robot's count is a multiple of the 20-step unroll |
-| `eval_every` | `10` | iterations between in-training evals |
+| `level_steps` | `300` | Wojtek's steps per iteration (Lite3 runs 1.4x, ANYmal C 2.2x, Spot 2.6x: `robots.scale.level_steps`); the robot's count is a multiple of the 20-step unroll |
+| `eval_every` | `10` | iterations between in-training evals, starting at iteration 0. The final iteration also gets an eval |
 | `eval_levels` | `512` | uniform levels per eval difficulty |
 | `min_travel` | `1.0` | m (Wojtek units) from spawn for a success |
 | `checkpoint_dir` | `null` | no checkpoint when null; `train-export` requires it |
+| `state_fractions` | `[0.25, 0.5, 0.75]` | save full training states after crossing these fractions of `num_timesteps` in (0, 1]. An empty list disables state saves. Requires `checkpoint_dir` |
+| `resume` | `null` | path to a full training state. Restart the same run at its next iteration ([training.md](training.md#training-states)) |
+| `fork_from` | `null` | path to a full state for a fork under a new name and the parent seed. Student-side changes preserve the curriculum ([training.md](training.md#training-states)) |
+| `num_snapshots` | `10` | number of evenly spaced snapshot targets. Each moves forward to the first evaluated iteration at or after it, with one policy per distinct iteration. Zero disables snapshots |
+| `curriculum_trace` | `true` | write `<checkpoint_dir>/<name>.curriculum.npz`, the per-iteration, per-lane curriculum ([training.md](training.md#curriculum-trace)); nothing without a `checkpoint_dir` |
 | `export_dir` | `artifacts/export` | `train-export` writes `<export_dir>/<name>/` |
 | `tags` | `[]` | extra wandb tags (always: `brax-ued`, curriculum, robot) |
 | `ppo.*` | | brax PPO, see below |
@@ -259,7 +278,9 @@ A checkpoint (`<checkpoint_dir>/<name>.pkl`) is followed by
 `<name>.train.yaml`: means of the training metrics over the run's last 10
 iterations (the export README reads it), and `<name>.robot.yaml`: the robot
 it trained as (compiled gains, scale, success threshold), which eval and
-sim2sim check ([robots.md](robots.md#overrides-gains-and-scale)).
+sim2sim check ([robots.md](robots.md#overrides-gains-and-scale)). With
+`curriculum_trace`, also `<name>.curriculum.npz`: the run's curriculum
+history ([training.md](training.md#curriculum-trace)).
 
 ### `export.yaml` — `ExportConfig`
 
@@ -267,7 +288,7 @@ sim2sim check ([robots.md](robots.md#overrides-gains-and-scale)).
 
 | field | default | meaning |
 |---|---|---|
-| `checkpoint` | `???` | the `.pkl` of a run |
+| `checkpoint` | `???` | the final `.pkl` of a run |
 | `config` | `null` | a composed config YAML (a run's `.hydra/config.yaml`, an export's `config.yaml`) whose values replace the composed ones, except `checkpoint_dir`, `export_dir`; it holds the mode, so `mode=` is not needed with it |
 
 The training config comes from `policy=<name>`, from `config=`, or from
@@ -285,12 +306,13 @@ record's `backend` is the config value.
 
 | field | default | meaning |
 |---|---|---|
-| `checkpoint` | `???` | `brax_ued.py` `.pkl` params |
-| `name` | `???` | wandb run name; `<out_dir>/<name>.{json,npz}` |
+| `checkpoint` | `???` | final `.pkl` or intermediate `.snapshot` inference params |
+| `name` | derived from `checkpoint` | `<stem>_final_eval` for final policies and `<stem>_eval` for snapshots. Used for wandb and `<out_dir>/<name>.{json,npz}` |
 | `out_dir` | `???` | |
 | `entity` / `project` | `""` / `wojtek-benchmark-iclr` | |
 | `backend` | `auto` | score on the backend the run trained on |
 | `num_levels` | `2048` | levels per random set |
+| `difficulties` | `[0.0, 0.1, …, 1.0]` plus `0.25`, `0.75` | d of the `random/d<d>` sets, all on the same genomes |
 | `episodes` | `4` | per level per pass |
 | `suite_instances` | `64` | levels per suite cell, flat set, axis step |
 | `chunk_envs` | `4096` | envs per batch |
@@ -302,7 +324,7 @@ record's `backend` is the config value.
 
 ### `sim2sim.yaml` — `Sim2SimConfig`
 
-As `eval.yaml` minus `backend` (always jax: `CpuPhysics` steps the jax env's
+Requires an explicit `name`. As `eval.yaml` minus `backend` (always jax: `CpuPhysics` steps the jax env's
 data layout), `level_space` (always `param`), `alphas` and `tags`;
 `num_levels` `256`, `chunk_envs` `1024`.
 
@@ -340,7 +362,7 @@ data layout), `level_space` (always `param`), `alphas` and `tags`;
 
 | field | default | meaning |
 |---|---|---|
-| `prefixes.<robot>` (`wojtek`, `go1`, `barkour`, `spot`, `go2`) | `ued_<robot>` | run-name prefix per robot; a robot set to `null` is skipped |
+| `prefixes.<robot>` (`wojtek`, `go1`, `barkour`, `spot`, `go2`, `lite3`, `anymal_c`) | `ued_<robot>` (`null` for Lite3 and ANYmal C) | run-name prefix per robot; a robot set to `null` is skipped |
 | `eval_dir` | `null` | tables: dir of `eval_brax.py` outputs (required unless `dump_wandb`) |
 | `train_summaries` | `null` | tables: JSON from `dump_wandb`, for `compute.tex` |
 | `dump_wandb` | `null` | tables: write training summaries JSON, exit |
@@ -358,10 +380,15 @@ data layout), `level_space` (always `param`), `alphas` and `tags`;
 | `prefixes.<robot>` | `ued_<robot>` | run-name prefix per robot, as in `paper_tables`; a robot set to `null` is skipped |
 | `eval_dir` | `???` | dir of `eval_brax.py` outputs |
 | `pairs` | the paper's `[X, Y]` comparisons | P(X > Y) pairs for `named_pairs` and `poi.pdf`; a pair without runs of both is skipped, one that is not two different methods is refused |
+| `contrasts` | scheduled − static, matched − scheduled, yoked − matched, Terrain-CL − yoked, Terrain-CL − DR-easy and − DR-mixed | ordered method IDs `[X, Y]` for per-robot mean differences |
+| `contrast_metrics` | success and CVaR25 at d = 0.25 and 0.5, suite success, learning-curve AUC at both difficulties | run metric keys for Welch and equivalence tests |
+| `pairwise_metrics` | success at d = 0.25, 0.5, 1.0, CVaR25 and return at d = 0.5, suite and `param/uniform` success | metric keys of the all-pairs Welch + Holm tests, one family per robot and metric |
+| `margin` | `0.03` | positive half-width of the equivalence interval, in metric units |
+| `history` | `null` | optional JSON from `just paper-figures dump_history=FILE` for the AUC metrics |
 | `reps` | `10000` | bootstrap resamples for IQM / mean CIs (rliable's default is 50000; 10000 moves no CI end by more than 0.003) |
 | `poi_reps` | `2000` | bootstrap resamples for P(X > Y) CIs (rliable's README value) |
 | `seed` | `0` | numpy seed for the bootstraps |
-| `out` | `artifacts/paper/stats` | `stats.json`, `stats.tex`, `iqm.pdf`, `poi.pdf` |
+| `out` | `artifacts/paper/stats` | `stats.json`, `stats.tex`, `iqm.pdf`, `poi.pdf`, `contrasts.json`, `contrasts.tex` |
 
 ### `domination.yaml` — `DominationConfig`
 

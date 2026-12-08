@@ -14,11 +14,12 @@
 # task = mode_index * NSEEDS + seed offset over MODES (default "dr accel");
 # seed = SEED0 + offset (NSEEDS 3, SEED0 0: seeds 0-2). Size the array as
 # NSEEDS * number of modes. Assets (robot + accel arena) must already be
-# built; tasks start together and must not rebuild.
+# built; tasks start together and must not rebuild. The donor controls
+# (cl_yoked, cl_matched, cl_static) need their donor runs finished first.
 set -euo pipefail
 
 REPO="${REPO:-$HOME/workspace/ml-wojtek-ued}"
-PDW=/lustre/pd03/hpc-danbor2008-1756464546/jakgil6519/wojtek-ued
+PDW="${PDW:-/lustre/pd03/hpc-danbor2008-1756464546/jakgil6519/wojtek-ued}"
 WB_ENTITY=dominikgalus9-wroc-aw-university-of-science-and-technology
 WB_PROJECT="${WB_PROJECT:-wojtek-benchmark-iclr}"
 
@@ -65,12 +66,33 @@ OVERRIDES=("mode=$MODE" "level_space=$SPACE")
 if [[ "$VARIANT" == *-s* ]]; then
   OVERRIDES+=("mode.generator_scale=${VARIANT##*-s}")
 fi
-SEED=$((${SEED0:-0} + SLURM_ARRAY_TASK_ID % NSEEDS))
+OFFSET=$((SLURM_ARRAY_TASK_ID % NSEEDS))
+SEED=$((${SEED0:-0} + OFFSET))
 RUN="${PREFIX}_${ROBOT}_${VARIANT}_seed${SEED}"
+CKPT="$PDW/artifacts/brax_ued"
+# a donor control replays <PREFIX>_<ROBOT>_<DONOR_MODE>_seed<D>'s trace, D =
+# this task's seed shifted cyclically by DONOR_SHIFT within the array's
+# seeds: every donor serves one student, never one of its own seed
+case "$MODE" in
+cl_yoked | cl_matched | cl_static)
+  SHIFT="${DONOR_SHIFT:-1}"
+  if ((SHIFT % NSEEDS == 0)); then
+    echo "DONOR_SHIFT=$SHIFT with NSEEDS=$NSEEDS gives $MODE its donor's" \
+      "seed; pick a shift that is not a multiple of NSEEDS (NSEEDS >= 2)" >&2
+    exit 1
+  fi
+  DONOR_SEED=$((${SEED0:-0} + (OFFSET + SHIFT % NSEEDS + NSEEDS) % NSEEDS))
+  DONOR_RUN="${PREFIX}_${ROBOT}_${DONOR_MODE:-terrain_cl}_seed${DONOR_SEED}"
+  OVERRIDES+=("mode.donor=$CKPT/$DONOR_RUN.curriculum.npz")
+  ;;
+esac
+if [[ -n "${RESUME:-}" ]]; then
+  OVERRIDES+=("resume=$RESUME")
+fi
 echo "job ${SLURM_JOB_ID} task ${SLURM_ARRAY_TASK_ID} on ${SLURM_JOB_NODELIST}: $RUN"
 
 uv run --no-sync python "$SRC/scripts/brax_ued.py" "${OVERRIDES[@]}" \
   "name=$RUN" "seed=$SEED" "entity=$WB_ENTITY" "project=$WB_PROJECT" \
   "num_timesteps=${NUM_TIMESTEPS:-300000000}" \
-  "checkpoint_dir=$PDW/artifacts/brax_ued" "robot=$ROBOT" \
+  "checkpoint_dir=$CKPT" "robot=$ROBOT" \
   "${ROBOT_ARGS[@]}" "backend=${BACKEND:-auto}" "tags=[$TAG_LIST_CSV]"

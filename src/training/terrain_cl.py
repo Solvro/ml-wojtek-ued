@@ -20,9 +20,17 @@ class LaneOutcome(NamedTuple):
     cmd_distance: np.ndarray  # mean commanded planar distance (m)
 
 
+class LaneMoves(NamedTuple):
+    """Each lane's move after an iteration (bool per lane)."""
+
+    promote: np.ndarray
+    demote: np.ndarray
+    top_reset: np.ndarray  # promoted past TOP_ROW, sent to a random row
+
+
 def next_rows(
     rows: np.ndarray, outcome: LaneOutcome, rng: np.random.Generator
-) -> tuple[np.ndarray, dict[str, float]]:
+) -> tuple[np.ndarray, LaneMoves]:
     promote = outcome.success >= PROMOTE_SUCCESS
     demote = ~promote & (outcome.travel < DEMOTE_TRAVEL * outcome.cmd_distance)
     moved = rows + promote.astype(int) - demote.astype(int)
@@ -30,10 +38,14 @@ def next_rows(
     # legged_gym sends robots past the top row to a random one
     random_rows = rng.integers(0, TOP_ROW + 1, len(rows))
     new_rows = np.where(solved, random_rows, np.maximum(moved, 0))
-    return new_rows, {
-        "terrain_cl/promote_frac": float(promote.mean()),
-        "terrain_cl/demote_frac": float(demote.mean()),
-        "terrain_cl/top_reset_frac": float(solved.mean()),
+    return new_rows, LaneMoves(promote, demote, solved)
+
+
+def move_stats(moves: LaneMoves) -> dict[str, float]:
+    return {
+        "terrain_cl/promote_frac": float(moves.promote.mean()),
+        "terrain_cl/demote_frac": float(moves.demote.mean()),
+        "terrain_cl/top_reset_frac": float(moves.top_reset.mean()),
     }
 
 
@@ -56,13 +68,20 @@ class TerrainLanes:
         self.columns = space.uniform(rng, lanes)
         self.rows = rng.integers(0, MAX_INIT_ROW + 1, lanes)
 
+    def state(self) -> tuple[np.ndarray, np.ndarray]:
+        return self.columns, self.rows
+
+    def restore(self, state: tuple[np.ndarray, np.ndarray]) -> None:
+        self.columns, self.rows = state
+
     def levels(self) -> np.ndarray:
         return self.space.shrink(self.columns, self.rows / TOP_ROW)
 
     def advance(
         self, outcome: LaneOutcome, rng: np.random.Generator
-    ) -> dict[str, float]:
-        """Move every lane after its iteration; stats of the rows it ran."""
+    ) -> tuple[dict[str, float], LaneMoves]:
+        """Move every lane after its iteration: stats of the rows it ran
+        and of the moves, and the moves."""
         stats = row_stats(self.rows)
         self.rows, moves = next_rows(self.rows, outcome, rng)
-        return {**stats, **moves}
+        return {**stats, **move_stats(moves)}, moves

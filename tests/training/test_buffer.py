@@ -1,3 +1,5 @@
+import pickle
+
 import numpy as np
 import pytest
 
@@ -15,7 +17,7 @@ def filled(
     levels = np.arange(n, dtype=float)[:, None]
     returns = 10.0 * np.arange(n)
     novel = None if novelty is None else np.array(novelty)
-    buffer.add(levels, np.array(scores), 0, np.zeros(n), returns, novel)
+    buffer.add(levels, np.array(scores), 0, np.zeros(n), returns, novelty=novel)
     return buffer
 
 
@@ -98,3 +100,23 @@ def test_update_overwrites_novelty_only_when_given() -> None:
         np.array([1]), np.array([0.1]), 4, np.array([0.0]), np.array([-3.0])
     )
     np.testing.assert_array_equal(buffer.novelty, [1.0, -3.0])
+
+
+def test_cenie_eviction_keeps_ids_with_their_levels() -> None:
+    novelty = [0.0, 0.1, 0.2, 5.0]
+    buffer = filled([3.0, 2.0, 1.0, 0.0], 3, novelty, novelty_coef=0.5)
+    kept = np.concatenate(buffer.levels).astype(int)
+    np.testing.assert_array_equal(buffer.level_ids, kept)
+    np.testing.assert_array_equal(buffer.novelty, np.take(novelty, kept))
+    assert buffer.next_id == 4
+
+
+def test_a_buffer_saved_before_cenie_restores_without_novelty() -> None:
+    buffer = filled([2.0, 0.0, 1.0])
+    del buffer.novelty, buffer.novelty_coef
+    restored = pickle.loads(pickle.dumps(buffer))
+    assert restored.novelty_coef == 0.0
+    np.testing.assert_array_equal(restored.novelty, np.zeros(3))
+    np.testing.assert_array_equal(
+        restored.score_weights(), rank_weights(restored.scores, 0.3)
+    )

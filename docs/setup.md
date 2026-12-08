@@ -35,7 +35,8 @@ what the robot runs, so a drifting pair would change the shipped contract.
 `rliable == 1.2.0` (IQM, stratified bootstrap, probability of improvement,
 [results.md](results.md#paper-statistics)) is pinned exactly; it caps
 `arch < 8`, and `arch` 7.x fails to import on pandas 3, hence
-`pandas == 2.3.3`.
+`pandas == 2.3.3`. The Welch and equivalence tests use SciPy 1.17.1 on
+Python 3.11 and 1.18.0 on Python 3.12.
 
 Everything else (`brax`, `playground`, `equinox`, `distrax`, `optax`,
 `hydra-core`, `wandb`, `gymnasium`, `ml-collections`, `matplotlib`,
@@ -64,7 +65,7 @@ just build-accel-arena   # write the "accel" arena (scene/hfield/spec/lookup)
 `accel` terrain arena. See [environment.md](environment.md#assets) for what each
 file is and why they must sit next to the robot XML.
 
-The Playground robots (`go1`, `barkour`, `spot`, `go2`) also need
+The Playground robots (`go1`, `barkour`, `spot`, `go2`, `anymal_c`) also need
 `mujoco_menagerie` (meshes) at Playground's pinned commit, cloned into the
 venv:
 
@@ -73,7 +74,14 @@ uv run python -c "from mujoco_playground._src.mjx_env import \
 ensure_menagerie_exists; ensure_menagerie_exists()"
 ```
 
-On SLURM, `slurm/build_assets.sbatch` does all three in a frozen copy
+For `robot=lite3`, run `just fetch-lite3`. It checks out
+`Lite3/mjcf/` and the licence under the gitignored
+`assets/deep_robotics_model/`. The environment rewrites the MJCF in memory
+and reads the four visual meshes locally. The model is pinned to
+`d87167d022441480821c5b952781b51ff7521b4c`.
+[Deep Robotics model and BSD-3-Clause licence](https://github.com/DeepRoboticsLab/deep_robotics_model/blob/d87167d022441480821c5b952781b51ff7521b4c/LICENSE.txt).
+
+On SLURM, `slurm/build_assets.sbatch` runs all four steps in a frozen copy
 ([slurm.md](slurm.md#frozen-copy)).
 
 ## mjpython on macOS

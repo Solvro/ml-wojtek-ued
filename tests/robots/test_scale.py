@@ -47,7 +47,7 @@ def env_base(robot: Any) -> Any:
     return env._env.unwrapped
 
 
-@pytest.mark.parametrize("robot", ["go1", "go2", "barkour", "spot"])
+@pytest.mark.parametrize("robot", list(TERRAIN_ROBOTS))
 def test_robot_defaults_are_null(compose_cfg: Compose, robot: str) -> None:
     cfg = compose_cfg("train", "mode=dr", "name=t", f"robot={robot}")
     assert (cfg.robot.kp, cfg.robot.kd, cfg.robot.damping) == (None,) * 3
@@ -55,13 +55,16 @@ def test_robot_defaults_are_null(compose_cfg: Compose, robot: str) -> None:
     assert robot_scale(cfg.robot) == TERRAIN_ROBOTS[robot].SCALE
 
 
-def test_gain_overrides_reach_mj_and_mjx_models(compose_cfg: Compose) -> None:
+@pytest.mark.parametrize("robot", ["go2", "lite3", "anymal_c"])
+def test_gain_overrides_reach_mj_and_mjx_models(
+    compose_cfg: Compose, robot: str
+) -> None:
     cfg = compose_cfg(
         "eval",
         "checkpoint=c.pkl",
         "name=t",
         "out_dir=o",
-        "robot=go2",
+        f"robot={robot}",
         "robot.kp=70",
         "robot.kd=0.8",
         "robot.damping=1.5",
@@ -88,6 +91,8 @@ def test_one_gain_override_keeps_the_others(compose_cfg: Compose) -> None:
 
 # (kp, kv, joint damping) each robot compiles to with no robot.* override
 OWN_GAINS = {
+    "anymal_c": (200.0, np.tile([15.0, 15.0, 4.0], 4), 0.0),
+    "lite3": (100.0, 2.5, 0.0),
     "go1": (35.0, 0.0, 0.5),
     "go2": (100.0, 0.707, 2.828),
     "barkour": (50.0, 0.5, 0.024),
@@ -115,6 +120,8 @@ def test_null_gains_compile_the_robots_own_gains(robot: str) -> None:
         ("go2", 2.7, 300),
         ("barkour", 2.5, 300),
         ("spot", 4.3, 780),
+        ("lite3", 3.4, 420),
+        ("anymal_c", 5.5, 660),
     ],
 )
 def test_own_scale_threshold_and_level_length(

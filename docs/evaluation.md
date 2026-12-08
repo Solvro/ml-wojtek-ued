@@ -13,8 +13,8 @@ Loads a `brax_ued.py` checkpoint, deterministic
 policy, no physics DR, no `no_progress` cut. Success = no fall and >=
 the robot's threshold from spawn after the robot's level:
 `robots.scale.min_travel(cfg.robot, cfg.min_travel)` = 1.0 m Wojtek,
-2.5 m Go1 and Barkour, 2.7 m Go2, 4.3 m Spot at `min_travel=1.0`, in
-`robots.scale.level_steps(cfg.robot, cfg.level_steps)` = 300 steps, Spot
+2.5 m Go1 and Barkour, 2.7 m Go2, 3.4 m Lite3, 4.3 m Spot, 5.5 m ANYmal C at `min_travel=1.0`, in
+`robots.scale.level_steps(cfg.robot, cfg.level_steps)` = 300 steps, Lite3 420, ANYmal C 660, Spot
 780 at `level_steps=300` ([robots.md](robots.md)). eval refuses a
 checkpoint whose `<run>.robot.yaml` (gains, scale, threshold, level
 length) differs from the robot it builds; pass the run's `robot.*`
@@ -24,7 +24,12 @@ overrides, `min_travel` and `level_steps`. Levels run in chunks of
 on).
 
 - `random/d<d>`: `num_levels` (2048) genome levels, the same genomes at
-  each difficulty 0.25/0.5/0.75/1.0.
+  each difficulty in `difficulties` (0 to 1 in steps of 0.1, plus 0.25
+  and 0.75 for the paper tables), so a metric vs d curve is paired across d.
+- Every set also reports `mean_return`: the training reward summed over
+  an episode up to its first done (the env auto-resets after it), mean
+  over levels, with a bootstrap CI. Comparable within a robot only (each
+  robot has its own reward).
 - `suite/<terrain>_<k>`: held-out structured terrains no method trains on,
   written straight into a tile, radial so heading does not matter:
   stairs up/down (2k cm steps every 0.3 m), slopes up/down (5k°), trenches
@@ -51,12 +56,37 @@ on).
 - Writes `<name>.json` (metrics) and `<name>.npz` to `out_dir`, and the
   metrics to the wandb run summary. npz arrays (pass x level x episode
   unless noted):
-  - `random_d<d>_fell`, `random_d<d>_travel`; `random_levels` (levels x
+  - `random_d<d>_fell`, `random_d<d>_travel`, `random_d<d>_return`
+    (also `param_uniform_return`); `random_levels` (levels x
     genome): the d=1 base genomes of the `random/d*` sets.
   - `suite_success` (28 terrain x strength cells).
   - `param` only: `param_uniform_fell`, `param_uniform_travel`,
     `param_uniform_levels` (levels x genome).
 - SLURM: `slurm/eval_brax.sbatch` (same task layout as `brax_ued.sbatch`).
+
+### Evaluating a snapshot
+
+For snapshot `k` in a curriculum trace, the policy file is
+`final_checkpoint.parent / trace.snapshot_path[k]`. The saved policy is
+the one evaluated at `trace.snapshot_iteration[k]`. Match this iteration
+to `trace.eval_episode_iteration` to find its per-level outcomes.
+
+This example evaluates a snapshot of `artifacts/checkpoints/batch/run.pkl`.
+
+```bash
+snapshot_path=run.snapshots/0123456789abcdef0123456789abcdef/run_snapshot_20.snapshot
+just eval "checkpoint=artifacts/checkpoints/batch/$snapshot_path" out_dir=artifacts/evals
+```
+
+Before the trace is available, find published snapshots in the wandb
+config's `snapshot_dir`, relative to the final checkpoint's parent.
+Keep the matching `.robot.yaml` beside the policy and pass the same robot,
+gains, scale, network, arena, level space, backend, threshold and level
+length used for training. With the default name the example writes
+`run_snapshot_20_eval.{json,npz}`. Final policies use
+`<run>_final_eval`. The paper results loader reads only final names ending
+in `_seed<N>_final_eval`, and the eval script rejects that suffix for a
+snapshot.
 
 ## Sim2sim
 
@@ -91,9 +121,9 @@ network and deterministic policy as eval_brax; no physics DR.
   | Variant | Change vs training model | Tests |
   |---|---|---|
   | `mjx_match` | none | CPU MuJoCo vs MJX implementation; must match eval_brax within noise |
-  | `newton_elliptic` | elliptic cones, 100 iterations / 50 line search (training: pyramidal, Wojtek 2 / Go1 1 iterations) | reliance on the unconverged training solver |
-  | `half_dt` | timestep 0.004 -> 0.002 s, 2 CPU steps per training substep (policy rate unchanged); solref time constants below the training 2·dt floor pinned at 0.008 s | integration-step sensitivity only |
-  | `full_collision` | Wojtek: the source model's per-link `*_collision` meshes collide with the terrain (`build_model` disables them; spec recompiled for convex hulls). Go1 and Spot: Playground's `go1_mjx_fullcollisions.xml` / `spot_mjx.xml`; Barkour, Go2: refused | contacts the MJX model drops (shins, thighs, trunk) |
+  | `newton_elliptic` | elliptic cones, 100 iterations / 50 line search (training: pyramidal, Wojtek 2 / Go1 1 / ANYmal C 4 iterations) | sensitivity to friction cone and solver convergence |
+  | `half_dt` | training timestep halved (Lite3 1 ms → 0.5 ms, ANYmal C 2 ms → 1 ms), 2 CPU steps per training substep (policy rate unchanged); solref time constants below the training 2·dt floor pinned at that floor | integration-step sensitivity only |
+  | `full_collision` | Wojtek: the source model's per-link `*_collision` meshes collide with the terrain (`build_model` disables them; spec recompiled for convex hulls). Go1 and Spot: Playground's `go1_mjx_fullcollisions.xml` / `spot_mjx.xml`; Lite3: all original torso and leg collision meshes plus the four foot spheres; ANYmal C: the companion Menagerie model’s trunk and leg collision primitives; Barkour, Go2: refused | contacts the MJX model drops (shins, thighs, trunk) |
   | `soft_contact` | geom solref time constant x2 (`SOFT_TIMECONST_SCALE`) of the value training runs at: Wojtek 0.001 s (runs at the 0.008 s floor) -> 0.016 s, Go1 0.02 -> 0.04 s; damping ratio, solimp unchanged | contact stiffness, relative to each robot |
 
 - Levels: `flat` (`suite_instances`), `param/uniform` = first `num_levels`
@@ -182,7 +212,7 @@ just render-video checkpoint=artifacts/checkpoints/<run>.pkl \
   0.3 m/s forward, 0.2 rad/s yaw: an arc; on 24 screened d=1 levels the
   robot got 1.1-3.2 m from spawn in 20 s, so it stays on the 3 m arena).
   The command's height entry keeps the reset draw; the resample counter
-  is pinned every step (Wojtek `steps_since_cmd` = 0, Go1/Go2
+  is pinned every step (Wojtek `steps_since_cmd` = 0, Go1/Go2/Lite3/ANYmal C
   `steps_until_next_cmd` = 2^30, Barkour/Spot `step` = 0, which also stops
   Barkour's kicks) so the env never resamples.
 - `seconds` (default 20) must fit in one episode (1000 steps = 20 s for

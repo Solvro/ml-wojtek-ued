@@ -37,6 +37,7 @@ REQUIRED = {
     "arena": (),
     "check_hfield": (),
     "paper_tables": (),
+    "paper_stats": ("eval_dir=e",),
     "paper_figures": (),
     "domination": ("eval_dir=e",),
 }
@@ -52,7 +53,7 @@ GROUPS = {
     "paper_figures": ("arena",),
 }
 OPTIONS = {
-    "robot": ("wojtek", "go1", "barkour", "spot", "go2"),
+    "robot": ("wojtek", "go1", "barkour", "spot", "go2", "lite3", "anymal_c"),
     "mode": (
         "dr",
         "dr_easy",
@@ -245,23 +246,36 @@ def test_lists_from_the_command_line(compose_cfg: Compose) -> None:
 
 
 @pytest.mark.parametrize(
-    "name", ["paper_tables", "paper_figures", "domination"]
+    "name", ["paper_tables", "paper_figures", "paper_stats", "domination"]
 )
 def test_paper_prefixes_default_to_the_slurm_run_names(
     compose_cfg: Compose, name: str
 ) -> None:
     cfg = compose_cfg(name, *REQUIRED[name])
-    assert cfg.prefixes == {robot: f"ued_{robot}" for robot in Robot}
+    assert cfg.prefixes == {
+        robot: None
+        if robot in (Robot.lite3, Robot.anymal_c)
+        else f"ued_{robot}"
+        for robot in Robot
+    }
 
 
 def test_paper_prefixes_per_robot(compose_cfg: Compose) -> None:
-    cfg = compose_cfg("paper_tables", "prefixes.go1=x", "prefixes.spot=null")
+    cfg = compose_cfg(
+        "paper_tables",
+        "prefixes.go1=x",
+        "prefixes.spot=null",
+        "prefixes.lite3=ued_lite3",
+        "prefixes.anymal_c=ued_anymal_c",
+    )
     assert cfg.prefixes == {
         Robot.wojtek: "ued_wojtek",
         Robot.go1: "x",
         Robot.barkour: "ued_barkour",
         Robot.spot: None,
         Robot.go2: "ued_go2",
+        Robot.lite3: "ued_lite3",
+        Robot.anymal_c: "ued_anymal_c",
     }
 
 

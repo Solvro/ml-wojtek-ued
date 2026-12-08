@@ -32,10 +32,31 @@ HISTORY_WORKERS = 16
 # composition is logged every iteration and PLR alternates replay and new
 # levels, so it is smoothed with a running mean over this many grid points
 SMOOTH = 9
-# tab10 has ten colours for fifteen methods; the PAIRED family is dashed
+# tab10 has ten colours for fifteen methods; the PAIRED family is dashed.
+# Terrain-CL's controls (after Terrain-CL in METHODS) take shades of its
+# red and are dotted, so the other methods keep their colours
 _TAB10 = plt.get_cmap("tab10")
 _EXTRA = ("navy", "black", "goldenrod", "darkviolet", "darkslategray")
-COLORS = dict(zip(METHODS, [*map(_TAB10, range(10)), *_EXTRA], strict=True))
+_CONTROLS = ("lightcoral", "salmon", "firebrick", "maroon")
+CONTROL_LABELS = {label for m, label in METHODS.items() if m.startswith("cl_")}
+COLORS = dict(
+    zip(
+        METHODS,
+        [
+            *map(_TAB10, range(4)),
+            *_CONTROLS,
+            *map(_TAB10, range(4, 10)),
+            *_EXTRA,
+        ],
+        strict=True,
+    )
+)
+
+
+def line_style(method: str) -> str:
+    if method.startswith("paired"):
+        return "--"
+    return ":" if method.startswith("cl_") else "-"
 
 
 def _scan(run: Any, keys: tuple[str, ...]) -> dict[str, list[float]]:
@@ -97,13 +118,51 @@ def _smooth(ys: np.ndarray) -> np.ndarray:
 
 def _band(ax: Any, grid: np.ndarray, ys: np.ndarray, method: str) -> None:
     color = COLORS[method]
-    style = "--" if method.startswith("paired") else "-"
+    style = line_style(method)
     ax.plot(
         grid, ys.mean(axis=0), style, color=color, lw=1.2, label=METHODS[method]
     )
     ax.fill_between(
         grid, ys.min(axis=0), ys.max(axis=0), color=color, alpha=0.15
     )
+
+
+def _plotted(axes: Any) -> tuple[list[Any], list[str]]:
+    """One legend handle per method drawn on any panel, in method order
+    (the first panel's handles first)."""
+    found: dict[str, Any] = {}
+    for ax in axes.flat:
+        for handle, label in zip(*ax.get_legend_handles_labels(), strict=True):
+            found.setdefault(label, handle)
+    labels = [label for label in METHODS.values() if label in found]
+    return [found[label] for label in labels], labels
+
+
+def _legend(fig: Any, axes: Any, bottom: float, **pad: float) -> None:
+    """The methods legend under the panels. The benchmark's methods alone:
+    seven columns in the bottom `bottom` of the figure. With Terrain-CL's
+    controls: as many columns (at most seven) as fit the figure's width,
+    the figure widened if one column does not fit and grown by the
+    legend's height, so the legend never covers a panel."""
+    handles, labels = _plotted(axes)
+    if CONTROL_LABELS.isdisjoint(labels):
+        fig.legend(handles, labels, loc="lower center", ncol=7, fontsize=8)
+        fig.tight_layout(rect=(0, bottom, 1, 1), **pad)
+        return
+    renderer = fig.canvas.get_renderer()
+    for ncol in range(7, 0, -1):
+        legend = fig.legend(
+            handles, labels, loc="lower center", ncol=ncol, fontsize=8
+        )
+        box = legend.get_window_extent(renderer)
+        if ncol == 1 or box.width <= fig.bbox.width:
+            break
+        legend.remove()
+    width, height = fig.get_size_inches()
+    # legend height plus a margin above it, in inches
+    reserve = box.height / fig.dpi + 0.15
+    fig.set_size_inches(max(width, box.width / fig.dpi + 0.2), height + reserve)
+    fig.tight_layout(rect=(0, reserve / (height + reserve), 1, 1), **pad)
 
 
 def plot_curves(
@@ -131,9 +190,7 @@ def plot_curves(
             ax.set_ylabel("success (%)", fontsize=8)
             ax.tick_params(labelsize=7)
             ax.grid(alpha=0.3)
-    handles, labels = axes[0, 0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="lower center", ncol=7, fontsize=8)
-    fig.tight_layout(rect=(0, 0.1, 1, 1))
+    _legend(fig, axes, 0.1)
     fig.savefig(out / "curves.pdf")
     plt.close(fig)
 
@@ -176,9 +233,7 @@ def plot_composition(
                 ax.set_ylabel(ROBOT_LABEL[robot], fontsize=9)
             if i == len(robots) - 1:
                 ax.set_xlabel("env steps (M)", fontsize=7)
-    handles, labels = axes[0, 0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="lower center", ncol=7, fontsize=8)
-    fig.tight_layout(rect=(0, 0.06, 1, 1), w_pad=0.3)
+    _legend(fig, axes, 0.06, w_pad=0.3)
     fig.savefig(out / "composition.pdf")
     plt.close(fig)
 

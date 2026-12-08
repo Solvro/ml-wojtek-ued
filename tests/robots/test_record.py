@@ -103,3 +103,23 @@ def test_spot_record_carries_its_level_length(compose_cfg: Compose) -> None:
     record = robot_record(cfg, env_base(cfg.robot))
     assert (record.scale, record.min_travel_m) == pytest.approx((4.3, 4.3))
     assert record.level_steps == 780
+
+
+def test_anymal_c_record_preserves_each_velocity_gain(
+    compose_cfg: Compose, tmp_path: Path
+) -> None:
+    cfg = compose_cfg("train", "mode=dr", "name=t", "robot=anymal_c")
+    record = robot_record(cfg, env_base(cfg.robot))
+    assert record.kd == [15, 15, 4] * 4
+    checkpoint = tmp_path / "c.pkl"
+    write_record(checkpoint, record)
+    check_record(checkpoint, record)
+    with pytest.raises(ValueError, match="kd trained"):
+        check_record(
+            checkpoint, dataclasses.replace(record, kd=[15, 15, 5] * 4)
+        )
+    cfg.robot.kd = 5.0
+    override = robot_record(cfg, env_base(cfg.robot))
+    assert override.kd == 5.0
+    with pytest.raises(ValueError, match="kd trained"):
+        check_record(checkpoint, override)

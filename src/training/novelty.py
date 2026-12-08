@@ -10,6 +10,9 @@ from config.schema import ModeConfig
 from training.gmm import GMM, fit_gmm, log_likelihood
 from training.ppo import Normalizer
 
+# the window's pairs, its GMM, and the GMM's size and silhouette score
+CoverageState = tuple[jax.Array | None, GMM | None, int, float]
+
 
 @functools.partial(jax.jit, static_argnames=("lanes", "per_lane"))
 def sample_pairs(
@@ -83,6 +86,12 @@ class Coverage:
         if train:
             self.add(pairs, key)
         return novelty
+
+    def state(self) -> CoverageState:
+        return self.pairs, self.gmm, self.components, self.silhouette
+
+    def restore(self, state: CoverageState) -> None:
+        self.pairs, self.gmm, self.components, self.silhouette = state
 
     def stats(self) -> dict[str, float]:
         return {

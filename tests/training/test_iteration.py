@@ -1,11 +1,15 @@
 import math
+from collections.abc import Callable
+from types import SimpleNamespace
+from typing import Any
 
 import jax.numpy as jnp
 import numpy as np
 import pytest
 from brax.training import types
 
-from training.iteration import LaneTotals, commanded_motion
+from training import iteration
+from training.iteration import LaneTotals, commanded_motion, summarize_lanes
 
 DT = 0.02
 
@@ -78,3 +82,30 @@ def test_first_return_stops_at_the_first_termination() -> None:
     )
     np.testing.assert_allclose(totals.episode_return, [20, 52])
     np.testing.assert_array_equal(totals.alive, [0, 0])
+
+
+def test_fall_rate_counts_envs_that_fell_even_if_they_travelled_far(
+    compose_cfg: Callable[..., Any],
+) -> None:
+    cfg = compose_cfg("train", "mode=dr", "name=t", "num_lanes=2")
+    ctx: Any = SimpleNamespace(cfg=cfg)
+    totals = LaneTotals(4, DT)
+    totals.fell_any = jnp.array([1, 0, 1, 0])
+    keys = ("fell", "diverged", "reward", "cmd_vx", "forward_vel")
+    totals.logs.append(dict.fromkeys(keys, jnp.array(0.0)))
+    travel = jnp.array([2.0, 2.0, 0.0, 0.0]) * cfg.min_travel
+    out = summarize_lanes(ctx, totals, travel, unrolls=1)
+    np.testing.assert_array_equal(out["lane_fall_rate"], [0.5, 0.5])
+    np.testing.assert_array_equal(out["lane_success"], [0.5, 0.0])
+
+
+def test_ppo_metrics_average_each_unroll_and_skip_explore() -> None:
+    updates = [
+        {"entropy_loss": jnp.array(-1.0), "v_loss": jnp.array(20.0)},
+        {"entropy_loss": jnp.array(-3.0), "v_loss": jnp.array(26.0)},
+    ]
+    assert iteration.ppo_metrics(updates) == {
+        "ppo/entropy_loss": -2.0,
+        "ppo/v_loss": 23.0,
+    }
+    assert iteration.ppo_metrics([]) == {}

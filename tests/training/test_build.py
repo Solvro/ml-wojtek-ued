@@ -16,6 +16,7 @@ Compose = Callable[..., Any]
         (("mode=paired_uni", "mode.bc_every=0"), "bc_every"),
         (("mode=paired_evo", "mode.score=learnability"), "PAIRED regret"),
         (("mode=paired", "level_steps=30"), "multiple"),
+        (("mode=dr", "num_timesteps=0"), "no iteration"),
         (("mode=dr", "mode.novelty_coef=0.5"), "no buffer"),
         (("mode=paired", "mode.novelty_coef=0.5"), "no buffer"),
         (("mode=accel_cenie", "mode.novelty_coef=1.5"), r"in \[0, 1\]"),

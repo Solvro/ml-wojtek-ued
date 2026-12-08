@@ -16,6 +16,9 @@ from training.ppo import Normalizer, make_network
 Params = ppo_losses.PPONetworkParams
 
 
+StudentState = tuple[Params, optax.OptState, Normalizer]
+
+
 class Student:
     """brax PPO networks, optimizer and jitted update / regret / BC KL."""
 
@@ -53,6 +56,12 @@ class Student:
         self.regret = jax.jit(self._regret)
         self.bc_kl = jax.jit(self._bc_kl)
 
+    def state(self) -> StudentState:
+        return self.params, self.opt_state, self.normalizer
+
+    def restore(self, state: StudentState) -> None:
+        self.params, self.opt_state, self.normalizer = state
+
     def inference_params(self) -> tuple[Any, Any, Any]:
         return (self.normalizer, self.params.policy, self.params.value)
 
@@ -65,8 +74,8 @@ class Student:
         key: jax.Array,
         teacher: Teacher | None,
         bc_coef: float | None,
-    ) -> None:
-        self.params, self.opt_state, self.normalizer, _ = self.update(
+    ) -> types.Metrics:
+        self.params, self.opt_state, self.normalizer, metrics = self.update(
             self.params,
             self.opt_state,
             self.normalizer,
@@ -75,6 +84,7 @@ class Student:
             teacher=teacher,
             bc_coef=jnp.float32(bc_coef or 0.0),
         )
+        return metrics
 
     def _bc_kl(
         self,

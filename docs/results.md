@@ -18,12 +18,14 @@ just paper-tables eval_dir=<evals> \
 ```
 
 - `prefixes.<robot>=<prefix>` (`conf/paper_tables.yaml`, default
-  `ued_<robot>`; a robot set to `null` is skipped): one column group / row
+  `ued_<robot>` for robots with paper runs, `null` for Lite3 and ANYmal C; a robot set to
+  `null` is skipped): one column group / row
   group per robot. Every `conf/mode` option has a paper name
   (`paper/labels.py`), in this order: DR, DR-easy, DR-mixed, Terrain-CL,
-  PLR⊥, SFL, ACCEL, ACCEL-grow, ACCEL-SFL, ACCEL-LP, ACCEL-CENIE, PAIRED,
-  PAIRED+UniBC, PAIRED+BiBC, PAIRED+Evo; other methods follow under their
-  own name; missing ones are skipped.
+  Static DR, Scheduled DR, Matched-Schedule, Yoked-CL (Terrain-CL's
+  diagnostic controls, `cl_*`), PLR⊥, SFL, ACCEL, ACCEL-grow, ACCEL-SFL,
+  ACCEL-LP, ACCEL-CENIE, PAIRED, PAIRED+UniBC, PAIRED+BiBC, PAIRED+Evo;
+  other methods follow under their own name; missing ones are skipped.
 - `main.tex`: success (%) per method x robot: `random/d0.25` mean and
   `suite/success_rate`; mean ± std over seeds, best per column in bold,
   `--` if absent.
@@ -50,9 +52,9 @@ just paper-tables eval_dir=<evals> \
 
 ## Paper statistics
 
-Entry point `scripts/paper_stats.py`; code in `src/paper/stats.py`,
-`stats_plots.py`. The rliable protocol (Agarwal et al. 2021) via the
-`rliable` package.
+The `scripts/paper_stats.py` entry point runs the rliable protocol
+(Agarwal et al. 2021) in `src/paper/stats.py` and `stats_plots.py`,
+and per-robot Welch contrasts in `src/paper/contrasts.py`.
 
 ```sh
 just paper-stats eval_dir=<evals>
@@ -116,6 +118,78 @@ just paper-stats eval_dir=<evals>
   move no CI end by more than 0.003 against 50000 (rliable's default);
   with 5 seeds a per-robot bootstrap has only 126 distinct resamples.
 
+### All-pairs method tests
+
+`src/paper/pairwise.py` writes `pairwise.json` and `pairwise.tex`.
+
+- Every unordered method pair within one robot, for each key in
+  `pairwise_metrics` (`conf/paper_stats.yaml`). Robots are never compared
+  with each other.
+- Two-sided Welch t-test over seeds (the `welch` of the contrasts below).
+  Seeds of two methods are independent trainings, so the test is unpaired.
+- Holm correction within each (robot, metric) family (91 pairs for 14
+  methods), alpha 0.05 → `p_holm`, `significant`. A pair with a method of
+  one seed is untestable (`p_holm` null) and does not count towards the
+  family size.
+- Each pair also reports the Hedges' g effect size (null at zero variance)
+  and the TOST fields of `welch`.
+- `pairwise.tex`: methods x (robot, metric), cells `wins/losses` = number
+  of Holm-significant pairs the method wins or loses.
+- A metric that no run has is skipped with a printed line.
+
+### Per-robot method contrasts
+
+`contrasts.json` and the bare booktabs table `contrasts.tex` report the raw
+mean difference for each configured pair, robot and metric. Positive values
+favour the first method. Each method contributes every seed with a finite
+score, even when the methods have different seed counts. The JSON records
+the two counts and means, and lists missing comparisons under `skipped`.
+The contrast files are written before rliable normalisation, so they are
+available even when every method on a robot has the same mean.
+
+- `different` means the two-sided Welch test gives `p < 0.05`. The table
+  reports the difference and its 95 % confidence interval.
+- `equivalent` means the larger of the two one-sided Welch p-values
+  (`tost_p`) is below 0.05. The corresponding 90 % confidence interval
+  lies strictly inside the preset bounds (default ±0.03, three success
+  percentage points).
+- Both flags can hold when a small difference is estimated precisely.
+  When both tests run and neither flag holds, the result is inconclusive.
+  A group with a single seed yields counts, means and the difference only.
+  When both sample variances are zero, the JSON marks the row
+  `degenerate: true` and the table labels it “degenerate (zero variance)”.
+  Both intervals collapse to the observed difference. The limiting
+  two-sided p-value is 1 for a tie and 0 otherwise. TOST gives 0 inside
+  the margin, 0.5 on it and 1 outside. These limiting values also occur
+  when every seed scores perfectly, leaving no observed variation from
+  which to estimate uncertainty.
+
+To include learning speed, pass the history dump from the figures recipe.
+
+```sh
+just paper-figures dump_history=artifacts/paper/history.json
+just paper-stats eval_dir=<evals> history=artifacts/paper/history.json
+```
+
+- `auc/eval/d0.25/success_rate` and `auc/eval/d0.5/success_rate` are mean
+  success during training. Each robot uses one step budget from zero to
+  the earliest last evaluation among seeds that contribute to at least one
+  AUC contrast on that robot (`auc_end_steps` in the JSON). A comparison
+  needs usable curves from both methods for the same metric. Whenever
+  participating runs end at different steps, a warning gives the robot's
+  shared endpoint and names each run with its last evaluation step.
+- Each run uses its first score through the first evaluation, then linear
+  interpolation between measured scores. Trapezoidal integration includes
+  the interpolated endpoint and divides by the shared step budget, giving
+  a success fraction.
+- `history=null` skips the AUC metrics. A supplied file must be readable
+  JSON in the figures-dump format. Errors identify the file and, for a
+  malformed run entry, the run name. A missing run or invalid evaluation
+  steps (including duplicated or unsorted steps) warns and drops that
+  seed from AUC. An absent, nonfinite or misaligned success series drops
+  that metric for the seed. Compare `n_x` and `n_y` across rows when
+  reading final success alongside AUC.
+
 ## Paper figures
 
 Entry point `scripts/paper_figures.py`; code in `src/paper/figures.py`,
@@ -135,11 +209,21 @@ JAX_PLATFORMS=cpu just paper-figures terrains=true
   robot, seed mean with min-max band.
 - `composition.pdf`: mean physical value of the magnitude parameters and
   genome distance among training levels, Wojtek units, running mean over 9 points.
+- Both share one legend under the axes, listing every method drawn on any
+  panel in method order: seven columns for the benchmark's methods; with
+  any of Terrain-CL's controls on any robot, as many columns as fit the
+  figure width (the figure widened if one column does not fit) and the
+  figure grown by the legend's height, so it covers no panel
+  (`figures._legend`). The PAIRED family is dashed, the controls dotted.
 - `terrains.pdf` / `robots.pdf` (`paper/terrains.py`): offscreen MuJoCo
   renders of one level per feature at full strength plus uniform samples, and
-  all five robots on one shared genome. Needs the built assets (`just build`,
-  `just build-accel-arena`); the recipe sets `MUJOCO_GL` as `render-video`
+  the five paper robots on one shared genome. Needs the built assets (`just build`,
+  `just build-accel-arena`, Menagerie); the recipe sets `MUJOCO_GL` as `render-video`
   does, and `arena` (default `benchmark`) is the arena the levels render on.
+- When Lite3 has paper runs, set `prefixes.lite3=ued_lite3` in the paper
+  and domination configs. To include it in `robots.pdf`, run `just fetch-lite3`
+  and add `Robot.lite3` to `PAPER_ORDER` in `paper/terrains.py`.
+- When ANYmal C runs exist, set `prefixes.anymal_c=ued_anymal_c` in the paper and domination configs. The robots figure uses the explicit `PAPER_ORDER` list.
 - Overleaf: upload the PDFs into a `figs/` folder; `\resultfig` falls back to a
   placeholder while a file is missing.
 

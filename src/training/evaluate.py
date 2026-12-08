@@ -1,3 +1,5 @@
+from typing import NamedTuple
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -8,8 +10,19 @@ from training.context import TrainContext
 EVAL_DIFFICULTIES = (0.25, 0.5, 0.75, 1.0)
 
 
-def evaluate(ctx: TrainContext, rng: np.random.Generator) -> dict[str, float]:
-    """The deterministic policy on fresh uniform levels per difficulty."""
+class EvalBatch(NamedTuple):
+    difficulty: float
+    levels: np.ndarray
+    fell: np.ndarray
+    travel: np.ndarray
+
+
+def evaluate(
+    ctx: TrainContext,
+    rng: np.random.Generator,
+    episodes: list[EvalBatch] | None = None,
+) -> dict[str, float]:
+    """Evaluate the deterministic policy, optionally retaining each episode."""
     cfg, out = ctx.cfg, {}
     per_chunk = min(cfg.eval_levels, ctx.layout.n_tiles)
     threshold = min_travel(cfg.robot, cfg.min_travel)
@@ -23,6 +36,17 @@ def evaluate(ctx: TrainContext, rng: np.random.Generator) -> dict[str, float]:
         fell, travel, forward_vel, cmd_vx = (
             np.concatenate(x) for x in zip(*chunks)
         )
+        if episodes is not None:
+            # tile_xy repeats the two envs for each level consecutively.
+            shape = (len(levels), 2)
+            episodes.append(
+                EvalBatch(
+                    difficulty,
+                    levels,
+                    fell.reshape(shape).astype(bool),
+                    travel.reshape(shape),
+                )
+            )
         success = (fell == 0) & (travel >= threshold)
         tag = f"eval/d{difficulty}"
         out[f"{tag}/success_rate"] = float(success.mean())

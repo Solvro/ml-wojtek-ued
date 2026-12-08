@@ -20,3 +20,7 @@ assets/wojtek_description/mujoco/terrain*_hfield.bin
 assets/wojtek_description/mujoco/terrain*_spec.json
 assets/wojtek_description/mujoco/terrain*_lookup.npz
 MUJOCO_LOG.TXT
+
+# Pinned third-party Lite3 model fetched by just fetch-lite3
+/assets/deep_robotics_model/
+/assets/.lite3.*/

@@ -6,6 +6,8 @@ prefixes:
   wojtek: ued_wojtek
   go1: ued_go1
   go2: ued_go2
+  lite3: null
+  anymal_c: null
   barkour: ued_barkour
   spot: ued_spot
 eval_dir: ???
@@ -24,6 +26,32 @@ pairs:
   - [accel_lp, dr]
   - [accel_cenie, accel]
   - [accel_cenie, dr]
+contrasts:
+  - [cl_scheduled, cl_static]
+  - [cl_matched, cl_scheduled]
+  - [cl_yoked, cl_matched]
+  - [terrain_cl, cl_yoked]
+  - [terrain_cl, dr_easy]
+  - [terrain_cl, dr_mixed]
+contrast_metrics:
+  - random/d0.25/success_rate
+  - random/d0.5/success_rate
+  - suite/success_rate
+  - random/d0.25/cvar0.25_success
+  - random/d0.5/cvar0.25_success
+  - auc/eval/d0.25/success_rate
+  - auc/eval/d0.5/success_rate
+# every method pair per robot, Welch over seeds, Holm per (robot, metric)
+pairwise_metrics:
+  - random/d0.25/success_rate
+  - random/d0.5/success_rate
+  - random/d1.0/success_rate
+  - random/d0.5/cvar0.25_success
+  - random/d0.5/mean_return
+  - suite/success_rate
+  - param/uniform/success_rate
+margin: 0.03
+history: null
 reps: 10000
 poi_reps: 2000
 seed: 0

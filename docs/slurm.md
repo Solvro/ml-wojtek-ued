@@ -7,7 +7,7 @@ Job arrays behind the paper grid; the commands in order:
 
 | script | job | resources (as in the file) |
 |---|---|---|
-| `build_assets.sbatch` | robot model, `accel` arena, `mujoco_menagerie` into the frozen copy | CPU partition, 4 CPUs, 16 GB, 30 min |
+| `build_assets.sbatch` | robot model, `accel` arena, Menagerie and Lite3 assets for the frozen copy | CPU partition, 4 CPUs, 16 GB, 30 min |
 | `brax_ued.sbatch` | one training run per array task (`scripts/brax_ued.py`) | GPU partition, 1 H100, 4 CPUs, 96 GB, 16 h, `--array=0-5` |
 | `eval_brax.sbatch` | one final eval per task (`scripts/eval_brax.py`) | as training, 3 h |
 | `eval_sim2sim.sbatch` | one sim2sim eval per task (`scripts/eval_sim2sim.py`) | CPU partition, 16 CPUs, 32 GB, 2 h |
@@ -18,6 +18,15 @@ Job arrays behind the paper grid; the commands in order:
   mode index x `NSEEDS` + seed offset; seed = `SEED0` + offset. Array size =
   `NSEEDS` x number of modes (`--array=0-74` for 15 modes x 5 seeds).
 - Run name `<PREFIX>_<ROBOT>_<mode>_seed<N>`; eval `<run>_final_eval`.
+- Donor controls (`cl_yoked`, `cl_matched`, `cl_static`,
+  [training.md](training.md#terrain-cl-controls)): `mode.donor` =
+  `$PDW/artifacts/brax_ued/<PREFIX>_<ROBOT>_<DONOR_MODE>_seed<D>.curriculum.npz`,
+  `D` = `SEED0` + (offset + `DONOR_SHIFT`) mod `NSEEDS`: this task's seed
+  shifted cyclically within the array's seeds, so each donor serves one
+  student per control and none shares its donor's seed. A shift that is a
+  multiple of `NSEEDS` (or `NSEEDS=1`) fails before training. Submit them
+  after the donor array finishes (`--dependency=afterok:<job>`): the trace
+  is written with the final checkpoint.
 - One array per robot (`ROBOT`).
 
 ## Job variables
@@ -34,12 +43,37 @@ turned into Hydra overrides.
 | `PREFIX` | `ued` | run-name prefix | all three |
 | `SPACE` | `param` | `conf/level_space` option | train, `eval_brax` |
 | `BACKEND` | `auto` | `auto` / `jax` / `warp` | train, `eval_brax` |
+| `RESUME` | — | full training state of the selected array task | train |
 | `NUM_TIMESTEPS` | `300000000` | env steps (`num_timesteps`) | train |
+| `DONOR_MODE` | `terrain_cl` | the donor controls' donor run mode | train |
+| `DONOR_SHIFT` | `1` | donor seed = this task's seed shifted cyclically by it within the array's seeds; not a multiple of `NSEEDS` | train |
 | `TAGS` | — | extra wandb tags, space-separated | train, `eval_brax` |
 | `SRC` | `$REPO/src` | `src/` of a frozen copy with built `assets/` and `conf/` beside it | all four |
 | `REPO` | `$HOME/workspace/ml-wojtek-ued` | clone with the synced `.venv` | all three |
 | `WB_PROJECT` | `wojtek-benchmark-iclr` | wandb project | all three |
 | `EVAL_DIR` | `runs/final_eval` | eval output dir under `PDW` | `eval_brax` |
+| `PDW` | the WCSS work dir in the script | work dir for checkpoints, evals, donors; logs and `-A` go on the `sbatch` line (`--output`, `--error`, `--account`) | all three |
+
+## Resume a timed-out array task
+
+Training prints the path of each completed state under
+`$PDW/artifacts/brax_ued/<run>.states/<invocation>/`. Choose the highest
+`iteration-*.state` from the interrupted invocation. Resubmit its array
+index with the original environment (including `SRC`, robot, budget,
+method list, seed range and donor settings). To resume task 4, pass the
+state path to that submission.
+
+```bash
+RESUME=/absolute/path/to/iteration-00000062.state \
+  sbatch --array=4 --export=ALL slurm/brax_ued.sbatch
+```
+
+The task starts a fresh wandb run and continues the saved step counters.
+The array index identifies the method and seed, so submit one task for
+each selected state file. `RESUME` requests a strict restart. A wrong method
+or seed fails at startup. For jobs likely to reach the wall-time limit,
+set denser `state_fractions` in the training config before freezing `SRC`
+and submitting the initial array.
 
 ## Per-robot budgets
 
@@ -47,7 +81,11 @@ turned into Hydra overrides.
 |---|---|---|---|
 | `wojtek` | `300000000` | `warp` (`auto` resolves to it on a GPU) | the default; 263k env steps/s ([training.md](training.md#throughput)) |
 | `go1`, `go2`, `barkour`, `spot` | `1000000000` | `jax` | foot contacts diverge on warp ([robots.md](robots.md)); `backend=warp` is refused |
+| `lite3` | `1000000000` | `jax` | provisional budget. Each 20 ms action takes 20 physics steps, versus 5 for Go1 |
+| `anymal_c` | `1000000000` | `jax` | provisional Playground budget. Ten 2 ms substeps per action. A batched CPU environment step costs about 2.5× Go1. GPU throughput is unmeasured |
 
+- Lite3 uses 1 ms Euler to preserve the clipped motor response in training
+  and native evaluation. Its GPU throughput is unmeasured.
 - Evals use the backend of the training run (`BACKEND` as in training).
 - Compare runs only within one backend
   ([training.md](training.md#throughput)).
@@ -55,7 +93,13 @@ turned into Hydra overrides.
 ## Frozen copy
 
 - Jobs run `$SRC/scripts/...` from a copy of `src conf assets` made with
-  `git archive`, so edits after submission do not reach queued jobs.
+  `git archive HEAD src conf assets`. Git expands the `export-subst` marker
+  in `src/training/archive-commit` with that exact revision. The asset
+  build verifies the stamp, and training records it with `git_dirty=false`.
+  In a checkout training obtains the revision and dirty flag from that
+  checkout, including tracked changes and untracked, non-ignored files.
+  If training cannot read a revision, it logs a startup warning and
+  records null `git_commit` and `git_dirty` in wandb and the trace.
 - `conf/` and `assets/` are resolved from `SRC/..`
   ([configuration.md](configuration.md)).
 - Assets are built once by `build_assets.sbatch`; the array tasks start
@@ -73,7 +117,7 @@ changes:
 | `#SBATCH --partition`, `--gres` | GPU partition / GPU type (`build_assets`, `eval_sim2sim`: a CPU partition) |
 | `#SBATCH --output`, `--error` | log directory (SLURM does not create it) |
 | `REPO` | clone with the synced `.venv` (default; job variable) |
-| `PDW` | work dir: checkpoints `artifacts/brax_ued/`, evals `runs/final_eval/`, `runs/sim2sim/` |
+| `PDW` | work dir: checkpoints `artifacts/brax_ued/` (`<run>.pkl`, `.train.yaml`, `.robot.yaml`, `.curriculum.npz`, `<run>.states/`, and `<run>.snapshots/` with policy and robot-record pairs), evals `runs/final_eval/`, `runs/sim2sim/` |
 | `WB_ENTITY`, `WB_PROJECT` | wandb entity / project (`WB_PROJECT` default) (also `ENTITY`, `PROJECT` in `src/paper/runs.py`) |
 
 ## Environment the scripts export

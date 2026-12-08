@@ -30,11 +30,17 @@ backend: auto
 # env steps; the benchmark trains 300000000
 num_timesteps: 300000000
 checkpoint_dir: artifacts/checkpoints
+state_fractions: [0.25, 0.5, 0.75]
+resume: null
+fork_from: null
+num_snapshots: 10 # evenly spaced policy checkpoints, 0 to disable
+# also write <name>.curriculum.npz there: the per-iteration curriculum
+curriculum_trace: true
 export_dir: artifacts/export
 
 # --- robot -----------------------------------------------------------------
 robot:
-  name: wojtek # wojtek | go1 | barkour | spot | go2
+  name: wojtek # wojtek | go1 | barkour | spot | go2 | lite3 | anymal_c
   # Playground robots only; null = the robot's own value (docs/robots.md)
   kp: null # actuator position gain
   kd: null # actuator velocity gain (kv)
@@ -79,6 +85,8 @@ level_space:
 # (docs/configuration.md, `mode/`).
 mode:
   # dr | dr_easy | dr_mixed | terrain_cl | accel | plr | paired | paired_evo
+  # (diagnostic controls of terrain_cl: cl_yoked | cl_matched | cl_static |
+  # cl_scheduled)
   curriculum: accel
   mutation: local # ACCEL mutation of a replayed level: local | grow
   score: pvl # level score: pvl | learnability | lp
@@ -94,6 +102,9 @@ mode:
   student_entropy_coef: 0.01 # PPO entropy bonus of the student
   bc_coef: 0.5 # PAIRED + BC distillation weight
   bc_every: 1 # distil every n-th iteration
+  donor: null # cl_yoked / cl_matched / cl_static: donor .curriculum.npz
+  schedule_start: 0.0 # cl_scheduled: difficulty at the start of the budget
+  schedule_end: 1.0 # cl_scheduled: difficulty at its end
   novelty_coef: 0.0 # CENIE novelty share of the replay ranking, 0 = off
   novelty_window: 256 # CENIE: latest replayed levels the GMM is fit to
   novelty_pairs: 64 # CENIE: state-action pairs kept per level
