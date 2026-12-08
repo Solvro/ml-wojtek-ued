@@ -55,7 +55,7 @@ def test_robot_defaults_are_null(compose_cfg: Compose, robot: str) -> None:
     assert robot_scale(cfg.robot) == TERRAIN_ROBOTS[robot].SCALE
 
 
-@pytest.mark.parametrize("robot", ["go2", "lite3", "anymal_c", "a1"])
+@pytest.mark.parametrize("robot", ["go2", "lite3", "anymal_c", "a1", "b2"])
 def test_gain_overrides_reach_mj_and_mjx_models(
     compose_cfg: Compose, robot: str
 ) -> None:
@@ -92,6 +92,7 @@ def test_one_gain_override_keeps_the_others(compose_cfg: Compose) -> None:
 # (kp, kv, joint damping) each robot compiles to with no robot.* override
 OWN_GAINS = {
     "anymal_c": (200.0, np.tile([15.0, 15.0, 4.0], 4), 0.0),
+    "b2": (400.0, 8.0, 1.0),
     "a1": (35.0, 0.5, 0.01),
     "lite3": (100.0, 2.5, 0.0),
     "go1": (35.0, 0.0, 0.5),
@@ -124,6 +125,7 @@ def test_null_gains_compile_the_robots_own_gains(robot: str) -> None:
         ("lite3", 3.4, 420),
         ("anymal_c", 5.5, 660),
         ("a1", 2.4, 300),
+        ("b2", 4.8, 600),
     ],
 )
 def test_own_scale_threshold_and_level_length(
@@ -221,3 +223,11 @@ def test_zero_kd_and_damping_are_allowed(compose_cfg: Compose) -> None:
     cfg.robot.damping = 0.0
     gains = pd_gains(cfg.robot)
     assert (gains.kd, gains.damping) == (0.0, 0.0)
+
+
+@pytest.mark.parametrize("robot", list(Robot))
+def test_default_level_contains_whole_ppo_unrolls(
+    compose_cfg: Compose, robot: Robot
+) -> None:
+    cfg = compose_cfg("train", "mode=dr", "name=t", f"robot={robot.value}")
+    assert level_steps(cfg.robot, cfg.level_steps) % cfg.ppo.unroll_length == 0

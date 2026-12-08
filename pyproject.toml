@@ -1,7 +1,7 @@
 [project]
 name = "quadruped-ued-benchmark"
 version = "0.1.0"
-description = "Unsupervised Environment Design for quadruped locomotion on procedural terrain: 14 UED/DR curricula x 5 quadrupeds"
+description = "Unsupervised Environment Design for quadruped locomotion on procedural terrain: 14 UED/DR curricula x 9 quadrupeds"
 license = "MIT"
 requires-python = ">=3.11,<3.13"
 dependencies = [

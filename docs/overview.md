@@ -3,7 +3,7 @@
 Quadruped UED Benchmark: Unsupervised Environment Design (UED) for quadruped
 locomotion on procedural terrain. A brax-PPO student trains against a
 curriculum that generates, replays or edits heightfield levels. 14 curricula
-(`conf/mode/`) x 8 robots (`conf/robot/`), every level of an iteration on its
+(`conf/mode/`) x 9 robots (`conf/robot/`), every level of an iteration on its
 own tile of one shared MJX heightfield. Commands to reproduce the paper:
 [README](../README.md#reproduce-the-paper).
 
@@ -77,6 +77,7 @@ feedback ([training.md](training.md#terrain-cl-controls)).
 | `spot` | Boston Dynamics Spot (Playground) | 4.3 | none |
 | `go2` | Unitree Go2 (Go1's env on the menagerie model) | 2.7 | Go1's |
 | `lite3` | Deep Robotics Lite3 (Go1 joystick on the official MJCF) | 3.4 | Go1's |
+| `b2` | Unitree B2 (Go1 joystick on Unitree’s feet-only MJCF) | 4.8 | Go1's |
 | `a1` | Unitree A1 (Go1 joystick on a feet-only rewrite of Menagerie’s A1) | 2.4 | Go1's |
 | `anymal_c` | ANYbotics ANYmal C (Go1 joystick on Menagerie's MJX model) | 5.5 | Go1's |
 
@@ -157,7 +158,7 @@ src/
     warp.py          warp backend memory checks and graph cache
   robots/
     terrain.py       TerrainRobot: arena scene, spawn, fall, scan, commands
-    go1.py barkour.py spot.py go2.py lite3.py anymal_c.py a1.py   one file per Playground robot
+    go1.py barkour.py spot.py go2.py lite3.py anymal_c.py a1.py b2.py   one file per Playground robot
     registry.py      TERRAIN_ROBOTS: robot name -> class
     scale.py         robot_scale, pd_gains, hfield_config, min_travel (robot.* overrides)
   hfield/            heightfield levels  (see levels.md)

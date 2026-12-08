@@ -7,7 +7,7 @@ Job arrays behind the paper grid; the commands in order:
 
 | script | job | resources (as in the file) |
 |---|---|---|
-| `build_assets.sbatch` | robot model, `accel` arena, Menagerie and Lite3 assets for the frozen copy | CPU partition, 4 CPUs, 16 GB, 30 min |
+| `build_assets.sbatch` | robot model, `accel` arena, Menagerie, Lite3 and B2 assets for the frozen copy | CPU partition, 4 CPUs, 16 GB, 30 min |
 | `brax_ued.sbatch` | one training run per array task (`scripts/brax_ued.py`) | GPU partition, 1 H100, 4 CPUs, 96 GB, 16 h, `--array=0-5` |
 | `eval_brax.sbatch` | one final eval per task (`scripts/eval_brax.py`) | as training, 3 h |
 | `eval_sim2sim.sbatch` | one sim2sim eval per task (`scripts/eval_sim2sim.py`) | CPU partition, 16 CPUs, 32 GB, 2 h |
@@ -82,6 +82,7 @@ and submitting the initial array.
 | `wojtek` | `300000000` | `warp` (`auto` resolves to it on a GPU) | the default; 263k env steps/s ([training.md](training.md#throughput)) |
 | `go1`, `go2`, `barkour`, `spot` | `1000000000` | `jax` | foot contacts diverge on warp ([robots.md](robots.md)); `backend=warp` is refused |
 | `lite3` | `1000000000` | `jax` | provisional budget. Each 20 ms control takes twenty 1 ms steps with three Newton iterations and seven line searches. With 16 environments, CPU time per control measured 5.0× Go1 at zero action and 5.6× at quarter amplitude |
+| `b2` | `1000000000` | `jax` | provisional Playground budget. Ten 2 ms substeps per control. With 16 environments, CPU time per control measured 2.57× Go1 at zero action and 2.99× at quarter amplitude. GPU throughput is unmeasured |
 | `a1` | `1000000000` | `jax` | provisional Playground budget. Five 4 ms substeps per control and four Newton iterations. With 16 environments, CPU wall time per control measured 2.28× Go1 at zero action and 2.22× at quarter amplitude. GPU throughput is unmeasured |
 | `anymal_c` | `1000000000` | `jax` | provisional Playground budget. Ten 2 ms substeps per action. A batched CPU environment step costs about 2.5× Go1. GPU throughput is unmeasured |
 
