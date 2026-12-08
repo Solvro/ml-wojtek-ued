@@ -25,3 +25,4 @@ MUJOCO_LOG.TXT
 /assets/deep_robotics_model/
 /assets/unitree_mujoco/
 /assets/.lite3.*/
+/assets/.b2.*/
