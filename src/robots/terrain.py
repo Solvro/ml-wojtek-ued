@@ -156,7 +156,8 @@ class TerrainRobot(abc.ABC):
         gains: PDGains = OWN_GAINS,
     ):
         """`eval_travel`: (success threshold in m, steps per episode) of an
-        eval env; its vx commands start where the threshold is reachable.
+        eval env: straight-ahead commands (vy = wz = 0) whose vx starts where
+        the threshold is reachable.
         `scale`: size relative to Wojtek (scan grid, travel bounds); `hfield`
         must be scaled by the same value. None: `SCALE`."""
         config = self.default_config()
@@ -186,6 +187,9 @@ class TerrainRobot(abc.ABC):
         if eval_travel is not None:
             meters, steps = eval_travel
             low[0] = max(low[0], EVAL_SPEED_MARGIN * meters / (steps * self.dt))
+            # success scores straight-line travel: a turn or strafe command
+            # bends the path and caps it below the threshold
+            low[1:], high[1:] = [0.0, 0.0], [0.0, 0.0]
         if low[0] >= high[0]:
             raise ValueError(
                 f"{type(self).__name__}: eval vx floor {low[0]:.2f} m/s is at "
