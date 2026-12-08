@@ -23,6 +23,7 @@ class Robot(StrEnum):
     go2 = "go2"
     lite3 = "lite3"
     anymal_c = "anymal_c"
+    a1 = "a1"
 
 
 class Backend(StrEnum):

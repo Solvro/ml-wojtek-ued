@@ -39,6 +39,7 @@ OBS_DIMS = {
     "go2": 48,
     "lite3": 48,
     "anymal_c": 48,
+    "a1": 48,
     "spot": 81,
     "barkour": 465,
 }
@@ -112,6 +113,15 @@ def test_joint_tables_are_complete_and_ordered(
         assert [j.kd for j in contract.joints] == [2.5] * 12
         assert [j.torque_limit for j in contract.joints] == [24, 24, 36] * 4
         assert [j.action_scale for j in contract.joints] == [0.5] * 12
+    if robot == Robot.a1:
+        assert names == [
+            f"{leg}_{joint}"
+            for leg in ("FR", "FL", "RR", "RL")
+            for joint in ("hip", "thigh", "calf")
+        ]
+        for joint in contract.joints:
+            assert joint.kp == 35 and joint.kd == pytest.approx(0.51)
+            assert joint.torque_limit == 33.5 and joint.action_scale == 0.5
     if robot == Robot.anymal_c:
         assert names == [
             f"{leg}_{joint}"

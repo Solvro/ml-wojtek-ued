@@ -11,7 +11,7 @@ locomotion on procedural terrain. Start with the [README](../README.md)
 | [environment.md](environment.md) | `wojtek_env`, task knobs, `FunctionalEnv`, tiled arena, warp/jax backends | `src/wojtek_env/`, `src/env/` |
 | [levels.md](levels.md) | level genome, `HFieldConfig`, arena assets, level spaces | `src/hfield/` |
 | [training.md](training.md) | trainer, the 15 curricula, Terrain-CL's controls, curriculum trace, PAIRED, throughput | `src/training/` |
-| [robots.md](robots.md) | Go1, Go2, Barkour vB, Spot, Lite3 and ANYmal C on the tiled arena | `src/robots/` |
+| [robots.md](robots.md) | Go1, A1, Go2, Barkour vB, Spot, Lite3 and ANYmal C on the tiled arena | `src/robots/` |
 | [evaluation.md](evaluation.md) | final eval, sim2sim, demo videos | `src/evaluation/`, `src/rendering/` |
 | [results.md](results.md) | paper tables, statistics (rliable), figures, domination comparison | `src/paper/`, `src/evaluation/domination.py` |
 | [export.md](export.md) | train from one YAML, export to ONNX, the generated deployment README | `src/export/`, `conf/policy/` |

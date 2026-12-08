@@ -65,9 +65,9 @@ just build-accel-arena   # write the "accel" arena (scene/hfield/spec/lookup)
 `accel` terrain arena. See [environment.md](environment.md#assets) for what each
 file is and why they must sit next to the robot XML.
 
-The Playground robots (`go1`, `barkour`, `spot`, `go2`, `anymal_c`) also need
+The Playground robots (`go1`, `barkour`, `spot`, `go2`, `anymal_c`, `a1`) also need
 `mujoco_menagerie` (meshes) at Playground's pinned commit, cloned into the
-venv:
+venv. The A1 uses the BSD-3-Clause native model and meshes in that same checkout. [Pinned A1 assets and licence](https://github.com/google-deepmind/mujoco_menagerie/tree/1b86ece576591213e2b666ebf59508454200ca97/unitree_a1).
 
 ```bash
 uv run python -c "from mujoco_playground._src.mjx_env import \
