@@ -1,5 +1,5 @@
 # CLAUDE.md
-
+ 
 Quadruped UED Benchmark: Unsupervised Environment Design for quadruped
 locomotion on procedural terrain (15 curricula x 6 robots). The global
 `~/.claude/CLAUDE.md` applies; this file records where things live and where
