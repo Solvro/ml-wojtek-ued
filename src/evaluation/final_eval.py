@@ -8,6 +8,7 @@ from brax.training.agents.ppo import networks as ppo_networks
 from config.schema import EvalConfig
 from env.factory import tile_reset
 from evaluation.rollout import (
+    Episodes,
     EvalContext,
     Passes,
     level_success,
@@ -51,10 +52,29 @@ def ci_into(
     )
 
 
+def path_rates(prefix: str, passes: Passes, threshold: float) -> Metrics:
+    """Where episodes end: past the threshold before any fall, off the level
+    (past its rim), and falls off the level."""
+    rates = {
+        "passage_rate": [p.peak_travel >= threshold for p in passes],
+        "left_level_rate": [p.reach > 1.0 for p in passes],
+        "fall_off_level_rate": [
+            (p.fell > 0) & (p.end_reach > 1.0) for p in passes
+        ],
+        "mean_peak_travel": [p.peak_travel for p in passes],
+        "mean_reach": [p.reach for p in passes],
+    }
+    return {
+        f"{prefix}/{name}": float(np.mean([v.mean() for v in values]))
+        for name, values in rates.items()
+    }
+
+
 def summarize(prefix: str, passes: Passes, cfg: EvalConfig) -> Metrics:
-    """Success, falls, travel, return, cross-fitted CVaR and bootstrap
-    CIs."""
-    (fell_a, travel_a, return_a), (fell_b, travel_b, return_b) = passes
+    """Success, falls, travel, where episodes end, return, cross-fitted CVaR
+    and bootstrap CIs."""
+    a, b = passes
+    fell_a, travel_a, fell_b, travel_b = a.fell, a.travel, b.fell, b.travel
     threshold = min_travel(cfg.robot, cfg.min_travel)
     success_a = level_success(fell_a, travel_a, threshold)
     success_b = level_success(fell_b, travel_b, threshold)
@@ -67,11 +87,14 @@ def summarize(prefix: str, passes: Passes, cfg: EvalConfig) -> Metrics:
         f"{prefix}/mean_travel": float(
             0.5 * (travel_a.mean() + travel_b.mean())
         ),
+        **path_rates(prefix, passes, threshold),
     }
     ci_into(
         out, f"{prefix}/success_rate", lambda i: float(mean[i].mean()), n, rng
     )
-    level_return = 0.5 * (return_a.mean(axis=1) + return_b.mean(axis=1))
+    level_return = 0.5 * (
+        a.episode_return.mean(axis=1) + b.episode_return.mean(axis=1)
+    )
     out[f"{prefix}/mean_return"] = float(level_return.mean())
     ci_into(
         out,
@@ -96,10 +119,12 @@ def summarize(prefix: str, passes: Passes, cfg: EvalConfig) -> Metrics:
 
 
 def stacked(passes: Passes, prefix: str) -> Raw:
+    names = {"episode_return": "return"}
     return {
-        f"{prefix}_fell": np.stack([p.fell for p in passes]),
-        f"{prefix}_travel": np.stack([p.travel for p in passes]),
-        f"{prefix}_return": np.stack([p.episode_return for p in passes]),
+        f"{prefix}_{names.get(field, field)}": np.stack(
+            [getattr(p, field) for p in passes]
+        )
+        for field in Episodes._fields
     }
 
 
