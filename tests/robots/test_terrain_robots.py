@@ -358,6 +358,33 @@ def test_a_diverged_step_does_not_end_the_next_episode(setup: Setup) -> None:
         assert np.isfinite(float(reward))
 
 
+@pytest.mark.slow
+def test_lite3_random_actions_on_low_friction_floor() -> None:
+    setup = Setup("lite3")
+    env = setup.env
+    arena = setup.flat()
+    floor = env.base.mj_model.geom("floor").id
+    model = env.base.mjx_model
+    model = model.replace(
+        geom_friction=model.geom_friction.at[floor, 0].set(0.4)
+    )
+    tile = setup.layout.tile_xy(1, 1)[0]
+
+    def rollout(key: jax.Array) -> jax.Array:
+        _, state = env.reset(key, arena, model, tile)
+
+        def step(state: Any, rng: jax.Array) -> tuple[Any, jax.Array]:
+            action = jnp.tanh(jax.random.normal(rng, (env.action_size,)))
+            _, state, _, _, info = env.step(rng, state, action, arena, model)
+            return state, info["diverged"]
+
+        return jax.lax.scan(step, state, jax.random.split(key, 60))[1]
+
+    keys = jax.random.split(jax.random.key(1), 4)
+    diverged = jax.jit(jax.vmap(rollout))(keys)
+    assert not np.asarray(diverged).any()
+
+
 def test_lite3_position_servos_and_feet() -> None:
     base = TERRAIN_ROBOTS["lite3"](ARENA)
     m = base.mj_model
@@ -497,6 +524,7 @@ def test_lite3_cpu_variant_restores_only_link_collision_meshes() -> None:
     for model in (base.mjx_model, train, full):
         assert model.opt.integrator == mujoco.mjtIntegrator.mjINT_EULER
         assert model.opt.timestep == pytest.approx(0.001)
+        assert (model.opt.iterations, model.opt.ls_iterations) == (3, 5)
     links = {"TORSO"} | {
         f"{leg}_{link}"
         for leg in ("FL", "FR", "HL", "HR")

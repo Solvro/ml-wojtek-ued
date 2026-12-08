@@ -72,8 +72,9 @@ a robot file keeps its constants, scene and what differs):
 
   Spot redraws its command every 200 steps (Barkour 500, Go1 / A1 / Go2 / Lite3 / ANYmal C every
   5 s on average); with turning, perfect tracking of eval commands reaches
-  the threshold in 62 % of Spot's levels, 70 % of Go1's and Go2's, 95 %
-  of Barkour's.
+  the threshold on flat ground in about 62 % of Spot levels, 70 % for Go1,
+  68 % for Go2, 95 % for Barkour, 71 % for A1, 57 % for Lite3 and 44 %
+  for ANYmal C.
 - `forward_vel` (train and eval logs) is measured along the commands' x
   axis: `FunctionalEnv.forward_velocity`, for these robots the
   `local_linvel` velocimeter the reward tracks (`command_frame_velocity`).
@@ -205,19 +206,20 @@ must be > 0, `kd` and `damping` >= 0:
   [MJCF motors][model], [deployment gains and limits][stand], [stand-up state][standuse].
 - **Integration and randomization.** Each 50 Hz policy action runs for
   twenty 1 ms Euler steps. This uses the vendor simulator's timestep and
-  preserves torque clipping in both MJX and native MuJoCo. All velocity
-  feedback is inside the motor limit, with zero passive joint damping.
+  preserves torque clipping in both MJX and native MuJoCo. Three Newton
+  iterations and five line-search iterations resolve foot contact on
+  low-friction floors under random actions. All velocity feedback is inside
+  the motor limit, with zero passive joint damping.
   Joint armature stays at the MJCF and Isaac value of zero. The J60 data
   sheet supplies no measured rotor inertia to replace it. Go1's multiplicative
   armature and friction-loss randomization leaves both at zero on Lite3.
   Gain or armature randomization for hardware transfer requires an explicit
   implementation. [Simulator clock][clock], [Isaac actuators][asset],
   [J60 specifications][j60].
-- **Controller interface.** The contact solver uses one iteration and five
-  line-search iterations, as in Go1. The benchmark and Isaac policy run at
-  50 Hz. The vendor deployment runner requests inference every 12 incoming
-  state updates and assembles 45 inputs. The benchmark export defines its
-  48 inputs, their scaling and its 20 ms period. [Isaac policy period][rate],
+- **Controller interface.** The benchmark and Isaac policy run at 50 Hz. The
+  vendor deployment runner requests inference every 12 incoming state
+  updates and assembles 45 inputs. The benchmark export defines its 48 inputs,
+  their scaling and its 20 ms period. [Isaac policy period][rate],
   [runner decimation][decimation], [scheduling][schedule],
   [runner observations][obs], [benchmark export](export.md#robots).
 - **Venture trim.** The compiled MJCF totals 11.9376 kg with no added

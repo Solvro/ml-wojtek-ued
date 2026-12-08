@@ -55,7 +55,7 @@ def joystick_model(xml: str) -> ET.Element:
         root,
         "option",
         integrator="Euler",
-        iterations="1",
+        iterations="3",
         ls_iterations="5",
     )
     return root
