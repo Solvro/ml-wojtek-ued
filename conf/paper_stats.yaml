@@ -26,6 +26,8 @@ pairs:
   - [terrain_cl, dr]
   - [accel_lp, accel]
   - [accel_lp, dr]
+  - [accel_cenie, accel]
+  - [accel_cenie, dr]
 contrasts:
   - [cl_scheduled, cl_static]
   - [cl_matched, cl_scheduled]

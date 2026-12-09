@@ -25,6 +25,7 @@ METHODS = {
     "accel_grow": "ACCEL-grow",
     "accel_sfl": "ACCEL-SFL",
     "accel_lp": "ACCEL-LP",
+    "accel_cenie": "ACCEL-CENIE",
     "paired": "PAIRED",
     "paired_uni": "PAIRED+UniBC",
     "paired_bi": "PAIRED+BiBC",

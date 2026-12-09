@@ -81,7 +81,7 @@ level_space:
   edit_scale: 0.1
 
 # --- UED algorithm ----------------------------------------------------------
-# The 14 named algorithms are combinations of the switches
+# The 15 named algorithms are combinations of the switches
 # (docs/configuration.md, `mode/`).
 mode:
   # dr | dr_easy | dr_mixed | terrain_cl | accel | plr | paired | paired_evo
@@ -105,6 +105,10 @@ mode:
   donor: null # cl_yoked / cl_matched / cl_static: donor .curriculum.npz
   schedule_start: 0.0 # cl_scheduled: difficulty at the start of the budget
   schedule_end: 1.0 # cl_scheduled: difficulty at its end
+  novelty_coef: 0.0 # CENIE novelty share of the replay ranking, 0 = off
+  novelty_window: 256 # CENIE: latest replayed levels the GMM is fit to
+  novelty_pairs: 64 # CENIE: state-action pairs kept per level
+  novelty_components: [6, 15] # CENIE: GMM sizes tried, best silhouette kept
 
 # --- PPO ---------------------------------------------------------------------
 ppo:

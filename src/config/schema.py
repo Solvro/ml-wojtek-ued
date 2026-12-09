@@ -129,6 +129,10 @@ class ModeConfig:
     # cl_scheduled: target difficulty at the start and end of the budget
     schedule_start: float = MISSING
     schedule_end: float = MISSING
+    novelty_coef: float = MISSING
+    novelty_window: int = MISSING
+    novelty_pairs: int = MISSING
+    novelty_components: list[int] = MISSING
 
 
 @dataclass
