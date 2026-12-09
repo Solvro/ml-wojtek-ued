@@ -7,9 +7,8 @@ from typing import Any
 from mujoco_playground._src.locomotion.go1 import go1_constants as consts
 
 from config.hfield_config import HFieldConfig
-from env.overrides import WOJTEK_VX
 from robots.go1 import Go1Terrain, joystick_foot, joystick_sensors
-from robots.terrain import PDGains, arena_scene
+from robots.terrain import PDGains, arena_scene, episode_scale, leg_length_scale
 
 MODEL_DIR = (
     Path(__file__).resolve().parents[2]
@@ -64,9 +63,9 @@ def joystick_model(xml: str) -> ET.Element:
 
 class Lite3Terrain(Go1Terrain):
     STANDING_HEIGHT = 0.338
-    SCALE = 3.4
-    # Go1 joystick forward limit, using the same duration rule as Spot.
-    EPISODE_SCALE = round(WOJTEK_VX[1] * SCALE / 1.5, 1)
+    LEG_LENGTH = 0.432
+    SCALE = leg_length_scale(LEG_LENGTH)
+    EPISODE_SCALE = episode_scale(SCALE, top_vx=1.5)
     FULL_COLLISION = (FEET_ONLY, FULL_MODEL)
 
     @staticmethod
