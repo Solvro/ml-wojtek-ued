@@ -119,7 +119,7 @@ live in `tests/`, mirroring `src/` (`tests/evaluation/test_sim2sim.py` for
   `paper/labels.py` (`tests/paper/test_labels.py` fails without it), and
   a colour in `paper/figures.py` (`COLORS` zips `METHODS` strictly: the
   paper scripts fail to import without it).
-- New robot → a file in `src/robots/` with its constants (`SCALE`, scene,
+- New robot → a file in `src/robots/` with its constants (`LEG_LENGTH`, `STANDING_HEIGHT`, `SCALE`, scene,
   differences from `TerrainRobot`), a `conf/robot/<name>.yaml`, a `Robot`
   enum value (`config/schema.py`), a `TERRAIN_ROBOTS` entry
   (`robots/registry.py`), a `ROBOT_LABEL` entry (`paper/labels.py`) and
