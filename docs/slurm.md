@@ -82,7 +82,7 @@ and submitting the initial array.
 | `wojtek` | `300000000` | `warp` (`auto` resolves to it on a GPU) | the default; 263k env steps/s ([training.md](training.md#throughput)) |
 | `go1`, `go2`, `barkour`, `spot` | `1000000000` | `jax` | foot contacts diverge on warp ([robots.md](robots.md)); `backend=warp` is refused |
 | `lite3` | `1000000000` | `jax` | provisional budget. Each 20 ms control takes twenty 1 ms steps with three Newton iterations and seven line searches. With 16 environments, CPU time per control measured 5.0× Go1 at zero action and 5.6× at quarter amplitude |
-| `a2` | `1000000000` | `jax` | provisional Playground budget. Ten 2 ms substeps per control, six Newton iterations and twelve line searches. GPU throughput is unmeasured |
+| `a2` | `1000000000` | `jax` | provisional Playground budget. Each 20 ms control takes 10 substeps of 2 ms with 6 Newton iterations and 12 line searches. With 16 environments, CPU time per control measured 4.79× Go1 at zero action and 6.22× at quarter amplitude. GPU throughput is unmeasured |
 | `b2` | `1000000000` | `jax` | provisional Playground budget. Ten 2 ms substeps per control. With 16 environments, CPU time per control measured 2.57× Go1 at zero action and 2.99× at quarter amplitude. GPU throughput is unmeasured |
 | `a1` | `1000000000` | `jax` | provisional Playground budget. Five 4 ms substeps per control and four Newton iterations. With 16 environments, CPU wall time per control measured 2.28× Go1 at zero action and 2.22× at quarter amplitude. GPU throughput is unmeasured |
 | `anymal_c` | `1000000000` | `jax` | provisional Playground budget. Ten 2 ms substeps per action. A batched CPU environment step costs about 2.5× Go1. GPU throughput is unmeasured |
