@@ -7,6 +7,7 @@ ROBOT_LABEL = {
     "lite3": "Lite3",
     "anymal_c": "ANYmal C",
     "a1": "A1",
+    "b2": "B2",
 }
 METHODS = {
     "dr": "DR",

@@ -81,7 +81,12 @@ and reads the four visual meshes locally. The model is pinned to
 `d87167d022441480821c5b952781b51ff7521b4c`.
 [Deep Robotics model and BSD-3-Clause licence](https://github.com/DeepRoboticsLab/deep_robotics_model/blob/d87167d022441480821c5b952781b51ff7521b4c/LICENSE.txt).
 
-On SLURM, `slurm/build_assets.sbatch` runs all four steps in a frozen copy
+For `robot=b2`, run `just fetch-b2`. It checks out `unitree_robots/b2/`
+and Unitree's BSD-3-Clause licence under the gitignored
+`assets/unitree_mujoco/`. The environment reads the original MJCF and
+meshes from this checkout. [Pinned model](https://github.com/unitreerobotics/unitree_mujoco/tree/1eb6642e3f3fdfb7fb13a9794fd6a2dd93ea0e7d/unitree_robots/b2), [licence](https://github.com/unitreerobotics/unitree_mujoco/blob/1eb6642e3f3fdfb7fb13a9794fd6a2dd93ea0e7d/LICENSE).
+
+On SLURM, `slurm/build_assets.sbatch` runs all five steps in a frozen copy
 ([slurm.md](slurm.md#frozen-copy)).
 
 ## mjpython on macOS
