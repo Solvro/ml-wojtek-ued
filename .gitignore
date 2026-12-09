@@ -21,8 +21,8 @@ assets/wojtek_description/mujoco/terrain*_spec.json
 assets/wojtek_description/mujoco/terrain*_lookup.npz
 MUJOCO_LOG.TXT
 
-# Pinned third-party models fetched by just fetch-lite3 and just fetch-b2
+# Pinned third-party models fetched by just fetch-lite3, just fetch-b2 and just fetch-a2
 /assets/deep_robotics_model/
 /assets/unitree_mujoco/
 /assets/.lite3.*/
-/assets/.b2.*/
+/assets/.unitree.*/
