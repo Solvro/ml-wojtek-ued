@@ -19,6 +19,7 @@ from training.trace import (
     FALLS,
     LANE_KEYS,
     LINEAGE,
+    NOVELTY,
     SNAPSHOTS,
     CurriculumTrace,
     TraceRecorder,
@@ -527,6 +528,28 @@ def test_mode_selects_lane_fields(
     del out[missing]
     with pytest.raises(KeyError, match=missing):
         recorder.add(out, 2 * STEPS)
+
+
+def test_cenie_records_each_lanes_novelty(tmp_path: Path) -> None:
+    config = {"mode": {"curriculum": "accel", "novelty_coef": 0.5}}
+    recorder = TraceRecorder(config, None, False)
+    for it in range(2):
+        out = lane_outputs(np.zeros((3, 9)), np.random.default_rng(it))
+        out.update({name: np.zeros(3, np.int64) for name in LINEAGE})
+        out.update(replay=it, lane_novelty=np.full(3, it, np.float32))
+        recorder.add(out, (it + 1) * STEPS)
+    trace = save_and_load(recorder, tmp_path)
+    assert trace.lane_novelty is not None
+    np.testing.assert_array_equal(trace.lane_novelty, [[0, 0, 0], [1, 1, 1]])
+    path = trace_path(tmp_path / "run.pkl")
+    rewrite(path, {"lane_novelty": None})
+    assert load_trace(path).lane_novelty is None
+    rewrite(path, {"lane_novelty": np.zeros(2)})
+    with pytest.raises(ValueError, match="field lane_novelty"):
+        load_trace(path)
+    plain = TraceRecorder({"mode": {"curriculum": "accel"}}, None, False)
+    plain.add(out, STEPS)
+    assert not set(plain.arrays()) & set(NOVELTY)
 
 
 def test_fork_keeps_parent_moves_and_child_rows(

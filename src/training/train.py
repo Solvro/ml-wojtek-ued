@@ -131,7 +131,9 @@ def start_session(
     buffer = (
         state.restore(ctx, replace)
         if state
-        else LevelBuffer(cfg.mode.buffer_size)
+        else LevelBuffer(
+            cfg.mode.buffer_size, novelty_coef=cfg.mode.novelty_coef
+        )
     )
     config = as_dict(cfg)
     config["snapshot_dir"] = str(directory) if directory is not None else None

@@ -108,7 +108,9 @@ live in `tests/`, mirroring `src/` (`tests/evaluation/test_sim2sim.py` for
   genome-only fields (`coarse_n`, `level_space.*`) need no rebuild. A new
   benchmark arena = a new `conf/arena/<name>.yaml`.
 - New curriculum → a `conf/mode/<name>.yaml` and a `METHODS` label in
-  `paper/labels.py` (`tests/paper/test_labels.py` fails without it).
+  `paper/labels.py` (`tests/paper/test_labels.py` fails without it), and
+  a colour in `paper/figures.py` (`COLORS` zips `METHODS` strictly: the
+  paper scripts fail to import without it).
 - New robot → a file in `src/robots/` with its constants (`SCALE`, scene,
   differences from `TerrainRobot`), a `conf/robot/<name>.yaml`, a `Robot`
   enum value (`config/schema.py`), a `TERRAIN_ROBOTS` entry

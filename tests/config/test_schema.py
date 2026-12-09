@@ -72,6 +72,7 @@ OPTIONS = {
         "accel_grow",
         "accel_sfl",
         "accel_lp",
+        "accel_cenie",
         "plr",
         "sfl",
         "paired",
@@ -134,6 +135,7 @@ def test_train_defaults(compose_cfg: Compose) -> None:
         ("accel_grow", Curriculum.accel, Mutation.grow, Score.pvl),
         ("accel_sfl", Curriculum.accel, Mutation.grow, Score.learnability),
         ("accel_lp", Curriculum.accel, Mutation.local, Score.lp),
+        ("accel_cenie", Curriculum.accel, Mutation.local, Score.pvl),
         ("terrain_cl", Curriculum.terrain_cl, Mutation.local, Score.pvl),
         ("plr", Curriculum.plr, Mutation.local, Score.pvl),
         ("sfl", Curriculum.plr, Mutation.local, Score.learnability),
@@ -175,6 +177,14 @@ def test_paired_modes_set_their_distillation(
 def test_bc_is_a_field_on_paired_evo(compose_cfg: Compose) -> None:
     cfg = compose_cfg("train", "mode=paired_evo", "name=t", "mode.bc=bi")
     assert (cfg.mode.curriculum, cfg.mode.bc) == (Curriculum.paired_evo, BC.bi)
+
+
+def test_only_accel_cenie_turns_novelty_on(compose_cfg: Compose) -> None:
+    for mode in OPTIONS["mode"]:
+        cfg = compose_cfg("train", f"mode={mode}", "name=t")
+        assert cfg.mode.novelty_coef == (0.5 if mode == "accel_cenie" else 0.0)
+        assert (cfg.mode.novelty_window, cfg.mode.novelty_pairs) == (256, 64)
+        assert cfg.mode.novelty_components == [6, 15]
 
 
 def test_student_entropy_default_is_brax_recipe(compose_cfg: Compose) -> None:

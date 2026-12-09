@@ -73,7 +73,11 @@ def replaces_curriculum(parent: dict[str, Any], cfg: TrainConfig) -> bool:
         return True
     keys = set()
     if curriculum in BUFFERED:
-        keys.update(("replay_prob", "buffer_size", "score"))
+        keys.update(("replay_prob", "buffer_size", "score", "novelty_coef"))
+        if mode.novelty_coef:
+            keys.update(
+                ("novelty_window", "novelty_pairs", "novelty_components")
+            )
     if curriculum in (Curriculum.accel, Curriculum.paired_evo):
         if any(
             getattr(cfg.level_space, k) != parent["level_space"][k]
@@ -94,7 +98,9 @@ def replaces_curriculum(parent: dict[str, Any], cfg: TrainConfig) -> bool:
     )
     if curriculum in DONOR:
         keys.add("donor")
-    return any(getattr(mode, k) != parent["mode"][k] for k in keys)
+    # a parent saved before CENIE has no novelty settings: it ran without
+    old = {"novelty_coef": 0.0, **parent["mode"]}
+    return any(getattr(mode, k) != old.get(k) for k in keys)
 
 
 def mutation_and_exploration(cfg: TrainConfig) -> set[str]:

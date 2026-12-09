@@ -478,6 +478,41 @@ MOVE_STATS = (
     "terrain_cl/demote_frac",
     "terrain_cl/top_reset_frac",
 )
+# CENIE's window of one iteration's levels, as at the default num_lanes:
+# the GMM fit keeps one shape (no recompile per window size)
+CENIE_WINDOW = "mode.novelty_window=2"
+
+
+@pytest.mark.slow
+@pytest.mark.usefixtures("compile_cache")
+def test_accel_cenie_cpu_smoke(
+    compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    run = FakeRun()
+    monkeypatch.setattr(train_module.wandb, "init", lambda **_: run)
+    cfg = compose_cfg(
+        "train",
+        "mode=accel_cenie",
+        "name=t",
+        f"checkpoint_dir={tmp_path}",
+        CENIE_WINDOW,
+        *TINY,
+    )
+    train_module.train(cfg, "accel_cenie")
+    assert len(run.logs) == 3
+    for row in run.logs:
+        assert not any(key.startswith("lane_") for key in row)
+        assert math.isfinite(row["novelty_mean"])
+        assert 6 <= row["gmm_components"] <= 15
+    assert run.logs[-1]["buffer_size"] > 0
+    trace = load_trace(tmp_path / "t.curriculum.npz")
+    assert trace.lane_novelty is not None
+    assert trace.lane_novelty.shape == trace.score.shape
+    np.testing.assert_allclose(
+        trace.lane_novelty.mean(axis=1),
+        [row["novelty_mean"] for row in run.logs],
+        rtol=1e-6,
+    )
 
 
 @pytest.mark.slow
@@ -664,7 +699,15 @@ def check_dirty_warnings(
 @pytest.mark.slow
 @pytest.mark.usefixtures("compile_cache")
 @pytest.mark.parametrize(
-    "mode", ["terrain_cl", "accel_lp", "paired", "paired_evo", "cl_scheduled"]
+    "mode",
+    [
+        "terrain_cl",
+        "accel_lp",
+        "accel_cenie",
+        "paired",
+        "paired_evo",
+        "cl_scheduled",
+    ],
 )
 def test_full_state_continues_cpu_training(
     mode: str,
@@ -694,6 +737,7 @@ def test_full_state_continues_cpu_training(
             "state_fractions=[.25,.5,.75]"
             if mode == "accel_lp"
             else "state_fractions=[0.5]",
+            *((CENIE_WINDOW,) if mode == "accel_cenie" else ()),
             *overrides,
         )
         run = FakeRun()

@@ -17,6 +17,7 @@ from training.budget import iteration_steps
 from training.buffer import LevelBuffer
 from training.context import Streams, TrainContext
 from training.controls import ControlState, DonorReference
+from training.novelty import CoverageState
 from training.restart import check_request
 from training.student import StudentState
 from training.summary import SummaryWindow
@@ -62,6 +63,8 @@ class CurriculumState:
     terrain: tuple[np.ndarray, np.ndarray] | None
     control: ControlState | DonorReference | None
     adversary: bytes | None
+    # None also in a state saved before CENIE
+    coverage: CoverageState | None = None
 
     @classmethod
     def capture(
@@ -74,6 +77,7 @@ class CurriculumState:
             ctx.terrain.state() if ctx.terrain else None,
             ctx.control.state if ctx.control else None,
             ctx.adversary.state() if ctx.adversary else None,
+            ctx.coverage.state() if ctx.coverage else None,
         )
 
     def restore(self, ctx: TrainContext) -> None:
@@ -85,6 +89,8 @@ class CurriculumState:
             ctx.terrain.restore(self.terrain)
         if self.adversary is not None and ctx.adversary is not None:
             ctx.adversary.restore(self.adversary)
+        if self.coverage is not None and ctx.coverage is not None:
+            ctx.coverage.restore(self.coverage)
 
 
 @dataclass
@@ -169,7 +175,10 @@ class TrainingState:
             assert self.antagonist is not None
             ctx.antagonist.restore(self.antagonist)
         if replace_curriculum:
-            buffer = LevelBuffer(ctx.cfg.mode.buffer_size)
+            mode = ctx.cfg.mode
+            buffer = LevelBuffer(
+                mode.buffer_size, novelty_coef=mode.novelty_coef
+            )
             # IDs already present in the prefix stay unique across a fork.
             buffer.next_id = self.curriculum.buffer.next_id
             return buffer

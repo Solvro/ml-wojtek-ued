@@ -62,6 +62,8 @@ ANTAGONIST = (
     "lane_antag_travel",
 )
 FALLS = ("lane_fall_rate",)
+# CENIE (`mode.novelty_coef` > 0): each level's novelty on this visit
+NOVELTY = ("lane_novelty",)
 EPISODES = ("eval_difficulties", "eval_levels", "eval_fell", "eval_travel")
 SNAPSHOTS = ("snapshot_iteration", "snapshot_env_steps", "snapshot_path")
 # The episode index and snapshot paths were added to existing groups.
@@ -71,6 +73,7 @@ OPTIONAL = (
     LINEAGE,
     ANTAGONIST,
     FALLS,
+    NOVELTY,
     EPISODES,
     ("eval_episode_iteration",),
     SNAPSHOTS[:2],
@@ -116,6 +119,7 @@ class CurriculumTrace:
     lane_antag_success: np.ndarray | None = None
     lane_antag_travel: np.ndarray | None = None
     lane_fall_rate: np.ndarray | None = None
+    lane_novelty: np.ndarray | None = None
     eval_difficulties: np.ndarray | None = None
     eval_levels: np.ndarray | None = None
     eval_fell: np.ndarray | None = None
@@ -155,6 +159,7 @@ class TraceRecorder:
             *FALLS,
             *(ANTAGONIST if curriculum in PAIRED else ()),
             *(LINEAGE if curriculum in BUFFERED else ()),
+            *(NOVELTY if config["mode"].get("novelty_coef") else ()),
         )
         self.steps: defaultdict[str, list[np.ndarray]] = defaultdict(list)
         self.snapshots: list[tuple[int, int, Path]] = []
@@ -434,7 +439,9 @@ def check_layout(
         "rows": ((t, lanes), "iu"),
         **{key: ((t, lanes), "b") for key in MOVES},
     }
-    expected.update({key: ((t, lanes), "f") for key in (*ANTAGONIST, *FALLS)})
+    expected.update(
+        {key: ((t, lanes), "f") for key in (*ANTAGONIST, *FALLS, *NOVELTY)}
+    )
     expected.update({key: ((t, lanes), "iu") for key in LINEAGE})
     expected.update(capture_layout(path, arrays, genome))
     for name, array in arrays.items():

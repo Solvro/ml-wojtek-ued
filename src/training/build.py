@@ -1,7 +1,15 @@
 import jax
 import numpy as np
 
-from config.schema import BC, PAIRED, Curriculum, Score, TrainConfig
+from config.schema import (
+    BC,
+    BUFFERED,
+    PAIRED,
+    Curriculum,
+    ModeConfig,
+    Score,
+    TrainConfig,
+)
 from env.factory import check_wojtek_arena, make_env, tile_reset
 from hfield.level_space import LevelSpace, make_level_space
 from hfield.tiles import TileLayout
@@ -15,6 +23,7 @@ from training.controls import (
     DonorReference,
     check_controls,
 )
+from training.novelty import Coverage
 from training.student import Student
 from training.terrain_cl import TerrainLanes
 from training.unroll import make_unroll
@@ -48,6 +57,32 @@ def check_config(cfg: TrainConfig) -> None:
             "level score is the PAIRED regret; drop the override"
         )
     check_controls(cfg)
+    check_novelty(mode)
+
+
+def check_novelty(mode: ModeConfig) -> None:
+    if not 0.0 <= mode.novelty_coef <= 1.0:
+        raise ValueError(
+            f"mode.novelty_coef={mode.novelty_coef} must be in [0, 1]"
+        )
+    if mode.novelty_coef and mode.curriculum not in BUFFERED:
+        raise ValueError(
+            "mode.novelty_coef mixes CENIE novelty into the level buffer's "
+            f"replay; mode.curriculum={mode.curriculum} has no buffer. Use "
+            "mode=accel_cenie, or mode.novelty_coef on accel, plr or "
+            "paired_evo"
+        )
+    components = mode.novelty_components
+    if len(components) != 2 or not 2 <= components[0] <= components[1]:
+        raise ValueError(
+            f"mode.novelty_components={components} must be [min, max] with "
+            "2 <= min <= max: the silhouette score needs two clusters"
+        )
+    if min(mode.novelty_window, mode.novelty_pairs) < 1:
+        raise ValueError(
+            f"mode.novelty_window={mode.novelty_window} and "
+            f"mode.novelty_pairs={mode.novelty_pairs} must be >= 1"
+        )
 
 
 def train_space(cfg: TrainConfig) -> LevelSpace:
@@ -115,6 +150,7 @@ def build(
     terrain = None
     if cfg.mode.curriculum == Curriculum.terrain_cl:
         terrain = TerrainLanes(space, rng, cfg.num_lanes)
+    coverage = Coverage(cfg.mode) if cfg.mode.novelty_coef else None
 
     return TrainContext(
         cfg=cfg,
@@ -135,4 +171,5 @@ def build(
         child_parent_ids=np.empty(0, dtype=np.int64),
         terrain=terrain,
         control=control,
+        coverage=coverage,
     )

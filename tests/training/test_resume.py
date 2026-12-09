@@ -7,6 +7,7 @@ from typing import Any
 
 import equinox as eqx
 import jax
+import jax.numpy as jnp
 import numpy as np
 import pytest
 
@@ -17,6 +18,8 @@ from training.buffer import LevelBuffer
 from training.build import train_space
 from training.context import KeyStream, Streams, TrainContext
 from training.controls import ControlLanes, ControlState, DonorReference
+from training.gmm import GMM
+from training.novelty import Coverage
 from training.restart import check_request, replaces_curriculum
 from training.state import Counters, TrainingState, save_state, state_schedule
 from training.summary import SummaryWindow
@@ -268,6 +271,7 @@ def live_state(ctx: TrainContext) -> dict[str, Any]:
         ("next_key", set()),
         ("terrain", {"space"}),
         ("control", {"space", "columns", "replayed", "replay", "rule"}),
+        ("coverage", {"window", "k_min", "k_max"}),
     ):
         owner = values.pop(name)
         for key in vars(owner).keys() - exempt:
@@ -275,6 +279,7 @@ def live_state(ctx: TrainContext) -> dict[str, Any]:
     values["next_key._key"] = np.asarray(
         jax.random.key_data(values["next_key._key"])
     )
+    values["coverage.gmm"] = jax.tree.map(np.asarray, values["coverage.gmm"])
     return values
 
 
@@ -302,7 +307,11 @@ def test_context_state_coverage(
             env=SimpleNamespace(base=SimpleNamespace(_backend="jax")),
             terrain=TerrainLanes(space, rng, 2),
             control=ControlLanes(cfg, space, rng, control_state),
+            coverage=Coverage(cfg.mode),
         )
+        window = np.full((1, 2, 3), seed)
+        gmm = GMM(*(jnp.full(2, seed + i) for i in range(3)))
+        args["coverage"].restore((window, gmm, seed, seed / 10))
         for name in ("student", "antagonist", "adversary"):
             args[name] = LearnerProbe(args[name])
         return TrainContext(**args)
@@ -347,6 +356,11 @@ def test_context_state_coverage(
         ("accel_lp", "level_space.n_edits=8", True),
         ("paired", "mode.bc=bi", False),
         ("paired", "mode.gen_entropy_coef=.02", True),
+        ("accel", "mode.novelty_coef=.5", True),
+        ("accel", "mode.novelty_window=8", False),
+        ("accel_cenie", "mode.novelty_window=8", True),
+        ("accel_cenie", "mode.novelty_components=[2,4]", True),
+        ("accel_cenie", "ppo.learning_rate=.001", False),
     ],
 )
 def test_same_mode_curriculum_changes(
@@ -355,3 +369,15 @@ def test_same_mode_curriculum_changes(
     parent = compose_cfg("train", f"mode={mode}", "name=parent")
     child = compose_cfg("train", f"mode={mode}", "name=child", change)
     assert replaces_curriculum(as_dict(parent), child) is replace
+
+
+def test_a_parent_saved_before_cenie_ran_without_novelty(
+    compose_cfg: Callable[..., Any],
+) -> None:
+    parent = as_dict(compose_cfg("train", "mode=accel", "name=parent"))
+    for key in [k for k in parent["mode"] if k.startswith("novelty_")]:
+        del parent["mode"][key]
+    accel = compose_cfg("train", "mode=accel", "name=child")
+    cenie = compose_cfg("train", "mode=accel_cenie", "name=child")
+    assert not replaces_curriculum(parent, accel)
+    assert replaces_curriculum(parent, cenie)

@@ -12,6 +12,7 @@ from hfield.level_space import LevelSpace
 from hfield.tiles import TileLayout
 from training.adversary import Adversary
 from training.controls import ControlLanes
+from training.novelty import Coverage
 from training.student import Student
 from training.terrain_cl import TerrainLanes
 from training.unroll import Unroll
@@ -72,3 +73,5 @@ class TrainContext:
     terrain: TerrainLanes | None
     # a Terrain-CL control's lanes (training/controls.py), None elsewhere
     control: ControlLanes | None
+    # CENIE's state-action coverage, None unless mode.novelty_coef > 0
+    coverage: Coverage | None
