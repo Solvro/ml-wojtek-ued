@@ -519,7 +519,22 @@ def test_full_level_without_auto_reset(
         assert np.isfinite(qpos).all() and np.isfinite(scan).all()
         peaks = np.max(np.abs(force), axis=0)
         assert np.all(peaks <= limits)
-        assert np.any(peaks == limits)
+        if robot == "a2":
+            # A bounded random rollout can stay below every A2 torque limit.
+            # Exercise all twelve limits at a known unloaded state in MJX.
+            home = base.mj_model.key("home")
+            direction = jnp.tile(jnp.array([1.0, -1.0, 1.0]), 4)
+            data = base.reset(jax.random.key(0)).data.replace(
+                qpos=jnp.asarray(home.qpos).at[2].set(2.0),
+                qvel=jnp.concatenate((jnp.zeros(6), 100.0 * direction)),
+                ctrl=jnp.asarray(home.ctrl),
+            )
+            stressed = jax.jit(mjx.step)(base.mjx_model, data)
+            np.testing.assert_array_equal(
+                stressed.actuator_force, -np.asarray(direction) * limits
+            )
+        else:
+            assert np.any(peaks == limits)
 
 
 @pytest.mark.parametrize("robot", ["lite3", "anymal_c", "a1", "b2", "a2"])
