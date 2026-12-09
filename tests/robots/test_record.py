@@ -123,3 +123,18 @@ def test_anymal_c_record_preserves_each_velocity_gain(
     assert override.kd == 5.0
     with pytest.raises(ValueError, match="kd trained"):
         check_record(checkpoint, override)
+
+
+def test_a2_record_checks_per_joint_gains(
+    compose_cfg: Compose, tmp_path: Path
+) -> None:
+    cfg = compose_cfg("train", "mode=dr", "name=t", "robot=a2")
+    record = robot_record(cfg, env_base(cfg.robot))
+    assert record.kp == [100, 100, 150] * 4
+    assert record.kd == [4, 4, 6] * 4
+    assert record.damping == [0.2, 0.2, 1] * 4
+    checkpoint = tmp_path / "c.pkl"
+    write_record(checkpoint, record)
+    check_record(checkpoint, record)
+    with pytest.raises(ValueError, match="kp trained"):
+        check_record(checkpoint, dataclasses.replace(record, kp=100))
