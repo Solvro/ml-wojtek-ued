@@ -76,7 +76,7 @@ def collision_models(xml: bytes) -> tuple[bytes, bytes]:
 
 
 class A2Terrain(Go1Terrain):
-    STANDING_HEIGHT = 0.323
+    STANDING_HEIGHT = 0.325
     SCALE = 3.2
     EPISODE_SCALE = 1.2
     FULL_COLLISION = (FEET_ONLY, FULL_MODEL)

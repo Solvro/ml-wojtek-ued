@@ -1,6 +1,6 @@
 # Robots
 
-The benchmark's eight MuJoCo Playground quadrupeds (open serial chains) next
+The benchmark's nine MuJoCo Playground quadrupeds (open serial chains) next
 to Wojtek (closed-chain legs, [environment.md](environment.md)). Select with
 `robot=<name>` in every entry point with a `robot` group, `ROBOT=<name>` in
 `slurm/`; sizes and the robot list: [overview.md](overview.md#robots).
@@ -12,6 +12,7 @@ to Wojtek (closed-chain legs, [environment.md](environment.md)). Select with
 | `spot` | `SpotTerrain` | Playground `spot_mjx_feetonly.xml` | 4.3 | 0.433 | none (Playground has none) |
 | `go2` | `Go2Terrain` | menagerie `unitree_go2/go2_mjx.xml`, rewritten feet-only | 2.7 | 0.270 | Go1's `randomize.py` |
 | `lite3` | `Lite3Terrain` | Deep Robotics Lite3 MJCF, rewritten feet-only | 3.4 | 0.338 | Go1's `randomize.py` |
+| `a2` | `A2Terrain` | Unitree `unitree_robots/a2/a2.xml`, rewritten feet-only | 3.2 | 0.325 | Go1's `randomize.py` |
 | `b2` | `B2Terrain` | Unitree `unitree_robots/b2/b2.xml`, rewritten feet-only | 4.8 | 0.477 | Go1's `randomize.py` |
 | `a1` | `A1Terrain` | Menagerie `unitree_a1/a1.xml`, rewritten feet-only | 2.4 | 0.239 | Go1's `randomize.py` |
 | `anymal_c` | `AnymalCTerrain` | Menagerie `anybotics_anymal_c/anymal_c_mjx.xml` | 5.5 | 0.550 | Go1's `randomize.py` |
@@ -35,14 +36,14 @@ a robot file keeps its constants, scene and what differs):
 
   | robot | vx (m/s) | vy (m/s) | wz (rad/s) | source |
   |---|---|---|---|---|
-  | A1, B2, Go1, Go2, Lite3, ANYmal C | 0-1.5 | +-0.8 | +-1.2 | `go1/joystick.py` `command_config.a` |
+  | A1, A2, B2, Go1, Go2, Lite3, ANYmal C | 0-1.5 | +-0.8 | +-1.2 | `go1/joystick.py` `command_config.a` |
   | Barkour | 0-1.5 | +-0.8 | +-0.7 | `barkour/joystick.py` `lin_vel_x/y`, `ang_vel_yaw` |
   | Spot | 0-1.0 | +-0.8 | +-1.0 | `spot/joystick.py` `command_config` |
 
 - Eval commands (`make_env(..., eval_travel=)`, used by brax_ued's eval,
   eval_brax and eval_sim2sim): vx only from `EVAL_SPEED_MARGIN` (1.2) x
   threshold / episode time up to the max, so every eval command can reach
-  the success threshold (below) in the robot's level: A1 and B2 0.48-1.5, Go1, Barkour 0.5-1.5,
+  the success threshold (below) in the robot's level: A1 and B2 0.48-1.5, A2 0.53-1.5, Go1, Barkour 0.5-1.5,
   Go2 0.54-1.5, Lite3 0.486-1.5, ANYmal C 0.500-1.5, Spot 0.33-1.0 m/s at the benchmark's `min_travel=1.0`,
   `level_steps=300`.
   Training draws the full forward slice, so train success tops out below 1.
@@ -53,7 +54,7 @@ a robot file keeps its constants, scene and what differs):
 - Level length: `robots.scale.level_steps(cfg.robot, cfg.level_steps)` =
   `level_steps` x the robot's `EPISODE_SCALE` control steps, the one source
   for training (unrolls per iteration, env-step count), eval, sim2sim and
-  the export README. Lite3 uses 1.4 (420 steps), ANYmal C uses 2.2
+  the export README. A2 uses 1.2 (360 steps), Lite3 uses 1.4 (420 steps), ANYmal C uses 2.2
   (660 steps), B2 uses 2.0 (600 steps), and Spot uses 2.6 (780 steps). For these robots the duration
   multiplier is Wojtek's top speed (0.6 m/s) times the robot's default scale
   divided by its top speed, rounded to the nearest one-decimal multiplier that gives a whole number of default PPO unrolls. This keeps the
@@ -64,6 +65,7 @@ a robot file keeps its constants, scene and what differs):
   |---|---|---|---|---|
   | Wojtek | 1.0 | 300 | 0.83 | 0.28 |
   | Go1 | 2.5 | 300 | 0.83 | 0.28 |
+  | A2 | 3.2 | 360 | 0.83 | 0.30 |
   | B2 | 4.8 | 600 | 0.83 | 0.27 |
   | A1 | 2.4 | 300 | 0.83 | 0.27 |
   | Go2 | 2.7 | 300 | 0.83 | 0.30 |
@@ -72,10 +74,10 @@ a robot file keeps its constants, scene and what differs):
   | Barkour | 2.5 | 300 | 0.83 | 0.28 |
   | Spot | 4.3 | 780 | 0.83 | 0.28 |
 
-  Spot redraws its command every 200 steps (Barkour 500, Go1 / A1 / B2 / Go2 / Lite3 / ANYmal C every
+  Spot redraws its command every 200 steps (Barkour 500, Go1 / A1 / A2 / B2 / Go2 / Lite3 / ANYmal C every
   5 s on average); with turning, perfect tracking of eval commands reaches
   the threshold on flat ground in about 62 % of Spot levels, 70 % for Go1,
-  68 % for Go2, 95 % for Barkour, 71 % for A1, 57 % for Lite3, 48 % for B2 and 44 %
+  68 % for Go2, 95 % for Barkour, 71 % for A1, 60 % for A2, 57 % for Lite3, 48 % for B2 and 44 %
   for ANYmal C.
 - `forward_vel` (train and eval logs) is measured along the commands' x
   axis: `FunctionalEnv.forward_velocity`, for these robots the
@@ -94,12 +96,12 @@ a robot file keeps its constants, scene and what differs):
   `tests/robots/test_terrain_robots.py` re-measures it per robot. `SCALE`
   scales the arena (`hfield_config`, `reach` included), level lengths and
   `min_travel`; slopes do not scale.
-- Lite3 and B2 load their assets from `just fetch-lite3` and `just fetch-b2`. A1, Go1, Go2, Barkour, Spot and ANYmal C
+- Lite3, B2 and A2 load their assets from `just fetch-lite3`, `just fetch-b2` and `just fetch-a2`. A1, Go1, Go2, Barkour, Spot and ANYmal C
   need `mujoco_menagerie` under Playground's `external_deps` (meshes);
   `ensure_menagerie_exists()` clones it at the pinned commit
   ([setup.md](setup.md#build-generated-assets)); on a cluster whose login node cannot
   import mujoco, clone it on a compute node or by hand.
-- `eval_sim2sim`'s `full_collision` variant exists for A1, B2, Go1, Spot, Lite3 and ANYmal C
+- `eval_sim2sim`'s `full_collision` variant exists for A1, A2, B2, Go1, Spot, Lite3 and ANYmal C
   (`FULL_COLLISION`); Barkour and Go2 refuse this variant.
 
 ## Overrides: gains and scale
@@ -312,3 +314,16 @@ At a six-second standing height of 0.239 m, the A1 has scale 2.4. Its top speed 
 [b2-sdk]: https://github.com/unitreerobotics/unitree_sdk2/blob/b7fec6020eb93d4c059a6edf19905e12a75a8d3d/example/b2/b2_stand_example.cpp#L40-L71
 [b2-deploy]: https://github.com/unitreerobotics/unitree_rl_lab/blob/4960b84732b0c2ec593dccbfe963fda1bcd7b1e3/deploy/include/FSM/State_RLBase.h#L12-L24
 [b2-bridge]: https://github.com/unitreerobotics/unitree_mujoco/blob/1eb6642e3f3fdfb7fb13a9794fd6a2dd93ea0e7d/simulate/src/unitree_sdk2_bridge.h#L178-L187
+
+## A2
+
+`robot=a2` runs the Go1 joystick task on Unitree’s 40.071 kg A2. Fetch the model with `just fetch-a2`. The inputs, reward and command distribution follow Go1. Its ±0.5 rad action covers 50% of the hip range, 18% of the thigh range and 45% of the calf range. The 0.10 m swing target is measured at the foot centre. [Unitree model][a2-model], [Go1 task][a1-go1].
+
+The position gains are 100, 100 and 150 Nm/rad for hip, thigh and calf. The corresponding actuator velocity gains of 4, 4 and 6 Nm·s/rad share the ±120, ±120 and ±180 Nm torque limits with position feedback. Passive damping is 0.2, 0.2 and 1 Nm·s/rad, joint friction loss is 1, 1 and 3 Nm, and each hinge has 0.03 kg·m² of armature. Go1 randomization varies the floor friction, link and trunk masses, trunk centre of mass, joint zero offsets, hinge armature and friction loss. [Unitree joint dynamics][a2-model], [Unitree position servos][a2-controller], [Go1 randomization][a1-dr].
+
+The reference pose starts the trunk at 0.4 m with left hips at −0.1 rad, right hips at +0.1 rad, thighs at 0.9 rad and calves at −1.8 rad. Policy order follows the model’s joints (FL, RL, FR, RR); the source torque motors use FR, FL, RR, RL. The standing-height protocol averages controls 226–300 under zero action. The feet gradually slip on the benchmark floor, so the trunk continues to sink from about 0.325 m in this window toward 0.295 m. The six-second height is on the 3.2 / 3.3 scale boundary. The benchmark uses the lower value because the trunk continues to settle and the low-friction floor gives a lower reading; this gives 360 controls per level (3.3 would give 420). Straight-leg length from hip pitch to sole is 0.582 m. [Unitree initial state][a2-controller], [original joints and motors][a2-model].
+
+The training model enables only the four 32 mm foot spheres. Each has three-dimensional contact and lower priority than the floor, which supplies the friction and contact parameters. The native `full_collision` variant also enables the source trunk and leg collision primitives. Each 20 ms control runs ten 2 ms Euler substeps with six Newton iterations and twelve line searches. Implicit damping is disabled so that each substep applies the clipped actuator feedback explicitly. [Unitree geometry][a2-model], [Menagerie conversion][a1-go2], [Playground foot contacts][a1-feet].
+
+[a2-model]: https://github.com/unitreerobotics/unitree_mujoco/blob/1eb6642e3f3fdfb7fb13a9794fd6a2dd93ea0e7d/unitree_robots/a2/a2.xml#L3-L166
+[a2-controller]: https://github.com/unitreerobotics/unitree_rl_mjlab/blob/2d393b4a0b12fa03df4abe09fe63fa45c31675b3/src/assets/robots/unitree_a2/a2_constants.py#L29-L65
