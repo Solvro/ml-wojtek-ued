@@ -520,19 +520,9 @@ def test_full_level_without_auto_reset(
         peaks = np.max(np.abs(force), axis=0)
         assert np.all(peaks <= limits)
         if robot == "a2":
-            # A bounded random rollout can stay below every A2 torque limit.
-            # Exercise all twelve limits at a known unloaded state in MJX.
-            home = base.mj_model.key("home")
-            direction = jnp.tile(jnp.array([1.0, -1.0, 1.0]), 4)
-            data = base.reset(jax.random.key(0)).data.replace(
-                qpos=jnp.asarray(home.qpos).at[2].set(2.0),
-                qvel=jnp.concatenate((jnp.zeros(6), 100.0 * direction)),
-                ctrl=jnp.asarray(home.ctrl),
-            )
-            stressed = jax.jit(mjx.step)(base.mjx_model, data)
-            np.testing.assert_array_equal(
-                stressed.actuator_force, -np.asarray(direction) * limits
-            )
+            # Its moderate gains can track this entire sequence below the caps.
+            # The model test exercises both engines at a known clipping state.
+            assert np.all(peaks > 0)
         else:
             assert np.any(peaks == limits)
 
@@ -961,8 +951,14 @@ def test_a2_model_order_contact_and_joint_friction() -> None:
     for contact in data.contact:
         assert contact.dim == 3 and contact.friction[0] == pytest.approx(0.4)
         np.testing.assert_allclose(contact.solimp, m.geom("floor").solimp)
+    data.qpos[2] = 2.0
     data.ctrl[:] = data.qpos[7:] + 0.1
     data.qvel[6:] = [100, 0, -100] * 4
     mujoco.mj_forward(m, data)
     np.testing.assert_allclose(data.actuator_force, [-120, 10, 180] * 4)
     np.testing.assert_allclose(data.qfrc_passive[6:], [-20, 0, 100] * 4)
+    # Use the same joint positions and velocities in MJX's actuation stage.
+    stepped = jax.jit(mjx.fwd_actuation)(base.mjx_model, mjx.put_data(m, data))
+    np.testing.assert_allclose(
+        stepped.actuator_force, data.actuator_force, atol=1e-5
+    )
