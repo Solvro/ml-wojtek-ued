@@ -27,6 +27,7 @@ FEET_SENSORS = "\n".join(
 
 
 class BarkourTerrain(TerrainRobot, joystick.Joystick):
+    LEG_LENGTH = 0.448
     # standing trunk height 0.253 m (measured) over Wojtek's design 0.10 m
     SCALE = 2.5
     STANDING_HEIGHT = 0.253

@@ -15,15 +15,29 @@ from mujoco import mjx
 from mujoco_playground._src import mjx_env
 
 from config.hfield_config import HFieldConfig
+from env.overrides import WOJTEK_VX
 from hfield.tiles import TileLayout
 from wojtek_env.envs import height_scan
 
 WOJTEK_HEIGHT = 0.10  # m, Wojtek's standing trunk height: scale 1
+REFERENCE_STANCE_FRACTION = (
+    0.59  # mean standing height / leg length of paper robots
+)
 FALL_HEIGHT_RATIO = 0.6  # Wojtek: fall.min_height 0.06 of 0.10
 MAX_TILT_GZ = -0.4  # Wojtek: fall.max_tilt_gz
 # eval commands are at least this much faster than the success threshold
 EVAL_SPEED_MARGIN = 1.2
 SCAN_X, SCAN_Y, SCAN_N, SCAN_CLIP = (0.65, 1.45), (-0.3, 0.3), 5, 0.3
+
+
+def leg_length_scale(leg_length: float) -> float:
+    return round(leg_length * REFERENCE_STANCE_FRACTION / WOJTEK_HEIGHT, 1)
+
+
+def episode_scale(scale: float, top_vx: float) -> float:
+    # A 0.2 increment is the smallest single-decimal multiplier for which
+    # a 300-control level contains only whole 20-control unrolls.
+    return max(1.0, round(5 * WOJTEK_VX[1] * scale / top_vx) / 5)
 
 
 def arena_scene(
@@ -104,7 +118,8 @@ OWN_GAINS = PDGains()
 class TerrainRobot(abc.ABC):
     """Mixin over a Playground joystick env; put it first in the bases."""
 
-    SCALE: ClassVar[float]  # standing trunk height / WOJTEK_HEIGHT
+    LEG_LENGTH: ClassVar[float]  # hip pitch to sole with a straight leg, m
+    SCALE: ClassVar[float]  # arena length relative to Wojtek
     STANDING_HEIGHT: ClassVar[float]  # m, trunk above flat ground, settled
     # control steps per Wojtek `level_steps` step (`robots.scale.level_steps`)
     EPISODE_SCALE: ClassVar[float] = 1.0

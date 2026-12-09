@@ -61,6 +61,7 @@ def joystick_foot(
 
 
 class Go1Terrain(TerrainRobot, joystick.Joystick):
+    LEG_LENGTH = 0.449
     # standing trunk height 0.258 m (measured) over Wojtek's design 0.10 m
     SCALE = 2.5
     STANDING_HEIGHT = 0.258

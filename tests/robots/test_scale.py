@@ -4,6 +4,7 @@ the success threshold; null keeps each robot's own values."""
 from collections.abc import Callable
 from typing import Any
 
+import mujoco
 import numpy as np
 import pytest
 
@@ -20,6 +21,7 @@ from robots.scale import (
     pd_gains,
     robot_scale,
 )
+from robots.terrain import REFERENCE_STANCE_FRACTION, WOJTEK_HEIGHT
 
 Compose = Callable[..., Any]
 ARENA = HFieldConfig(
@@ -122,10 +124,10 @@ def test_null_gains_compile_the_robots_own_gains(robot: str) -> None:
         ("go2", 2.7, 300),
         ("barkour", 2.5, 300),
         ("spot", 4.3, 780),
-        ("lite3", 3.4, 420),
-        ("anymal_c", 5.5, 660),
-        ("a1", 2.4, 300),
-        ("b2", 4.8, 600),
+        ("lite3", 2.5, 300),
+        ("anymal_c", 3.9, 480),
+        ("a1", 2.5, 300),
+        ("b2", 4.3, 540),
     ],
 )
 def test_own_scale_threshold_and_level_length(
@@ -231,3 +233,47 @@ def test_default_level_contains_whole_ppo_unrolls(
 ) -> None:
     cfg = compose_cfg("train", "mode=dr", "name=t", f"robot={robot.value}")
     assert level_steps(cfg.robot, cfg.level_steps) % cfg.ppo.unroll_length == 0
+
+
+@pytest.mark.parametrize("name", list(TERRAIN_ROBOTS))
+def test_leg_length_matches_each_compiled_leg(name: str) -> None:
+    robot = TERRAIN_ROBOTS[name]
+    model = robot(ARENA).mj_model
+    data = mujoco.MjData(model)
+    mujoco.mj_resetDataKeyframe(model, data, model.key("home").id)
+    mujoco.mj_forward(model, data)
+    feet = np.flatnonzero(
+        (model.geom_bodyid != 0)
+        & ((model.geom_contype | model.geom_conaffinity) != 0)
+    )
+    assert len(feet) == 4
+    for foot in feet:
+        assert model.geom_type[foot] == mujoco.mjtGeom.mjGEOM_SPHERE
+        body = model.geom_bodyid[foot]
+        hinges = []
+        while body:
+            hinges.extend(
+                np.flatnonzero(
+                    (model.jnt_bodyid == body)
+                    & (model.jnt_type == mujoco.mjtJoint.mjJNT_HINGE)
+                )
+            )
+            body = model.body_parentid[body]
+        knee, hip_pitch, _ = hinges
+        thigh = np.linalg.norm(data.xanchor[hip_pitch] - data.xanchor[knee])
+        shank = np.linalg.norm(data.xanchor[knee] - data.geom_xpos[foot])
+        assert thigh + shank + model.geom_size[foot, 0] == pytest.approx(
+            robot.LEG_LENGTH, abs=0.0005
+        )
+
+
+def test_stance_fraction_matches_paper_robots() -> None:
+    paper = [TERRAIN_ROBOTS[r] for r in ("go1", "go2", "barkour", "spot")]
+    mean = np.mean([r.STANDING_HEIGHT / r.LEG_LENGTH for r in paper])
+    assert round(mean, 2) == REFERENCE_STANCE_FRACTION == 0.59
+
+
+@pytest.mark.parametrize("name", ["a1", "lite3", "anymal_c", "b2"])
+def test_default_scale_uses_leg_length(name: str) -> None:
+    robot = TERRAIN_ROBOTS[name]
+    assert robot.SCALE == round(robot.LEG_LENGTH * 0.59 / WOJTEK_HEIGHT, 1)

@@ -67,6 +67,7 @@ def feet_only_model(xml: str) -> str:
 
 
 class Go2Terrain(Go1Terrain):
+    LEG_LENGTH = 0.444
     # standing trunk height 0.270 m (measured) over Wojtek's design 0.10 m
     SCALE = 2.7
     STANDING_HEIGHT = 0.270

@@ -16,6 +16,7 @@ HOME_POSE = "0 1.04 -1.8 0 1.04 -1.8 0 1.04 -1.8 0 1.04 -1.8"
 
 
 class SpotTerrain(TerrainRobot, joystick.Joystick):
+    LEG_LENGTH = 0.693
     # standing trunk height 0.433 m (measured) over Wojtek's design 0.10 m
     SCALE = 4.3
     STANDING_HEIGHT = 0.433
