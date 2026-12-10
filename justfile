@@ -88,6 +88,8 @@ fetch-lite3:
 fetch-b2:
     bash src/robots/fetch_b2.sh
 
+# Fetch Unitree's pinned A2 model and meshes
+[group('build')]
 fetch-a2:
     bash src/robots/fetch_unitree.sh a2
 

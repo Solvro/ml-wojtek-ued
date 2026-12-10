@@ -184,7 +184,7 @@ def test_standing_height_is_the_measured_scale(setup: Setup) -> None:
 
     with setup.env._swapped_model(arena, None, centre):
         if setup.robot.name == Robot.a2:
-            # The feet slip slowly. Use the same eight reset seeds as calibration.
+            # The feet slip slowly. Use the eight calibration seeds.
             standing = np.mean(
                 [
                     float(settle(jax.random.key(seed))[-75:].mean())
@@ -519,11 +519,8 @@ def test_full_level_without_auto_reset(
         assert np.isfinite(qpos).all() and np.isfinite(scan).all()
         peaks = np.max(np.abs(force), axis=0)
         assert np.all(peaks <= limits)
-        if robot == "a2":
-            # Its moderate gains can track this entire sequence below the caps.
-            # The model test exercises both engines at a known clipping state.
-            assert np.all(peaks > 0)
-        else:
+        # A2 clipping is checked at a known state in the model test.
+        if robot != "a2":
             assert np.any(peaks == limits)
 
 

@@ -79,6 +79,10 @@ The four overrides default to `null` in the schema (the one exception to
 `MISSING`), so `conf/robot/<option>.yaml` sets only `name`. They apply to the
 Playground robots only (Wojtek refuses them); per-robot values and what
 reads them: [robots.md](robots.md#overrides-gains-and-scale).
+A scalar `robot.kp`, `robot.kd` or `robot.damping` override sets all twelve
+joints, replacing the per-joint defaults on A2 and, for `kd`, on ANYmal C.
+The checkpoint record stores uniform gains and damping as scalars and
+per-joint values as lists in actuator order.
 
 | robot | `kp` | `kd` | `damping` | `SCALE` | success threshold (m) | steps per level |
 |---|---|---|---|---|---|---|

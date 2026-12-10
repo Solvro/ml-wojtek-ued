@@ -111,12 +111,15 @@ a robot file keeps its constants, scene and what differs):
 number replaces the robot's own value (`robot.kp=50 robot.scale=2.0`). `kp`
 must be > 0, `kd` and `damping` >= 0:
 
-| field | sets | Go1 | Go2 | Barkour | Spot | Lite3 | ANYmal C | A1 | B2 |
-|---|---|---|---|---|---|---|---|---|---|
-| `kp` | actuator position gain (`gainprm[0]`, `biasprm[1] = -kp`) | 35 | 100 | 50 | 300 | 100 | 200 | 35 | 400 |
-| `kd` | actuator velocity gain kv (`biasprm[2] = -kd`) | 0 | 0.707 | 0.5 | 20 | 2.5 | 15 / 15 / 4 | 0.5 | 8 |
-| `damping` | passive damping of the 12 leg joints (`dof_damping[6:]`; Playground's `Kd` for Go1 / Spot) | 0.5 | 2.828 | 0.024 | 1 | 0 | 0 | 0.01 | 1 |
-| `scale` | size relative to Wojtek (`SCALE`) | 2.5 | 2.7 | 2.5 | 4.3 | 3.4 | 5.5 | 2.4 | 4.8 |
+| field | sets | Go1 | Go2 | Barkour | Spot | Lite3 | ANYmal C | A1 | B2 | A2 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `kp` | actuator position gain (`gainprm[0]`, `biasprm[1] = -kp`) | 35 | 100 | 50 | 300 | 100 | 200 | 35 | 400 | 100 / 100 / 150 |
+| `kd` | actuator velocity gain kv (`biasprm[2] = -kd`) | 0 | 0.707 | 0.5 | 20 | 2.5 | 15 / 15 / 4 | 0.5 | 8 | 4 / 4 / 6 |
+| `damping` | passive damping of the 12 leg joints (`dof_damping[6:]`; Playground's `Kd` for Go1 / Spot) | 0.5 | 2.828 | 0.024 | 1 | 0 | 0 | 0.01 | 1 | 0.2 / 0.2 / 1 |
+| `scale` | size relative to Wojtek (`SCALE`) | 2.5 | 2.7 | 2.5 | 4.3 | 3.4 | 5.5 | 2.4 | 4.8 | 3.2 |
+
+A scalar `robot.kp`, `robot.kd` or `robot.damping` override sets all twelve
+joints, replacing the per-joint defaults on A2 and, for `kd`, on ANYmal C.
 
 - Gains: `PDGains` (`robots/terrain.py`) edits the compiled `MjModel`
   after the robot's own setup and rebuilds the MJX model; all-null leaves
@@ -138,8 +141,8 @@ must be > 0, `kd` and `damping` >= 0:
   `level_steps` (resolved);
   `robots/record.py`). eval and sim2sim rebuild it from their own config
   and refuse a mismatch, naming the fields; without the file they warn and
-  run. A shared `kd` is stored as a scalar. When velocity gains differ,
-  the record lists them in actuator order.
+  run. The record stores uniform `kp`, `kd` and `damping` as scalars and
+  per-joint values as lists in actuator order.
 
 ## Per robot
 
@@ -319,7 +322,7 @@ At a six-second standing height of 0.239 m, the A1 has scale 2.4. Its top speed 
 
 `robot=a2` runs the Go1 joystick task on Unitree’s 40.071 kg A2. Fetch the model with `just fetch-a2`. The inputs, reward and command distribution follow Go1. Its ±0.5 rad action covers 50% of the hip range, 18% of the thigh range and 45% of the calf range. The 0.10 m swing target is measured at the foot centre. [Unitree model][a2-model], [Go1 task][a1-go1].
 
-The position gains are 100, 100 and 150 Nm/rad for hip, thigh and calf. The corresponding actuator velocity gains of 4, 4 and 6 Nm·s/rad share the ±120, ±120 and ±180 Nm torque limits with position feedback. Passive damping is 0.2, 0.2 and 1 Nm·s/rad, joint friction loss is 1, 1 and 3 Nm, and each hinge has 0.03 kg·m² of armature. Go1 randomization varies the floor friction, link and trunk masses, trunk centre of mass, joint zero offsets, hinge armature and friction loss. [Unitree joint dynamics][a2-model], [Unitree position servos][a2-controller], [Go1 randomization][a1-dr].
+The position gains are 100, 100 and 150 Nm/rad for hip, thigh and calf. The corresponding actuator velocity gains of 4, 4 and 6 Nm·s/rad share the ±120, ±120 and ±180 Nm torque limits with position feedback. Passive damping is 0.2, 0.2 and 1 Nm·s/rad, joint friction loss is 1, 1 and 3 Nm, and each hinge has 0.03 kg·m² of armature. Go1 randomization varies the floor friction, link and trunk masses, trunk centre of mass, hinge armature and friction loss. [Unitree joint dynamics][a2-model], [Unitree position servos][a2-controller], [Go1 randomization][a1-dr]. Unitree’s MJLab trains these gains on the same bodies without the passive joint damping and friction loss retained here, using an action scale of 0.25 and a 5 ms physics step. [MJLab plant][a2-mjlab-plant], [action scale][a2-mjlab-action], [physics step][a2-mjlab-step].
 
 The reference pose starts the trunk at 0.4 m with left hips at −0.1 rad, right hips at +0.1 rad, thighs at 0.9 rad and calves at −1.8 rad. Policy order follows the model’s joints (FL, RL, FR, RR); the source torque motors use FR, FL, RR, RL. The standing-height protocol averages controls 226–300 under zero action. The feet gradually slip on the benchmark floor, so the trunk continues to sink from about 0.325 m in this window toward 0.295 m. The six-second height is on the 3.2 / 3.3 scale boundary. The benchmark uses the lower value because the trunk continues to settle and the low-friction floor gives a lower reading; this gives 360 controls per level (3.3 would give 420). Straight-leg length from hip pitch to sole is 0.582 m. [Unitree initial state][a2-controller], [original joints and motors][a2-model].
 
@@ -327,3 +330,6 @@ The training model enables only the four 32 mm foot spheres. Each has three-dime
 
 [a2-model]: https://github.com/unitreerobotics/unitree_mujoco/blob/1eb6642e3f3fdfb7fb13a9794fd6a2dd93ea0e7d/unitree_robots/a2/a2.xml#L3-L166
 [a2-controller]: https://github.com/unitreerobotics/unitree_rl_mjlab/blob/2d393b4a0b12fa03df4abe09fe63fa45c31675b3/src/assets/robots/unitree_a2/a2_constants.py#L29-L65
+[a2-mjlab-plant]: https://github.com/unitreerobotics/unitree_rl_mjlab/blob/2d393b4a0b12fa03df4abe09fe63fa45c31675b3/src/assets/robots/unitree_a2/xmls/a2.xml#L6-L154
+[a2-mjlab-action]: https://github.com/unitreerobotics/unitree_rl_mjlab/blob/2d393b4a0b12fa03df4abe09fe63fa45c31675b3/src/tasks/velocity/velocity_env_cfg.py#L199-L209
+[a2-mjlab-step]: https://github.com/unitreerobotics/unitree_rl_mjlab/blob/2d393b4a0b12fa03df4abe09fe63fa45c31675b3/src/tasks/velocity/velocity_env_cfg.py#L475-L485
