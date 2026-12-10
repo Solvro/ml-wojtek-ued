@@ -54,6 +54,9 @@ mode:
   novelty_components: [6, 15]
   transition_coef: 0.0
   colearn_coef: 0.0
+  ncc_lr: 0.0
+  ncc_entropy_coef: 0.05
+  ncc_floor: 1.0e-5
 
 # mujoco_playground's locomotion recipe
 ppo:

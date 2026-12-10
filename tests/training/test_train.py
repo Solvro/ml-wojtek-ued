@@ -554,6 +554,35 @@ def test_traced_cpu_smoke(
 
 @pytest.mark.slow
 @pytest.mark.usefixtures("compile_cache")
+def test_ncc_cpu_smoke(
+    compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    run = FakeRun()
+    monkeypatch.setattr(train_module.wandb, "init", lambda **_: run)
+    cfg = compose_cfg(
+        "train",
+        "mode=ncc",
+        "name=t",
+        f"checkpoint_dir={tmp_path}",
+        # explore, then two replays drawn from the teacher
+        "mode.replay_prob=1",
+        *TINY,
+    )
+    train_module.train(cfg, "ncc")
+    assert [row["replay"] for row in run.logs] == [0, 1, 1]
+    for row in run.logs:
+        assert not any(key.startswith("lane_") for key in row)
+        assert 0 < row["ncc_max_prob"] <= 1
+        assert 0 <= row["ncc_entropy"] <= math.log(2) + 1e-9
+    trace = load_trace(tmp_path / "t.curriculum.npz")
+    assert trace.lane_ncc_prob is not None
+    assert trace.lane_ncc_prob.shape == trace.score.shape
+    # replays draw buffered levels: each has its probability
+    assert np.all(trace.lane_ncc_prob[1:] > 0)
+
+
+@pytest.mark.slow
+@pytest.mark.usefixtures("compile_cache")
 def test_controls_cpu_smoke(
     compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -742,6 +771,7 @@ def check_dirty_warnings(
         "accel_lp",
         "accel_cenie",
         "traced",
+        "ncc",
         "paired",
         "paired_evo",
         "cl_scheduled",

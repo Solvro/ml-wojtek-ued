@@ -370,6 +370,14 @@ def test_context_state_coverage(
         ("traced", "mode.colearn_coef=0", True),
         ("traced", "ppo.learning_rate=.001", False),
         ("terrain_cl", "mode.transition_coef=1.5", False),
+        ("sfl", "mode.ncc_lr=.1", True),
+        ("ncc", "mode.ncc_lr=.05", True),
+        ("ncc", "mode.ncc_entropy_coef=.1", True),
+        ("ncc", "mode.ncc_floor=1e-6", True),
+        ("ncc", "ppo.learning_rate=.001", False),
+        # without the teacher its settings are unused
+        ("sfl", "mode.ncc_entropy_coef=.1", False),
+        ("terrain_cl", "mode.ncc_lr=.1", False),
     ],
 )
 def test_same_mode_curriculum_changes(
@@ -401,3 +409,15 @@ def test_a_parent_saved_before_traced_ran_without_it(
     traced = compose_cfg("train", "mode=traced", "name=child")
     assert not replaces_curriculum(parent, accel)
     assert replaces_curriculum(parent, traced)
+
+
+def test_a_parent_saved_before_ncc_ran_without_it(
+    compose_cfg: Callable[..., Any],
+) -> None:
+    parent = as_dict(compose_cfg("train", "mode=sfl", "name=parent"))
+    for key in [k for k in parent["mode"] if k.startswith("ncc_")]:
+        del parent["mode"][key]
+    sfl = compose_cfg("train", "mode=sfl", "name=child")
+    ncc = compose_cfg("train", "mode=ncc", "name=child")
+    assert not replaces_curriculum(parent, sfl)
+    assert replaces_curriculum(parent, ncc)

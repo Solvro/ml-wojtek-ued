@@ -123,6 +123,7 @@ each `mode/<option>.yaml` sets its switches.
 | `traced` | `accel` | `transition_coef: 1.5`, `colearn_coef: 0.6` |
 | `plr` | `plr` | — |
 | `sfl` | `plr` | `score: learnability` |
+| `ncc` | `plr` | `score: learnability`, `ncc_lr: 0.1` |
 | `paired` | `paired` | — |
 | `paired_uni` | `paired` | `bc: uni` |
 | `paired_bi` | `paired` | `bc: bi` |
@@ -161,6 +162,9 @@ benchmark methods ([training.md](training.md#terrain-cl-controls)).
 | `novelty_components` | `[6, 15]` | CENIE: GMM sizes `[min, max]` fit, the best silhouette score kept; `2 <= min <= max` |
 | `transition_coef` | `0.0` | TRACED: weight of the transition prediction loss added to the positive value loss in the level score (>= 0); `accel` / `plr` with `score: pvl` and `novelty_coef: 0` only, 0 = off ([training.md](training.md#trainer)) |
 | `colearn_coef` | `0.0` | TRACED: weight of Co-Learnability added to the score in replay and eviction ranking (>= 0); same restrictions as `transition_coef`, 0 = off |
+| `ncc_lr` | `0.0` | NCC: the teacher's step size on its replay distribution y (>= 0); buffered curricula only (`accel`, `plr`, `paired_evo`), with `novelty_coef: 0` and `colearn_coef: 0`, 0 = off ([training.md](training.md#trainer)) |
+| `ncc_entropy_coef` | `0.05` | NCC: entropy weight in the teacher's objective (>= 0) |
+| `ncc_floor` | `1.0e-5` | NCC: least probability of a buffered level under y; with NCC on, `0 < ncc_floor x buffer_size < 1` |
 
 ### `level_space/` — `LevelSpaceConfig`
 

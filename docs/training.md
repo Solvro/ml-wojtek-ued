@@ -202,6 +202,41 @@ levels.
   original: the buffer persists with rank/staleness replay and explore
   iterations do not train, where SFL periodically rebuilds a top-K buffer
   from a large random pool and trains on a buffer/random mix.
+- `mode=ncc`: NCC (Monette et al. 2025, "An Optimisation Framework for
+  Unsupervised Environment Design", arXiv 2505.20659; `training/ncc.py`):
+  `sfl`'s PLR⊥ scored by learnability, replay drawn from a teacher's
+  distribution y over the buffer instead of rank + staleness.
+  `mode.ncc_lr` > 0 turns it on (default 0: off). It applies to every
+  buffered curriculum (`accel`, `plr`, `paired_evo`), without CENIE
+  (`novelty_coef`) or TRACED's Co-Learnability (`colearn_coef`), with
+  `0 < ncc_floor x buffer_size < 1`; anything else fails at startup.
+  - Teacher: y maximises `y^T s + alpha H(y)` (Eq. 6, 8), `s` = the
+    buffered levels' stored scores, `alpha` = `ncc_entropy_coef` (0.05).
+    After every iteration's buffer change (an explore iteration's insert
+    and eviction, or a replay's rescoring), one projected ascent step:
+    TiAda-Adam (decays 0.9 / 0.999, second-moment exponent 0.4, epsilon
+    1e-5, the authors' XLand-MiniGrid code) at step size `ncc_lr` (0.1),
+    then the Euclidean projection onto the simplex with every entry >=
+    `ncc_floor` (1e-5). Defaults are the authors' recommended values for
+    learnability on MiniGrid (their `minigrid-ncc.yaml`; the paper gives
+    no floor).
+  - Replay draws `num_lanes` levels from y, with replacement and without
+    staleness (`LevelBuffer.sample`). Eviction keeps the top
+    `buffer_size` by score, as PLR⊥. A new level enters at y =
+    1/`buffer_size` with zero moments, then y is projected back onto the
+    simplex; an evicted level's mass and moments leave with it.
+  - Differs from the paper: `s` is each level's score from its latest
+    visit (the paper rescores the whole buffer every step); PLR⊥'s explore
+    and replay iterations (`replay_prob`) are kept (the paper inserts
+    fresh scored levels and trains on levels drawn from y every step); the
+    buffer fills from empty (the paper's starts full of random levels); a
+    new level starts at 1/`buffer_size` (in the paper it takes the
+    evicted slot's y and moments).
+  - Logged: `ncc_entropy` (H(y)) and `ncc_max_prob` (max y) every
+    iteration; the curriculum trace keeps each lane's `lane_ncc_prob`.
+  - Training states keep y and its moments; a fork that changes `ncc_lr`,
+    and with NCC on `ncc_entropy_coef` or `ncc_floor`, rebuilds the
+    curriculum ([Training states](#training-states)).
 - `robot=go1|barkour|spot|go2|lite3|anymal_c|a1|b2|a2`: a Playground quadruped instead of Wojtek,
   see [Playground robots](robots.md).
 - Eval every `eval_every` iterations: deterministic policy on `eval_levels`
@@ -352,13 +387,14 @@ just train mode=terrain_cl name=parent_fork_lower_lr checkpoint_dir=artifacts/ch
   `mode.student_entropy_coef`, or the BC settings) keeps the parent's
   lanes, buffer with scores, returns, novelty and lineage, queued
   children, CENIE's coverage window and GMM, TRACED's transition model and
-  Co-Learnability, and PAIRED adversary. The following differences rebuild the curriculum
+  Co-Learnability, NCC's distribution y and its moments, and PAIRED adversary. The following differences rebuild the curriculum
   from the saved random streams at the saved iteration:
   - A different `mode.curriculum`.
   - For ACCEL, PLR and PAIRED+Evo, a change to `mode.replay_prob`,
-    `buffer_size`, `score`, `novelty_coef`, `transition_coef` or
-    `colearn_coef`, and with CENIE on (`novelty_coef` > 0)
-    `novelty_window`, `novelty_pairs` or `novelty_components`. A state
+    `buffer_size`, `score`, `novelty_coef`, `transition_coef`,
+    `colearn_coef` or `ncc_lr`, with CENIE on (`novelty_coef` > 0)
+    `novelty_window`, `novelty_pairs` or `novelty_components`, and with NCC
+    on (`ncc_lr` > 0) `ncc_entropy_coef` or `ncc_floor`. A state
     saved before these fields existed counts as 0 for each coefficient. For ACCEL and PAIRED+Evo this also includes
     `mode.mutation`, `generator`, `grow_max` for grow mutations,
     `generator_scale` for the easy generator, or `level_space.n_edits`
@@ -412,7 +448,8 @@ lanes × 169 grid values × 8 bytes.
 
 Each student contributes roughly three policy checkpoints of data per save
 (parameters and two Adam moments). A full grid buffer contains 5.4 MB of
-genomes per save, plus IDs, scores, returns and timestamps. Each saved
+genomes per save, plus IDs, scores, returns, timestamps and NCC's y
+with its moments. Each saved
 trace includes that iteration's entire prefix. PAIRED stores the second
 student and, in learned PAIRED, the generator and its optimizer. CENIE
 stores its window (`novelty_window` x `novelty_pairs` float32 pairs of the
@@ -501,6 +538,7 @@ saved snapshots.
 | `lane_antag_success`, `lane_antag_travel` | (T, L) float | PAIRED only. Antagonist's success fraction and mean travel (m) |
 | `lane_novelty` | (T, L) float | CENIE (`mode.novelty_coef` > 0) only. Each level's novelty on this visit, the negative mean log-likelihood of its pairs under the coverage GMM |
 | `lane_atpl` | (T, L) float | TRACED (`mode.transition_coef` > 0) only. Each level's transition prediction loss on this visit. On replay iterations `score = regret + transition_coef x lane_atpl` |
+| `lane_ncc_prob` | (T, L) float | NCC (`mode.ncc_lr` > 0) only. Each level's probability under the teacher's y after the iteration's step; NaN for a level evicted that iteration |
 | `eval_difficulties`, `eval_levels` | (D,) float, (D, N, *space.shape) float64 | difficulties and ordered eval genomes, saved once. N = `eval_levels` in the config |
 | `eval_episode_iteration` | (V,) int | training iteration of each row of `eval_fell` and `eval_travel`. Match its value to `eval_iteration` for aggregate metrics or `snapshot_iteration` for a policy |
 | `eval_fell`, `eval_travel` | (V, D, N, 2) bool, float | whether each episode fell and its final displacement in metres. Success uses the robot-scaled minimum travel and a fall-free episode |

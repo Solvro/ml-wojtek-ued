@@ -138,6 +138,11 @@ class ModeConfig:
     # and of Co-Learnability in the replay ranking
     transition_coef: float = MISSING
     colearn_coef: float = MISSING
+    # NCC: the teacher's step size (0 = off), entropy weight and
+    # probability floor
+    ncc_lr: float = MISSING
+    ncc_entropy_coef: float = MISSING
+    ncc_floor: float = MISSING
 
 
 @dataclass

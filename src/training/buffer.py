@@ -2,6 +2,23 @@ from typing import Any
 
 import numpy as np
 
+from training.ncc import Ascent, entropy, project_simplex
+
+# a `LevelBuffer`'s arrays with one entry per level, besides `levels`
+PER_LEVEL = (
+    "level_ids",
+    "parent_ids",
+    "scores",
+    "last_seen",
+    "roughness",
+    "last_return",
+    "novelty",
+    "colearn",
+    "y",
+    "y_m",
+    "y_v",
+)
+
 
 def rank_weights(values: np.ndarray, temperature: float) -> np.ndarray:
     """Rank prioritization: (1 / rank)^(1 / temperature), summing to 1."""
@@ -14,7 +31,9 @@ def rank_weights(values: np.ndarray, temperature: float) -> np.ndarray:
 class LevelBuffer:
     """Highest-scoring levels, sampled rank-prioritized with staleness.
     `novelty_coef` > 0 (CENIE) mixes a novelty ranking into the score's;
-    `colearn_coef` > 0 (TRACED) adds Co-Learnability to the ranked score."""
+    `colearn_coef` > 0 (TRACED) adds Co-Learnability to the ranked score.
+    A `teacher` (NCC) replaces the rank and staleness sampling by its
+    distribution y over the buffer."""
 
     def __init__(
         self,
@@ -23,12 +42,14 @@ class LevelBuffer:
         staleness: float = 0.3,
         novelty_coef: float = 0.0,
         colearn_coef: float = 0.0,
+        teacher: Ascent | None = None,
     ) -> None:
         self.capacity = capacity
         self.temperature = temperature
         self.staleness = staleness
         self.novelty_coef = novelty_coef
         self.colearn_coef = colearn_coef
+        self.teacher = teacher
         self.levels: list[np.ndarray] = []
         self.level_ids = np.empty(0, dtype=np.int64)
         self.parent_ids = np.empty(0, dtype=np.int64)
@@ -45,18 +66,31 @@ class LevelBuffer:
         self.colearn = np.zeros(0)
         # IDs of the levels the latest replay trained on (`colearn_coef`)
         self.replayed = np.empty(0, dtype=np.int64)
+        # NCC: each level's probability under y and its TiAda-Adam moments,
+        # and the moment decays' running powers (`teacher`)
+        self.y = np.zeros(0)
+        self.y_m = np.zeros(0)
+        self.y_v = np.zeros(0)
+        self.y_powers = (1.0, 1.0)
 
     def __len__(self) -> int:
         return len(self.levels)
 
     def __setstate__(self, state: dict[str, Any]) -> None:
+        size = len(state["levels"])
         # a training state saved before CENIE: no novelty, unmixed replay
         state.setdefault("novelty_coef", 0.0)
-        state.setdefault("novelty", np.zeros(len(state["levels"])))
+        state.setdefault("novelty", np.zeros(size))
         # one saved before TRACED: no Co-Learnability
         state.setdefault("colearn_coef", 0.0)
-        state.setdefault("colearn", np.zeros(len(state["levels"])))
+        state.setdefault("colearn", np.zeros(size))
         state.setdefault("replayed", np.empty(0, dtype=np.int64))
+        # one saved before NCC: rank and staleness replay
+        state.setdefault("teacher", None)
+        state.setdefault("y", np.full(size, 1.0 / max(size, 1)))
+        state.setdefault("y_m", np.zeros(size))
+        state.setdefault("y_v", np.zeros(size))
+        state.setdefault("y_powers", (1.0, 1.0))
         self.__dict__.update(state)
 
     def add(
@@ -88,19 +122,23 @@ class LevelBuffer:
         self.roughness = np.concatenate([self.roughness, roughness])
         self.last_return = np.concatenate([self.last_return, returns])
         self.novelty = np.concatenate([self.novelty, novelty])
-        self.colearn = np.concatenate([self.colearn, np.zeros(len(scores))])
+        zeros = np.zeros(len(scores))
+        self.colearn = np.concatenate([self.colearn, zeros])
+        # NCC: a new level enters at 1 / capacity, its moments at 0
+        self.y = np.concatenate([self.y, zeros + 1.0 / self.capacity])
+        self.y_m = np.concatenate([self.y_m, zeros])
+        self.y_v = np.concatenate([self.y_v, zeros])
         if len(self.levels) > self.capacity:
-            keep = np.argsort(self.priority())[-self.capacity :]
-            self.levels = [self.levels[i] for i in keep]
-            self.level_ids = self.level_ids[keep]
-            self.parent_ids = self.parent_ids[keep]
-            self.scores = self.scores[keep]
-            self.last_seen = self.last_seen[keep]
-            self.roughness = self.roughness[keep]
-            self.last_return = self.last_return[keep]
-            self.novelty = self.novelty[keep]
-            self.colearn = self.colearn[keep]
+            self.keep(np.argsort(self.priority())[-self.capacity :])
+        if self.teacher is not None:
+            self.y = project_simplex(self.y, self.teacher.floor)
         return ids
+
+    def keep(self, idx: np.ndarray) -> None:
+        """Evict every level but those at `idx`."""
+        self.levels = [self.levels[i] for i in idx]
+        for name in PER_LEVEL:
+            setattr(self, name, getattr(self, name)[idx])
 
     def ranked(self) -> np.ndarray:
         """What replay ranks: the score, under TRACED plus `colearn_coef` x
@@ -125,6 +163,10 @@ class LevelBuffer:
         return self.score_weights() if self.novelty_coef else self.ranked()
 
     def sample(self, rng: np.random.Generator, n: int, now: int) -> np.ndarray:
+        """`n` buffer indices, with replacement: from rank and staleness, or
+        under NCC from y."""
+        if self.teacher is not None:
+            return rng.choice(len(self), size=n, p=self.y / self.y.sum())
         score_p = self.score_weights()
         stale = now - self.last_seen + 1e-6
         stale_p = stale / stale.sum()
@@ -161,6 +203,24 @@ class LevelBuffer:
         self.colearn[np.isin(self.level_ids, self.replayed)] = drop
         self.replayed = self.level_ids[replayed]
         return drop
+
+    def teach(self) -> dict[str, float]:
+        """NCC's step on y, ascending the stored scores; its logs."""
+        if self.teacher is None:
+            raise ValueError("teach needs a teacher (mode.ncc_lr > 0)")
+        self.y, self.y_m, self.y_v, self.y_powers = self.teacher.step(
+            self.y, self.y_m, self.y_v, self.y_powers, self.scores
+        )
+        return {
+            "ncc_entropy": entropy(self.y),
+            "ncc_max_prob": float(self.y.max()),
+        }
+
+    def probability(self, level_ids: np.ndarray) -> np.ndarray:
+        """Each level's y, NaN for one not buffered."""
+        at = {int(i): k for k, i in enumerate(self.level_ids)}
+        y = [self.y[at[int(i)]] if int(i) in at else np.nan for i in level_ids]
+        return np.array(y, dtype=np.float64)
 
     def stats(self) -> dict[str, float]:
         if len(self) < 2:

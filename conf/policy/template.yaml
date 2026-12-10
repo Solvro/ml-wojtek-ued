@@ -111,6 +111,9 @@ mode:
   novelty_components: [6, 15] # CENIE: GMM sizes tried, best silhouette kept
   transition_coef: 0.0 # TRACED: transition prediction loss weight in the level score, 0 = off
   colearn_coef: 0.0 # TRACED: Co-Learnability weight in the replay ranking, 0 = off
+  ncc_lr: 0.0 # NCC: the teacher's step size on its replay distribution, 0 = off
+  ncc_entropy_coef: 0.05 # NCC: entropy weight in the teacher's objective
+  ncc_floor: 1.0e-5 # NCC: least replay probability of a buffered level
 
 # --- PPO ---------------------------------------------------------------------
 ppo:
