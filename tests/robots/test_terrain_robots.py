@@ -97,6 +97,8 @@ class Setup:
 @pytest.fixture(scope="module", params=ROBOTS)
 def setup(request: pytest.FixtureRequest) -> Iterator[Setup]:
     yield Setup(request.param)
+    # one robot's compiled code is a quarter of the process's mapping limit
+    jax.clear_caches()
 
 
 def test_scene_compiles_with_one_hfield_floor_first(setup: Setup) -> None:
