@@ -47,6 +47,7 @@ touching any of those pins.
 | `just fix-mjpython-macos` | macOS only: symlink `libpython` for `mjpython` ([setup.md](setup.md#mjpython-on-macos)); run by `sync` / `install` |
 | `just fmt` | `ruff format` + `ruff check --fix` on `src` |
 | `just lint` | `ruff check` + `ruff format --check` on `src` |
+| `just fetch-a2` | fetch the pinned Unitree A2 model and robot meshes |
 | `just fetch-b2` | fetch the pinned Unitree B2 model and meshes |
 | `just fetch-lite3` | fetch the pinned Deep Robotics Lite3 model and meshes |
 | `just build` | build the MJX model XMLs |
@@ -75,6 +76,12 @@ live in `tests/`, mirroring `src/` (`tests/evaluation/test_sim2sim.py` for
   jax compile cache), deselected by default;
   `JAX_PLATFORMS=cpu uv run pytest -q -m slow` runs them. Run them after
   changing the training loop (`src/training/`).
+- `tests/conftest.py` clears jax's compile cache after every test module, and
+  the robots fixture of `tests/robots/test_terrain_robots.py` after every
+  robot: compiled functions hold memory mappings, Linux gives one process
+  65530 of them (`vm.max_map_count`), and past that the next compilation
+  fails with "Cannot allocate memory". A new fixture that builds several
+  robots in one module needs the same `jax.clear_caches()`.
 - ruff runs at 80 columns with `E501` and `C901` (complexity <= 8) on top of
   its defaults.
 - ty cannot see mujoco's C-extension members; a `[[tool.ty.overrides]]`

@@ -10,6 +10,7 @@ prefixes:
   anymal_c: null
   a1: null
   b2: null
+  a2: null
   barkour: ued_barkour
   spot: ued_spot
 eval_dir: ???

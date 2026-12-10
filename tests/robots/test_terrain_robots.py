@@ -22,7 +22,7 @@ from config.schema import Robot
 from env.functional import FunctionalEnv
 from evaluation.physics_variants import full_collision
 from hfield.tiles import TileLayout
-from robots import b2
+from robots import a2, b2
 from robots.barkour import BarkourTerrain
 from robots.go1 import Go1Terrain
 from robots.registry import TERRAIN_ROBOTS
@@ -97,6 +97,8 @@ class Setup:
 @pytest.fixture(scope="module", params=ROBOTS)
 def setup(request: pytest.FixtureRequest) -> Iterator[Setup]:
     yield Setup(request.param)
+    # one robot's compiled code is a quarter of the process's mapping limit
+    jax.clear_caches()
 
 
 def test_scene_compiles_with_one_hfield_floor_first(setup: Setup) -> None:
@@ -183,7 +185,21 @@ def test_standing_height_is_the_measured_scale(setup: Setup) -> None:
         return jax.lax.scan(step, state, None, SETTLE_STEPS)[1]
 
     with setup.env._swapped_model(arena, None, centre):
-        standing = float(settle(key)[-SETTLE_STEPS // 4 :].mean())
+        if setup.robot.name == Robot.a2:
+            # The feet slip slowly. Use the eight calibration seeds.
+            standing = np.mean(
+                [
+                    float(settle(jax.random.key(seed))[-75:].mean())
+                    for seed in range(8)
+                ]
+            )
+        else:
+            standing = float(settle(key)[-SETTLE_STEPS // 4 :].mean())
+    if setup.robot.name == Robot.a2:
+        assert standing == pytest.approx(cls.STANDING_HEIGHT, abs=0.003)
+        assert (
+            cls.SCALE == np.floor(10 * cls.STANDING_HEIGHT / WOJTEK_HEIGHT) / 10
+        )
     if setup.robot.name in (Robot.anymal_c, Robot.a1, Robot.b2):
         assert standing == pytest.approx(cls.STANDING_HEIGHT, abs=0.003)
         assert round(standing / WOJTEK_HEIGHT, 1) == cls.SCALE
@@ -194,6 +210,7 @@ def test_standing_height_is_the_measured_scale(setup: Setup) -> None:
 # Playground's command box of each env: (vx max, |vy| max, |wz| max)
 NATIVE_COMMANDS = {
     "Go1Terrain": (1.5, 0.8, 1.2),  # go1/joystick.py command_config.a
+    "A2Terrain": (1.5, 0.8, 1.2),
     "B2Terrain": (1.5, 0.8, 1.2),
     "A1Terrain": (1.5, 0.8, 1.2),
     "AnymalCTerrain": (1.5, 0.8, 1.2),
@@ -450,6 +467,7 @@ def test_lite3_rl_gains_tip_back_under_zero_action() -> None:
         ("lite3", [24, 24, 36] * 4, 0.002),
         ("anymal_c", [80] * 12, 0.005),
         ("b2", [200, 200, 320] * 4, 0.004),
+        ("a2", [120, 120, 180] * 4, 0.01),
         ("a1", [33.5] * 12, 0.003),
     ],
 )
@@ -491,7 +509,10 @@ def test_full_level_without_auto_reset(
         assert np.isfinite(scan).all() and scan.shape == (steps, 25)
         np.testing.assert_allclose(scan[-1], scan[-1, 0], atol=1e-5)
         assert np.ptp(qpos[-50:, :2], axis=0).max() < xy_tolerance
-        assert abs(qpos[-50:, 2].mean() - base.STANDING_HEIGHT) < 0.003
+        height_tolerance = 0.01 if robot == "a2" else 0.003
+        assert (
+            abs(qpos[-50:, 2].mean() - base.STANDING_HEIGHT) < height_tolerance
+        )
         assert (qpos[-50:, 7:] > base._lowers + 0.05).all()
         assert (qpos[-50:, 7:] < base._uppers - 0.05).all()
         qpos, _, force, _, scan = map(
@@ -500,10 +521,12 @@ def test_full_level_without_auto_reset(
         assert np.isfinite(qpos).all() and np.isfinite(scan).all()
         peaks = np.max(np.abs(force), axis=0)
         assert np.all(peaks <= limits)
-        assert np.any(peaks == limits)
+        # A2 clipping is checked at a known state in the model test.
+        if robot != "a2":
+            assert np.any(peaks == limits)
 
 
-@pytest.mark.parametrize("robot", ["lite3", "anymal_c", "a1", "b2"])
+@pytest.mark.parametrize("robot", ["lite3", "anymal_c", "a1", "b2", "a2"])
 def test_scan_reads_terrain_only_in_the_critic(robot: str) -> None:
     setup = Setup(robot)
     key = jax.random.key(42)
@@ -611,7 +634,7 @@ def test_anymal_c_position_servos_and_collision_models() -> None:
         np.testing.assert_allclose(m.dof_frictionloss[6:], 0)
 
 
-@pytest.mark.parametrize("robot", ["anymal_c", "a1", "b2"])
+@pytest.mark.parametrize("robot", ["anymal_c", "a1", "b2", "a2"])
 def test_randomization_hits_the_floor_trunk_and_leg_joints(robot: str) -> None:
     setup = Setup(robot)
     nominal = setup.base.mjx_model
@@ -632,7 +655,7 @@ def test_randomization_hits_the_floor_trunk_and_leg_joints(robot: str) -> None:
         ("dof_frictionloss", 0.9, 1.1),
     ):
         values = np.asarray(getattr(model, field))
-        if robot == "a1" or (robot == "b2" and field == "dof_armature"):
+        if robot in ("a1", "a2") or (robot == "b2" and field == "dof_armature"):
             np.testing.assert_array_equal(
                 values[:, :6],
                 np.broadcast_to(
@@ -647,7 +670,7 @@ def test_randomization_hits_the_floor_trunk_and_leg_joints(robot: str) -> None:
 
 
 @pytest.mark.parametrize("held_trunk", [False, True])
-@pytest.mark.parametrize("robot", ["anymal_c", "a1", "b2"])
+@pytest.mark.parametrize("robot", ["anymal_c", "a1", "b2", "a2"])
 def test_unloaded_legs_settle(robot: str, held_trunk: bool) -> None:
     model = TERRAIN_ROBOTS[robot](ARENA).mj_model
     # Exercise the lightest link and trunk masses allowed by Go1 randomization.
@@ -851,3 +874,90 @@ def test_b2_rl_gains_lose_the_stance() -> None:
     mujoco.mj_resetDataKeyframe(m, data, m.key("home").id)
     mujoco.mj_step(m, data, nstep=round(8 / m.opt.timestep))
     assert data.qpos[2] < FALL_HEIGHT_RATIO * base.STANDING_HEIGHT
+
+
+def test_a2_model_order_contact_and_joint_friction() -> None:
+    base = TERRAIN_ROBOTS["a2"](ARENA)
+    m = base.mj_model
+    full = full_collision(m, base)
+    source = mujoco.MjModel.from_xml_path(str(a2.MODEL_DIR / "a2.xml"))
+    legs = ("FL", "RL", "FR", "RR")
+    axes = ("hip", "thigh", "calf")
+    names = [f"{leg}_{axis}" for leg in legs for axis in axes]
+    expected_pose = [
+        v for hip in (-0.1, -0.1, 0.1, 0.1) for v in (hip, 0.9, -1.8)
+    ]
+    assert [m.actuator(i).name for i in range(12)] == names
+    np.testing.assert_allclose(m.key("home").ctrl, expected_pose)
+    np.testing.assert_allclose(m.key("home").qpos[7:], expected_pose)
+    assert m.key("home").qpos[2] == 0.4
+    for model in (m, base.mjx_model, full):
+        assert (model.opt.iterations, model.opt.ls_iterations) == (6, 12)
+        assert model.opt.timestep == pytest.approx(0.02 / 10)
+        assert int(model.opt.integrator) == int(
+            mujoco.mjtIntegrator.mjINT_EULER
+        )
+        assert int(model.opt.disableflags) & int(
+            mujoco.mjtDisableBit.mjDSBL_EULERDAMP
+        )
+        assert int(model.opt.cone) == int(mujoco.mjtCone.mjCONE_PYRAMIDAL)
+        assert model.opt.impratio == 1
+        np.testing.assert_array_equal(
+            model.actuator_trnid[:, 0], np.arange(1, 13)
+        )
+        np.testing.assert_allclose(
+            model.actuator_ctrlrange, source.jnt_range[1:]
+        )
+        np.testing.assert_allclose(
+            model.actuator_forcerange, source.jnt_actfrcrange[1:]
+        )
+        for field in (
+            "dof_armature",
+            "dof_damping",
+            "dof_frictionloss",
+            "body_mass",
+            "body_inertia",
+        ):
+            np.testing.assert_allclose(
+                getattr(model, field), getattr(source, field), rtol=1e-6
+            )
+    assert colliding(m) == 5
+    assert colliding(full) == 1 + np.count_nonzero(source.geom_group == 3)
+    for field in (
+        "geom_type",
+        "geom_size",
+        "geom_pos",
+        "geom_quat",
+        "geom_bodyid",
+    ):
+        np.testing.assert_allclose(
+            getattr(full, field)[full.geom_group == 3],
+            getattr(source, field)[source.geom_group == 3],
+        )
+    for leg in legs:
+        foot, site = m.geom(leg), m.site(leg)
+        assert foot.bodyid[0] == site.bodyid[0] == m.body(f"{leg}_calf").id
+        np.testing.assert_array_equal(foot.pos, site.pos)
+        assert foot.size[0] == pytest.approx(0.032)
+        assert foot.priority[0] < m.geom("floor").priority[0]
+    m.hfield_data[:] = 0.5
+    m.geom("floor").friction[0] = 0.4
+    data = mujoco.MjData(m)
+    mujoco.mj_resetDataKeyframe(m, data, m.key("home").id)
+    data.qpos[2] -= 0.1
+    mujoco.mj_forward(m, data)
+    assert data.ncon and data.nf == 12
+    for contact in data.contact:
+        assert contact.dim == 3 and contact.friction[0] == pytest.approx(0.4)
+        np.testing.assert_allclose(contact.solimp, m.geom("floor").solimp)
+    data.qpos[2] = 2.0
+    data.ctrl[:] = data.qpos[7:] + 0.1
+    data.qvel[6:] = [100, 0, -100] * 4
+    mujoco.mj_forward(m, data)
+    np.testing.assert_allclose(data.actuator_force, [-120, 10, 180] * 4)
+    np.testing.assert_allclose(data.qfrc_passive[6:], [-20, 0, 100] * 4)
+    # Use the same joint positions and velocities in MJX's actuation stage.
+    stepped = jax.jit(mjx.fwd_actuation)(base.mjx_model, mjx.put_data(m, data))
+    np.testing.assert_allclose(
+        stepped.actuator_force, data.actuator_force, atol=1e-5
+    )

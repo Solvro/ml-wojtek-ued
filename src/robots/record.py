@@ -18,9 +18,9 @@ class RobotRecord:
     read off the compiled model; None for Wojtek (wojtek_env sets them)."""
 
     name: str
-    kp: float | None
+    kp: float | list[float] | None
     kd: float | list[float] | None
-    damping: float | None
+    damping: float | list[float] | None
     scale: float
     min_travel_m: float
     level_steps: int
@@ -30,11 +30,9 @@ def record_path(checkpoint: Path) -> Path:
     return checkpoint.with_suffix(".robot.yaml")
 
 
-def uniform(values: Any, what: str) -> float:
+def joint_values(values: Any) -> float | list[float]:
     values = np.asarray(values)
-    if not np.all(values == values[0]):
-        raise ValueError(f"{what} differs between joints: {values.tolist()}")
-    return float(values[0])
+    return float(values[0]) if np.all(values == values[0]) else values.tolist()
 
 
 def robot_record(
@@ -46,10 +44,9 @@ def robot_record(
     kd: float | list[float] | None = None
     if robot.name in TERRAIN_ROBOTS:
         model = base.mj_model
-        kp = uniform(model.actuator_gainprm[:, 0], "actuator kp")
-        kv = 0.0 - model.actuator_biasprm[:, 2]
-        kd = float(kv[0]) if np.all(kv == kv[0]) else kv.tolist()
-        damping = uniform(model.dof_damping[6:], "leg joint damping")
+        kp = joint_values(model.actuator_gainprm[:, 0])
+        kd = joint_values(0.0 - model.actuator_biasprm[:, 2])
+        damping = joint_values(model.dof_damping[6:])
     return RobotRecord(
         str(robot.name),
         kp,

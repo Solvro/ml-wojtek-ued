@@ -194,6 +194,7 @@ def channels(robot: Robot, cfg: Any) -> tuple[Channel, ...]:
         Robot.anymal_c,
         Robot.a1,
         Robot.b2,
+        Robot.a2,
     ):
         return _go1_channels(cfg)
     if robot == Robot.spot:
