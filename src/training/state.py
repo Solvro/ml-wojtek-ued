@@ -35,6 +35,16 @@ def state_schedule(cfg: TrainConfig) -> set[int]:
     }
 
 
+def mode_buffer(cfg: TrainConfig) -> LevelBuffer:
+    """An empty level buffer with the run's replay settings."""
+    mode = cfg.mode
+    return LevelBuffer(
+        mode.buffer_size,
+        novelty_coef=mode.novelty_coef,
+        colearn_coef=mode.colearn_coef,
+    )
+
+
 def state_directory(cfg: TrainConfig) -> Path:
     assert cfg.checkpoint_dir is not None
     return Path(cfg.checkpoint_dir) / f"{cfg.name}.states" / uuid4().hex
@@ -65,6 +75,8 @@ class CurriculumState:
     adversary: bytes | None
     # None also in a state saved before CENIE
     coverage: CoverageState | None = None
+    # TRACED's transition model; None also in a state saved before TRACED
+    transition: bytes | None = None
 
     @classmethod
     def capture(
@@ -78,6 +90,7 @@ class CurriculumState:
             ctx.control.state if ctx.control else None,
             ctx.adversary.state() if ctx.adversary else None,
             ctx.coverage.state() if ctx.coverage else None,
+            ctx.transition.state() if ctx.transition else None,
         )
 
     def restore(self, ctx: TrainContext) -> None:
@@ -91,6 +104,8 @@ class CurriculumState:
             ctx.adversary.restore(self.adversary)
         if self.coverage is not None and ctx.coverage is not None:
             ctx.coverage.restore(self.coverage)
+        if self.transition is not None and ctx.transition is not None:
+            ctx.transition.restore(self.transition)
 
 
 @dataclass
@@ -175,10 +190,7 @@ class TrainingState:
             assert self.antagonist is not None
             ctx.antagonist.restore(self.antagonist)
         if replace_curriculum:
-            mode = ctx.cfg.mode
-            buffer = LevelBuffer(
-                mode.buffer_size, novelty_coef=mode.novelty_coef
-            )
+            buffer = mode_buffer(ctx.cfg)
             # IDs already present in the prefix stay unique across a fork.
             buffer.next_id = self.curriculum.buffer.next_id
             return buffer

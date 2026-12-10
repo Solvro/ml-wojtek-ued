@@ -28,6 +28,8 @@ pairs:
   - [accel_lp, dr]
   - [accel_cenie, accel]
   - [accel_cenie, dr]
+  - [traced, accel]
+  - [traced, dr]
 contrasts:
   - [cl_scheduled, cl_static]
   - [cl_matched, cl_scheduled]

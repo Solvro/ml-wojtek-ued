@@ -172,3 +172,40 @@ def test_accel_cenie_stores_each_visit_novelty(
     np.testing.assert_array_equal(buffer.novelty, [0.0, 5.0])
     assert replay["novelty_mean"] == 2.5
     assert ctx.coverage.trained == [False, True]
+
+
+def traced_run_levels(
+    atpl: list[float],
+) -> Callable[..., dict[str, Any]]:
+    """Positive value loss 7 on every lane, the given ATPL per lane."""
+
+    def run(_: Any, levels: np.ndarray, train: bool) -> dict[str, Any]:
+        out = fake_run_levels([0.0] * len(levels))(_, levels, train)
+        return {**out, "lane_atpl": np.array(atpl)}
+
+    return run
+
+
+def test_traced_scores_value_loss_plus_transition_loss(
+    compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx = accel_ctx(compose_cfg, "traced")
+    mode = ctx.cfg.mode
+    buffer = LevelBuffer(8, colearn_coef=mode.colearn_coef)
+    monkeypatch.setattr(curricula, "run_levels", traced_run_levels([1.0, 2.0]))
+    explore = curricula.accel_iteration(ctx, buffer, 0)
+    expected = 7.0 + mode.transition_coef * np.array([1.0, 2.0])
+    np.testing.assert_allclose(explore["score"], expected)
+    np.testing.assert_allclose(buffer.scores, expected)
+    assert explore["atpl_mean"] == 1.5
+    # only a replay measures Co-Learnability
+    assert "colearnability" not in explore
+
+    mode.replay_prob = 1.0
+    monkeypatch.setattr(buffer, "sample", lambda *_: np.array([1, 0]))
+    monkeypatch.setattr(curricula, "run_levels", traced_run_levels([0.0, 0.0]))
+    replay = curricula.accel_iteration(ctx, buffer, 1)
+    np.testing.assert_allclose(buffer.scores, [7.0, 7.0])
+    # both levels' difficulty fell by their transition term
+    assert replay["colearnability"] == pytest.approx(1.5 * mode.transition_coef)
+    np.testing.assert_array_equal(replay["lane_atpl"], [0.0, 0.0])

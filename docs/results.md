@@ -24,8 +24,9 @@ just paper-tables eval_dir=<evals> \
   (`paper/labels.py`), in this order: DR, DR-easy, DR-mixed, Terrain-CL,
   Static DR, Scheduled DR, Matched-Schedule, Yoked-CL (Terrain-CL's
   diagnostic controls, `cl_*`), PLR⊥, SFL, ACCEL, ACCEL-grow, ACCEL-SFL,
-  ACCEL-LP, ACCEL-CENIE, PAIRED, PAIRED+UniBC, PAIRED+BiBC, PAIRED+Evo;
-  other methods follow under their own name; missing ones are skipped.
+  ACCEL-LP, ACCEL-CENIE, TRACED, PAIRED, PAIRED+UniBC, PAIRED+BiBC,
+  PAIRED+Evo; other methods follow under their own name; missing ones are
+  skipped.
 - `main.tex`: success (%) per method x robot: `random/d0.25` mean and
   `suite/success_rate`; mean ± std over seeds, best per column in bold,
   `--` if absent.
@@ -96,9 +97,9 @@ just paper-stats eval_dir=<evals>
   P = 0.5: indistinguishable; a CI excluding 0.5: X better (> 0.5) or worse.
 - `pairs` (`conf/paper_stats.yaml`): the comparisons the paper discusses
   (ACCEL vs DR, ACCEL vs DR-easy, DR-easy vs DR, PLR⊥ vs DR, ACCEL-SFL vs
-  ACCEL, PAIRED vs PLR⊥, PAIRED+Evo vs PAIRED, `terrain_cl`, `accel_lp`
-  and `accel_cenie` vs ACCEL and vs DR) -> `named_pairs`; pairs without
-  runs of both go to `skipped_pairs`.
+  ACCEL, PAIRED vs PLR⊥, PAIRED+Evo vs PAIRED, `terrain_cl`, `accel_lp`,
+  `accel_cenie` and `traced` vs ACCEL and vs DR) -> `named_pairs`; pairs
+  without runs of both go to `skipped_pairs`.
 - Bootstrap RNG: rliable draws from numpy's global RNG (it ignores
   `random_state`), so the script seeds it with `seed`.
 - Writes to `out` (default `artifacts/paper/stats`):

@@ -1,6 +1,6 @@
 # Training
 
-The brax-PPO student, the 15 curricula (`conf/mode/`), Terrain-CL's four
+The brax-PPO student, the 16 curricula (`conf/mode/`), Terrain-CL's four
 diagnostic controls, the curriculum trace, PAIRED, and the measured
 throughput.
 
@@ -147,12 +147,49 @@ levels.
     - Training states keep the window and its GMM; a fork that changes a
       `novelty_*` setting rebuilds the curriculum
       ([Training states](#training-states)).
+  - `mode.transition_coef=α`, `mode.colearn_coef=β` > 0 — TRACED (Cho et
+    al. 2026, "Transition-aware Regret Approximation with Co-learnability
+    for Environment Design", arXiv 2506.19997; `training/transition.py`).
+    Default 0: off. `accel` and `plr` only, with `mode.score=pvl` and
+    without CENIE; anything else fails at startup.
+    - Level score = positive value loss + α x ATPL (Eq. 4). ATPL = the
+      level's transition prediction loss: mean squared error of a learned
+      transition model predicting the next obs, over the lane's envs and
+      steps (`run_levels` -> `lane_atpl`).
+    - Transition model: LSTM (128) over the actor obs and the action, then
+      a linear head to the next actor obs; obs normalized as the policy
+      reads it. AdamW lr 1e-4, weight decay 1e-5, grad-norm clip 0.5, MSE
+      (the paper's). One update per 20-step unroll on every env of the
+      iteration, explore and replay (truncated BPTT; the LSTM state
+      carries across the unrolls of a level). Each unroll's errors are
+      taken before the update on it. A done step neither counts nor
+      carries state into the next episode.
+    - Replay and eviction rank a level by score + β x Co-Learnability
+      (Eq. 7). Co-Learnability (Eq. 6) of the levels the previous replay
+      trained on = the mean drop of the stored score over the levels this
+      replay trains on (`LevelBuffer.credit`). A replayed level's own
+      credit restarts at 0. Staleness mixes in after, as on every buffer.
+    - Differs from the paper: the model updates per unroll, not per
+      episode; one iteration replays 256 levels at once, so
+      Co-Learnability is one value shared by the previous replay's levels;
+      every replayed level is mutated (the paper mutates a subset); ACCEL's
+      shared settings (buffer, temperature, staleness, replay probability,
+      edits) are kept. α 1.5 and β 0.6 are the paper's BipedalWalker
+      values; PVL and ATPL are not rescaled to each other.
+    - Logged: `atpl_mean` (the iteration's levels), `colearnability`
+      (replay iterations); the curriculum trace keeps each lane's
+      `lane_atpl`.
+    - Training states keep the transition model and its optimizer; a fork
+      that changes `transition_coef` or `colearn_coef` rebuilds the
+      curriculum ([Training states](#training-states)).
   - Logged: `buffer_roughness_mean`/`_p90`, `buffer_score_roughness_spearman`
     (rank correlation of level score vs roughness), `children_roughness`,
     `train_success`, `learnability_mean`.
   - Mode options `mode=accel_grow` (grow), `mode=accel_sfl` (grow +
     learnability), `mode=accel_lp` (plain ACCEL + `lp`) and
-    `mode=accel_cenie` (plain ACCEL + `novelty_coef` 0.5, the paper's).
+    `mode=accel_cenie` (plain ACCEL + `novelty_coef` 0.5, the paper's) and
+    `mode=traced` (plain ACCEL + `transition_coef` 1.5, `colearn_coef`
+    0.6).
     `level_space=grid` composes 16 edits for the two `grow` modes (8
     otherwise); `param` edits 2 parameters either way.
 - `mode=paired` / `paired_uni` / `paired_bi` / `paired_evo`: PAIRED and
@@ -314,14 +351,15 @@ just train mode=terrain_cl name=parent_fork_lower_lr checkpoint_dir=artifacts/ch
 - **Curriculum continuity.** A student-side change (`ppo.*`,
   `mode.student_entropy_coef`, or the BC settings) keeps the parent's
   lanes, buffer with scores, returns, novelty and lineage, queued
-  children, CENIE's coverage window and GMM, and PAIRED adversary. The following differences rebuild the curriculum
+  children, CENIE's coverage window and GMM, TRACED's transition model and
+  Co-Learnability, and PAIRED adversary. The following differences rebuild the curriculum
   from the saved random streams at the saved iteration:
   - A different `mode.curriculum`.
   - For ACCEL, PLR and PAIRED+Evo, a change to `mode.replay_prob`,
-    `buffer_size`, `score` or `novelty_coef`, and with CENIE on
-    (`novelty_coef` > 0) `novelty_window`, `novelty_pairs` or
-    `novelty_components`. A state saved before these fields existed counts
-    as `novelty_coef` 0. For ACCEL and PAIRED+Evo this also includes
+    `buffer_size`, `score`, `novelty_coef`, `transition_coef` or
+    `colearn_coef`, and with CENIE on (`novelty_coef` > 0)
+    `novelty_window`, `novelty_pairs` or `novelty_components`. A state
+    saved before these fields existed counts as 0 for each coefficient. For ACCEL and PAIRED+Evo this also includes
     `mode.mutation`, `generator`, `grow_max` for grow mutations,
     `generator_scale` for the easy generator, or `level_space.n_edits`
     and `level_space.edit_scale`.
@@ -378,7 +416,8 @@ genomes per save, plus IDs, scores, returns and timestamps. Each saved
 trace includes that iteration's entire prefix. PAIRED stores the second
 student and, in learned PAIRED, the generator and its optimizer. CENIE
 stores its window (`novelty_window` x `novelty_pairs` float32 pairs of the
-actor observation and action) and its GMM.
+actor observation and action) and its GMM; TRACED its transition model and
+AdamW state (1.3 MB on Wojtek's 54-wide actor obs, 4.4 MB on Barkour's 465).
 
 ## Policy snapshots
 
@@ -461,6 +500,7 @@ saved snapshots.
 | `lane_prot_mean_return`, `lane_antag_max_return` | (T, L) float | PAIRED only. Mean protagonist and maximum antagonist cumulative rollout return across the lane's envs. `max(antagonist max − protagonist mean, 0)` reproduces `score` |
 | `lane_antag_success`, `lane_antag_travel` | (T, L) float | PAIRED only. Antagonist's success fraction and mean travel (m) |
 | `lane_novelty` | (T, L) float | CENIE (`mode.novelty_coef` > 0) only. Each level's novelty on this visit, the negative mean log-likelihood of its pairs under the coverage GMM |
+| `lane_atpl` | (T, L) float | TRACED (`mode.transition_coef` > 0) only. Each level's transition prediction loss on this visit. On replay iterations `score = regret + transition_coef x lane_atpl` |
 | `eval_difficulties`, `eval_levels` | (D,) float, (D, N, *space.shape) float64 | difficulties and ordered eval genomes, saved once. N = `eval_levels` in the config |
 | `eval_episode_iteration` | (V,) int | training iteration of each row of `eval_fell` and `eval_travel`. Match its value to `eval_iteration` for aggregate metrics or `snapshot_iteration` for a policy |
 | `eval_fell`, `eval_travel` | (V, D, N, 2) bool, float | whether each episode fell and its final displacement in metres. Success uses the robot-scaled minimum travel and a fall-free episode |
@@ -469,7 +509,7 @@ saved snapshots.
 | `meta` | () str | wandb's training config as JSON, including this invocation's `snapshot_dir` relative to the final checkpoint's parent (null when disabled). Its `provenance` object records `git_commit`, `git_dirty`, resolved physics `backend`, JAX `device` and `device_kind`, and `versions` for `jax`, `mujoco`, `mujoco-mjx`, `warp-lang` and `brax` |
 
 The loader also accepts traces without the falls, lineage, antagonist,
-novelty, episode or snapshot groups. Their attributes are `None` when
+novelty, transition, episode or snapshot groups. Their attributes are `None` when
 absent.
 In older traces with episode arrays and no `eval_episode_iteration`, the
 rows follow `eval_iteration`. These traces may also record snapshot

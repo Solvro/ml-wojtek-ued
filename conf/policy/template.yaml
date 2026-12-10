@@ -109,6 +109,8 @@ mode:
   novelty_window: 256 # CENIE: latest replayed levels the GMM is fit to
   novelty_pairs: 64 # CENIE: state-action pairs kept per level
   novelty_components: [6, 15] # CENIE: GMM sizes tried, best silhouette kept
+  transition_coef: 0.0 # TRACED: transition prediction loss weight in the level score, 0 = off
+  colearn_coef: 0.0 # TRACED: Co-Learnability weight in the replay ranking, 0 = off
 
 # --- PPO ---------------------------------------------------------------------
 ppo:

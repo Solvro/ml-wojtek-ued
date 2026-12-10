@@ -114,6 +114,7 @@ each `mode/<option>.yaml` sets its switches.
 | `accel_sfl` | `accel` | `mutation: grow`, `score: learnability` |
 | `accel_lp` | `accel` | `score: lp` |
 | `accel_cenie` | `accel` | `novelty_coef: 0.5` |
+| `traced` | `accel` | `transition_coef: 1.5`, `colearn_coef: 0.6` |
 | `plr` | `plr` | — |
 | `sfl` | `plr` | `score: learnability` |
 | `paired` | `paired` | — |
@@ -152,6 +153,8 @@ benchmark methods ([training.md](training.md#terrain-cl-controls)).
 | `novelty_window` | `256` | CENIE: latest trained-on levels the coverage GMM is fit to (>= 1) |
 | `novelty_pairs` | `64` | CENIE: state-action pairs kept per level (>= 1) |
 | `novelty_components` | `[6, 15]` | CENIE: GMM sizes `[min, max]` fit, the best silhouette score kept; `2 <= min <= max` |
+| `transition_coef` | `0.0` | TRACED: weight of the transition prediction loss added to the positive value loss in the level score (>= 0); `accel` / `plr` with `score: pvl` and `novelty_coef: 0` only, 0 = off ([training.md](training.md#trainer)) |
+| `colearn_coef` | `0.0` | TRACED: weight of Co-Learnability added to the score in replay and eviction ranking (>= 0); same restrictions as `transition_coef`, 0 = off |
 
 ### `level_space/` — `LevelSpaceConfig`
 

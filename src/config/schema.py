@@ -133,6 +133,10 @@ class ModeConfig:
     novelty_window: int = MISSING
     novelty_pairs: int = MISSING
     novelty_components: list[int] = MISSING
+    # TRACED: weights of the transition prediction loss in the level score
+    # and of Co-Learnability in the replay ranking
+    transition_coef: float = MISSING
+    colearn_coef: float = MISSING
 
 
 @dataclass

@@ -24,6 +24,14 @@ Compose = Callable[..., Any]
         (("mode=accel_cenie", "mode.novelty_components=[8,6]"), "two"),
         (("mode=accel_cenie", "mode.novelty_components=[6]"), "two"),
         (("mode=accel_cenie", "mode.novelty_pairs=0"), ">= 1"),
+        (("mode=traced", "mode.transition_coef=-1"), ">= 0"),
+        (("mode=traced", "mode.colearn_coef=-0.5"), ">= 0"),
+        (("mode=dr", "mode.transition_coef=1"), "no such score"),
+        (("mode=terrain_cl", "mode.colearn_coef=1"), "no such score"),
+        (("mode=paired_evo", "mode.transition_coef=1"), "no such score"),
+        (("mode=traced", "mode.score=learnability"), "replaces it"),
+        (("mode=accel_lp", "mode.colearn_coef=1"), "replaces it"),
+        (("mode=traced", "mode.novelty_coef=0.5"), "separately"),
     ],
 )
 def test_check_config_rejects(
@@ -44,6 +52,22 @@ def test_check_config_rejects(
     ],
 )
 def test_novelty_on_a_buffered_curriculum_passes(
+    compose_cfg: Compose, overrides: tuple[str, ...]
+) -> None:
+    check_config(compose_cfg("train", "name=t", *overrides))
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        ("mode=traced",),
+        ("mode=plr", "mode.transition_coef=1.5", "mode.colearn_coef=0.6"),
+        # the paper's ablations: either term alone
+        ("mode=traced", "mode.colearn_coef=0"),
+        ("mode=traced", "mode.transition_coef=0"),
+    ],
+)
+def test_traced_on_accel_or_plr_passes(
     compose_cfg: Compose, overrides: tuple[str, ...]
 ) -> None:
     check_config(compose_cfg("train", "name=t", *overrides))

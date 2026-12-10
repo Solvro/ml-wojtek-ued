@@ -73,7 +73,16 @@ def replaces_curriculum(parent: dict[str, Any], cfg: TrainConfig) -> bool:
         return True
     keys = set()
     if curriculum in BUFFERED:
-        keys.update(("replay_prob", "buffer_size", "score", "novelty_coef"))
+        keys.update(
+            (
+                "replay_prob",
+                "buffer_size",
+                "score",
+                "novelty_coef",
+                "transition_coef",
+                "colearn_coef",
+            )
+        )
         if mode.novelty_coef:
             keys.update(
                 ("novelty_window", "novelty_pairs", "novelty_components")
@@ -98,8 +107,14 @@ def replaces_curriculum(parent: dict[str, Any], cfg: TrainConfig) -> bool:
     )
     if curriculum in DONOR:
         keys.add("donor")
-    # a parent saved before CENIE has no novelty settings: it ran without
-    old = {"novelty_coef": 0.0, **parent["mode"]}
+    # a parent saved before CENIE or TRACED has no settings for them: it
+    # ran without
+    old = {
+        "novelty_coef": 0.0,
+        "transition_coef": 0.0,
+        "colearn_coef": 0.0,
+        **parent["mode"],
+    }
     return any(getattr(mode, k) != old.get(k) for k in keys)
 
 

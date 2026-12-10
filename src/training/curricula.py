@@ -106,7 +106,10 @@ def score_levels(
 ) -> dict[str, Any]:
     """`prior`: each level's mean episodic return on its previous visit
     (NaN: none), what the `lp` score compares this visit's against. Under
-    CENIE (`mode.novelty_coef`) also each level's `lane_novelty`."""
+    CENIE (`mode.novelty_coef`) also each level's `lane_novelty`. Under
+    TRACED (`mode.transition_coef`) the score is the positive value loss
+    plus `transition_coef` x the level's `lane_atpl` (Cho et al. 2026,
+    Eq. 4)."""
     mode = ctx.cfg.mode
     if mode.curriculum == Curriculum.paired_evo:
         out = run_pair(ctx, levels, train, it)
@@ -116,6 +119,10 @@ def score_levels(
         out["score"] = learning_progress(prior, out["lane_episode_return"])
     if mode.novelty_coef:
         out.update(coverage_novelty(ctx, out.pop("lane_pairs"), train))
+    if mode.transition_coef:
+        atpl = out["lane_atpl"]
+        out["score"] = out["score"] + mode.transition_coef * atpl
+        out["atpl_mean"] = float(atpl.mean())
     return out
 
 
@@ -141,7 +148,9 @@ def accel_iteration(
         out = score_levels(ctx, levels, True, it, buffer.last_return[idx])
         returns = out["lane_episode_return"]
         novelty = out.get("lane_novelty")
-        buffer.update(idx, out["score"], it, returns, novelty)
+        colearn = buffer.update(idx, out["score"], it, returns, novelty)
+        if colearn is not None:
+            out["colearnability"] = colearn
         level_ids = buffer.level_ids[idx]
         mutates = (Curriculum.accel, Curriculum.paired_evo)
         if cfg.mode.curriculum in mutates:
