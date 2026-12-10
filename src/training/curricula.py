@@ -135,6 +135,14 @@ def explore_levels(ctx: TrainContext, fresh: int) -> np.ndarray:
     return dr_levels(ctx, Curriculum.dr_mixed)[:fresh]
 
 
+def teach(buffer: LevelBuffer, level_ids: np.ndarray) -> dict[str, Any]:
+    """Under NCC the teacher's step after this iteration's buffer change,
+    and the lanes' levels' y after it (NaN: evicted)."""
+    if buffer.teacher is None:
+        return {}
+    return {**buffer.teach(), "lane_ncc_prob": buffer.probability(level_ids)}
+
+
 def accel_iteration(
     ctx: TrainContext, buffer: LevelBuffer, it: int
 ) -> dict[str, Any]:
@@ -163,6 +171,7 @@ def accel_iteration(
             "lane_parent_id": buffer.parent_ids[idx],
             "lane_origin": np.ones(len(levels), dtype=np.uint8),
             **buffer.stats(),
+            **teach(buffer, level_ids),
         }
     new = explore_levels(ctx, cfg.num_lanes - len(ctx.children))
     queued = len(ctx.children)
@@ -185,6 +194,7 @@ def accel_iteration(
         "lane_parent_id": parents,
         "lane_origin": np.where(parents == -1, 0, 2).astype(np.uint8),
         **buffer.stats(),
+        **teach(buffer, level_ids),
     }
 
 

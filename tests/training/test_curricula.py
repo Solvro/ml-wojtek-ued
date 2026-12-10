@@ -8,6 +8,8 @@ import pytest
 from config.schema import Score
 from training import curricula
 from training.buffer import LevelBuffer
+from training.ncc import Ascent
+from training.state import mode_buffer
 
 Compose = Callable[..., Any]
 
@@ -209,3 +211,46 @@ def test_traced_scores_value_loss_plus_transition_loss(
     # both levels' difficulty fell by their transition term
     assert replay["colearnability"] == pytest.approx(1.5 * mode.transition_coef)
     np.testing.assert_array_equal(replay["lane_atpl"], [0.0, 0.0])
+
+
+def scored_by_level(_: Any, levels: np.ndarray, train: bool) -> dict[str, Any]:
+    """Each level's score is a tenth of its first coordinate."""
+    out = fake_run_levels([0.0] * len(levels))(_, levels, train)
+    return {**out, "score": levels[:, 0] / 10.0}
+
+
+def test_ncc_teaches_after_every_buffer_change(
+    compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx = accel_ctx(compose_cfg, "ncc")
+    ctx.space.uniform = lambda rng, n: np.arange(2.0 * n).reshape(n, 2)
+    buffer = mode_buffer(ctx.cfg)
+    assert buffer.teacher == Ascent(0.1, 0.05, 1e-5)
+    monkeypatch.setattr(curricula, "run_levels", scored_by_level)
+    ctx.cfg.mode.replay_prob = 0.0
+    explore = curricula.accel_iteration(ctx, buffer, 0)
+    np.testing.assert_allclose(buffer.scores, [0.0, 0.2])
+    # one step from uniform toward the higher score
+    prob = explore["lane_ncc_prob"]
+    assert prob.sum() == pytest.approx(1.0) and prob[1] > prob[0]
+    assert explore["ncc_max_prob"] == prob[1]
+    assert 0 < explore["ncc_entropy"] < np.log(2)
+
+    ctx.cfg.mode.replay_prob = 1.0
+    replay = curricula.accel_iteration(ctx, buffer, 1)
+    assert replay["replay"] == 1
+    np.testing.assert_array_equal(
+        replay["lane_ncc_prob"], buffer.probability(replay["lane_level_id"])
+    )
+    assert buffer.y[1] > prob[1]  # a second step further
+
+
+def test_without_ncc_the_buffer_has_no_teacher(
+    compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx = accel_ctx(compose_cfg, "accel")
+    buffer = mode_buffer(ctx.cfg)
+    assert buffer.teacher is None
+    monkeypatch.setattr(curricula, "run_levels", scored_by_level)
+    out = curricula.accel_iteration(ctx, buffer, 0)
+    assert not [key for key in out if "ncc" in key]

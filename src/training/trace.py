@@ -67,6 +67,9 @@ NOVELTY = ("lane_novelty",)
 # TRACED (`mode.transition_coef` > 0): each level's transition prediction
 # loss on this visit
 TRANSITION = ("lane_atpl",)
+# NCC (`mode.ncc_lr` > 0): each level's probability under the teacher's y
+# after the iteration's step, NaN once evicted
+NCC = ("lane_ncc_prob",)
 EPISODES = ("eval_difficulties", "eval_levels", "eval_fell", "eval_travel")
 SNAPSHOTS = ("snapshot_iteration", "snapshot_env_steps", "snapshot_path")
 # The episode index and snapshot paths were added to existing groups.
@@ -78,6 +81,7 @@ OPTIONAL = (
     FALLS,
     NOVELTY,
     TRANSITION,
+    NCC,
     EPISODES,
     ("eval_episode_iteration",),
     SNAPSHOTS[:2],
@@ -125,6 +129,7 @@ class CurriculumTrace:
     lane_fall_rate: np.ndarray | None = None
     lane_novelty: np.ndarray | None = None
     lane_atpl: np.ndarray | None = None
+    lane_ncc_prob: np.ndarray | None = None
     eval_difficulties: np.ndarray | None = None
     eval_levels: np.ndarray | None = None
     eval_fell: np.ndarray | None = None
@@ -166,6 +171,7 @@ class TraceRecorder:
             *(LINEAGE if curriculum in BUFFERED else ()),
             *(NOVELTY if config["mode"].get("novelty_coef") else ()),
             *(TRANSITION if config["mode"].get("transition_coef") else ()),
+            *(NCC if config["mode"].get("ncc_lr") else ()),
         )
         self.steps: defaultdict[str, list[np.ndarray]] = defaultdict(list)
         self.snapshots: list[tuple[int, int, Path]] = []
@@ -448,7 +454,7 @@ def check_layout(
     expected.update(
         {
             key: ((t, lanes), "f")
-            for key in (*ANTAGONIST, *FALLS, *NOVELTY, *TRANSITION)
+            for key in (*ANTAGONIST, *FALLS, *NOVELTY, *TRANSITION, *NCC)
         }
     )
     expected.update({key: ((t, lanes), "iu") for key in LINEAGE})

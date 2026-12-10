@@ -19,6 +19,7 @@ from training.trace import (
     FALLS,
     LANE_KEYS,
     LINEAGE,
+    NCC,
     NOVELTY,
     SNAPSHOTS,
     CurriculumTrace,
@@ -550,6 +551,28 @@ def test_cenie_records_each_lanes_novelty(tmp_path: Path) -> None:
     plain = TraceRecorder({"mode": {"curriculum": "accel"}}, None, False)
     plain.add(out, STEPS)
     assert not set(plain.arrays()) & set(NOVELTY)
+
+
+def test_ncc_records_each_lanes_probability(tmp_path: Path) -> None:
+    config = {"mode": {"curriculum": "plr", "ncc_lr": 0.1}}
+    recorder = TraceRecorder(config, None, False)
+    probs = np.array([[0.5, np.nan, 0.25], [0.1, 0.2, 0.3]])
+    for it in range(2):
+        out = lane_outputs(np.zeros((3, 9)), np.random.default_rng(it))
+        out.update({name: np.zeros(3, np.int64) for name in LINEAGE})
+        out.update(replay=it, lane_ncc_prob=probs[it])
+        recorder.add(out, (it + 1) * STEPS)
+    trace = save_and_load(recorder, tmp_path)
+    assert trace.lane_ncc_prob is not None
+    # an evicted level's NaN survives the round trip
+    np.testing.assert_array_equal(trace.lane_ncc_prob, probs)
+    path = trace_path(tmp_path / "run.pkl")
+    rewrite(path, {"lane_ncc_prob": np.zeros(2)})
+    with pytest.raises(ValueError, match="field lane_ncc_prob"):
+        load_trace(path)
+    plain = TraceRecorder({"mode": {"curriculum": "plr"}}, None, False)
+    plain.add(out, STEPS)
+    assert not set(plain.arrays()) & set(NCC)
 
 
 def test_fork_keeps_parent_moves_and_child_rows(

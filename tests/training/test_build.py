@@ -32,6 +32,15 @@ Compose = Callable[..., Any]
         (("mode=traced", "mode.score=learnability"), "replaces it"),
         (("mode=accel_lp", "mode.colearn_coef=1"), "replaces it"),
         (("mode=traced", "mode.novelty_coef=0.5"), "separately"),
+        (("mode=ncc", "mode.ncc_lr=-0.1"), ">= 0"),
+        (("mode=ncc", "mode.ncc_entropy_coef=-1"), ">= 0"),
+        (("mode=dr", "mode.ncc_lr=0.1"), "no buffer"),
+        (("mode=terrain_cl", "mode.ncc_lr=0.1"), "no buffer"),
+        (("mode=paired", "mode.ncc_lr=0.1"), "no buffer"),
+        (("mode=ncc", "mode.ncc_floor=0"), "ncc_floor"),
+        (("mode=ncc", "mode.ncc_floor=2.5e-4"), "ncc_floor"),
+        (("mode=ncc", "mode.novelty_coef=0.5"), "separately"),
+        (("mode=traced", "mode.ncc_lr=0.1"), "separately"),
     ],
 )
 def test_check_config_rejects(
@@ -68,6 +77,25 @@ def test_novelty_on_a_buffered_curriculum_passes(
     ],
 )
 def test_traced_on_accel_or_plr_passes(
+    compose_cfg: Compose, overrides: tuple[str, ...]
+) -> None:
+    check_config(compose_cfg("train", "name=t", *overrides))
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        ("mode=ncc",),
+        ("mode=accel", "mode.ncc_lr=0.1"),
+        ("mode=paired_evo", "mode.ncc_lr=0.1"),
+        # the teacher on TRACED's score, without its Co-Learnability
+        ("mode=traced", "mode.colearn_coef=0", "mode.ncc_lr=0.1"),
+        ("mode=ncc", "mode.ncc_entropy_coef=0"),
+        # a floor is only checked with the teacher on
+        ("mode=sfl", "mode.ncc_floor=0"),
+    ],
+)
+def test_ncc_on_a_buffered_curriculum_passes(
     compose_cfg: Compose, overrides: tuple[str, ...]
 ) -> None:
     check_config(compose_cfg("train", "name=t", *overrides))

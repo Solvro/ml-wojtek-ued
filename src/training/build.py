@@ -60,6 +60,7 @@ def check_config(cfg: TrainConfig) -> None:
     check_controls(cfg)
     check_novelty(mode)
     check_traced(mode)
+    check_ncc(mode)
 
 
 def check_novelty(mode: ModeConfig) -> None:
@@ -115,6 +116,39 @@ def check_traced(mode: ModeConfig) -> None:
             f"{switches} (TRACED) and mode.novelty_coef={mode.novelty_coef} "
             "(CENIE) each redefine the replay ranking; run them separately"
         )
+
+
+def check_ncc(mode: ModeConfig) -> None:
+    if mode.ncc_lr < 0 or mode.ncc_entropy_coef < 0:
+        raise ValueError(
+            f"mode.ncc_lr={mode.ncc_lr} and "
+            f"mode.ncc_entropy_coef={mode.ncc_entropy_coef} must be >= 0"
+        )
+    if not mode.ncc_lr:
+        return
+    if mode.curriculum not in BUFFERED:
+        raise ValueError(
+            f"mode.ncc_lr={mode.ncc_lr} samples the level buffer's replay "
+            f"from NCC's teacher; mode.curriculum={mode.curriculum} has no "
+            "buffer. Use mode=ncc, or mode.ncc_lr on accel, plr or paired_evo"
+        )
+    # y >= floor keeps the entropy's gradient, log y, finite
+    if not 0 < mode.ncc_floor * mode.buffer_size < 1:
+        raise ValueError(
+            f"mode.ncc_floor={mode.ncc_floor} must be > 0 and below "
+            f"1 / mode.buffer_size={mode.buffer_size}: every buffered level "
+            "keeps at least that probability"
+        )
+    others = {
+        "mode.novelty_coef": mode.novelty_coef,
+        "mode.colearn_coef": mode.colearn_coef,
+    }
+    for name, value in others.items():
+        if value:
+            raise ValueError(
+                f"mode.ncc_lr={mode.ncc_lr} (NCC) replaces the replay "
+                f"distribution {name}={value} reweights; run them separately"
+            )
 
 
 def train_space(cfg: TrainConfig) -> LevelSpace:

@@ -17,6 +17,7 @@ from training.budget import iteration_steps
 from training.buffer import LevelBuffer
 from training.context import Streams, TrainContext
 from training.controls import ControlState, DonorReference
+from training.ncc import Ascent
 from training.novelty import CoverageState
 from training.restart import check_request
 from training.student import StudentState
@@ -38,10 +39,16 @@ def state_schedule(cfg: TrainConfig) -> set[int]:
 def mode_buffer(cfg: TrainConfig) -> LevelBuffer:
     """An empty level buffer with the run's replay settings."""
     mode = cfg.mode
+    teacher = (
+        Ascent(mode.ncc_lr, mode.ncc_entropy_coef, mode.ncc_floor)
+        if mode.ncc_lr
+        else None
+    )
     return LevelBuffer(
         mode.buffer_size,
         novelty_coef=mode.novelty_coef,
         colearn_coef=mode.colearn_coef,
+        teacher=teacher,
     )
 
 

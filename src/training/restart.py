@@ -81,12 +81,15 @@ def replaces_curriculum(parent: dict[str, Any], cfg: TrainConfig) -> bool:
                 "novelty_coef",
                 "transition_coef",
                 "colearn_coef",
+                "ncc_lr",
             )
         )
         if mode.novelty_coef:
             keys.update(
                 ("novelty_window", "novelty_pairs", "novelty_components")
             )
+        if mode.ncc_lr:
+            keys.update(("ncc_entropy_coef", "ncc_floor"))
     if curriculum in (Curriculum.accel, Curriculum.paired_evo):
         if any(
             getattr(cfg.level_space, k) != parent["level_space"][k]
@@ -107,12 +110,13 @@ def replaces_curriculum(parent: dict[str, Any], cfg: TrainConfig) -> bool:
     )
     if curriculum in DONOR:
         keys.add("donor")
-    # a parent saved before CENIE or TRACED has no settings for them: it
-    # ran without
+    # a parent saved before CENIE, TRACED or NCC has no settings for them:
+    # it ran without
     old = {
         "novelty_coef": 0.0,
         "transition_coef": 0.0,
         "colearn_coef": 0.0,
+        "ncc_lr": 0.0,
         **parent["mode"],
     }
     return any(getattr(mode, k) != old.get(k) for k in keys)

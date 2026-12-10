@@ -3,7 +3,8 @@ import pickle
 import numpy as np
 import pytest
 
-from training.buffer import LevelBuffer, rank_weights
+from training.buffer import PER_LEVEL, LevelBuffer, rank_weights
+from training.ncc import Ascent
 
 
 def filled(
@@ -205,3 +206,86 @@ def test_a_buffer_saved_before_cenie_restores_without_novelty() -> None:
     np.testing.assert_array_equal(
         restored.score_weights(), rank_weights(restored.scores, 0.3)
     )
+
+
+def ncc(scores: list[float], capacity: int = 8) -> LevelBuffer:
+    buffer = LevelBuffer(capacity, teacher=Ascent(0.1, 0.05, 1e-5))
+    n = len(scores)
+    levels = np.arange(n, dtype=float)[:, None]
+    buffer.add(levels, np.array(scores), 0, np.zeros(n), np.zeros(n))
+    return buffer
+
+
+def test_ncc_starts_uniform_over_the_buffered_levels() -> None:
+    buffer = ncc([0.1, 0.2, 0.0])
+    np.testing.assert_allclose(buffer.y, np.full(3, 1 / 3))
+
+
+def test_ncc_samples_from_y_without_staleness() -> None:
+    buffer = ncc([0.0, 0.0, 0.0])
+    buffer.y = np.array([0.7, 0.2, 0.1])
+    buffer.last_seen = np.array([0.0, -1e6, -1e6])  # 0 would be stalest
+    draws = buffer.sample(np.random.default_rng(0), 20000, 1)
+    freq = np.bincount(draws, minlength=3) / len(draws)
+    np.testing.assert_allclose(freq, buffer.y, atol=0.01)
+
+
+def test_ncc_teaches_toward_the_stored_scores() -> None:
+    buffer = ncc([0.0, 0.25, 0.1])
+    for _ in range(99):
+        buffer.teach()
+    logs = buffer.teach()
+    assert buffer.y.sum() == pytest.approx(1.0)
+    np.testing.assert_array_equal(np.argsort(buffer.y), [0, 2, 1])
+    assert logs["ncc_max_prob"] == np.max(buffer.y)
+    assert 0 < logs["ncc_entropy"] < np.log(3)
+
+
+def test_ncc_eviction_takes_each_level_s_mass_with_it() -> None:
+    buffer = ncc([0.0, 0.25, 0.1], capacity=3)
+    for _ in range(20):
+        buffer.teach()
+    before = dict(zip(buffer.level_ids, buffer.y, strict=True))
+    ids = buffer.add(
+        np.array([[9.0]]), np.array([0.2]), 1, np.zeros(1), np.zeros(1)
+    )
+    assert len(buffer) == 3
+    assert all(len(getattr(buffer, name)) == 3 for name in PER_LEVEL)
+    assert 0 not in buffer.level_ids  # the lowest score left
+    assert buffer.y.sum() == pytest.approx(1.0)
+    # the kept levels move by one shift, the projection's
+    kept = [i for i in buffer.level_ids if i in before]
+    shift = buffer.probability(np.array(kept)) - [before[i] for i in kept]
+    np.testing.assert_allclose(shift, shift[0])
+    new = buffer.probability(ids)[0]
+    assert new == pytest.approx(1 / 3 + shift[0])
+    np.testing.assert_array_equal(buffer.y_m[buffer.level_ids == ids[0]], 0)
+
+
+def test_ncc_probability_is_nan_for_an_evicted_level() -> None:
+    buffer = ncc([0.0, 0.25], capacity=2)
+    ids = buffer.add(
+        np.array([[9.0]]), np.array([-1.0]), 1, np.zeros(1), np.zeros(1)
+    )
+    assert np.isnan(buffer.probability(ids)).all()
+    np.testing.assert_allclose(buffer.probability(buffer.level_ids), [0.5] * 2)
+
+
+def test_teach_needs_a_teacher() -> None:
+    with pytest.raises(ValueError, match="teacher"):
+        filled([0.0, 1.0]).teach()
+
+
+def test_a_buffer_saved_before_ncc_restores_with_rank_replay() -> None:
+    buffer = filled([2.0, 0.0, 1.0])
+    expected = buffer.sample(np.random.default_rng(3), 50, 4)
+    for name in ("teacher", "y", "y_m", "y_v", "y_powers"):
+        delattr(buffer, name)
+    restored = pickle.loads(pickle.dumps(buffer))
+    assert restored.teacher is None
+    np.testing.assert_allclose(restored.y, np.full(3, 1 / 3))
+    np.testing.assert_array_equal(
+        restored.sample(np.random.default_rng(3), 50, 4), expected
+    )
+    restored.add(np.array([[9.0]]), np.ones(1), 5, np.zeros(1), np.zeros(1))
+    assert all(len(getattr(restored, name)) == 4 for name in PER_LEVEL)
