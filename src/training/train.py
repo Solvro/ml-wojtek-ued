@@ -26,6 +26,7 @@ from training.snapshots import (
 from training.state import (
     Counters,
     TrainingState,
+    mode_buffer,
     save_state,
     state_directory,
     state_schedule,
@@ -128,13 +129,7 @@ def start_session(
         else None,
         fork_streams=state.streams if state and replace else None,
     )
-    buffer = (
-        state.restore(ctx, replace)
-        if state
-        else LevelBuffer(
-            cfg.mode.buffer_size, novelty_coef=cfg.mode.novelty_coef
-        )
-    )
+    buffer = state.restore(ctx, replace) if state else mode_buffer(cfg)
     config = as_dict(cfg)
     config["snapshot_dir"] = str(directory) if directory is not None else None
     config["provenance"] = run_provenance(

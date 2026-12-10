@@ -13,6 +13,7 @@ from robots.scale import level_steps, min_travel
 from training.context import TrainContext
 from training.novelty import sample_pairs
 from training.student import Student
+from training.transition import PredictionErrors
 
 
 @jax.jit
@@ -87,7 +88,9 @@ def run_levels(
     mean KL(teacher || student) over the observations; a `bc_coef` (0 on
     off-iterations) also adds `bc_coef` x that KL to every update. Under
     CENIE, `lane_pairs` = `novelty_pairs` state-action pairs per lane, an
-    equal share from every unroll."""
+    equal share from every unroll. Under TRACED, `lane_atpl` = each lane's
+    transition prediction loss: the transition model's mean error over the
+    lane's steps, each unroll's taken before the model's update on it."""
     env, cfg = ctx.env, ctx.cfg
     student = student or ctx.student
     ref = teacher.as_teacher() if teacher else None
@@ -104,6 +107,7 @@ def run_levels(
     updates: list[types.Metrics] = []
     unrolls = level_steps(cfg.robot, cfg.level_steps) // cfg.ppo.unroll_length
     pairs = [] if ctx.coverage is not None else None
+    errors = prediction_errors(ctx, student, n)
     for _ in range(unrolls):
         state, data = ctx.unroll(
             student.inference_params(),
@@ -124,6 +128,8 @@ def run_levels(
                     per_lane=math.ceil(cfg.mode.novelty_pairs / unrolls),
                 )
             )
+        if errors is not None:
+            errors.add(student.normalizer, data)
         if train:
             updates.append(
                 student.train_step(data, ctx.next_key(), loss_ref, bc_coef)
@@ -150,7 +156,24 @@ def run_levels(
     if pairs is not None:
         kept = jnp.concatenate(pairs, axis=1)
         out["lane_pairs"] = kept[:, : cfg.mode.novelty_pairs]
+    out.update(lane_atpl(errors, cfg.num_lanes))
     return out
+
+
+def prediction_errors(
+    ctx: TrainContext, student: Student, envs: int
+) -> PredictionErrors | None:
+    """TRACED's transition model over this iteration; it follows the
+    primary student only."""
+    if ctx.transition is None or student is not ctx.student:
+        return None
+    return PredictionErrors(ctx.transition, envs)
+
+
+def lane_atpl(
+    errors: PredictionErrors | None, lanes: int
+) -> dict[str, np.ndarray]:
+    return {} if errors is None else {"lane_atpl": errors.lanes(lanes)}
 
 
 def summarize_lanes(

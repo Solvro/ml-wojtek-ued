@@ -517,6 +517,43 @@ def test_accel_cenie_cpu_smoke(
 
 @pytest.mark.slow
 @pytest.mark.usefixtures("compile_cache")
+def test_traced_cpu_smoke(
+    compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    run = FakeRun()
+    monkeypatch.setattr(train_module.wandb, "init", lambda **_: run)
+    cfg = compose_cfg(
+        "train",
+        "mode=traced",
+        "name=t",
+        f"checkpoint_dir={tmp_path}",
+        # explore, then two replays: the second credits the first's levels
+        "mode.replay_prob=1",
+        *TINY,
+    )
+    train_module.train(cfg, "traced")
+    assert [row["replay"] for row in run.logs] == [0, 1, 1]
+    for row in run.logs:
+        assert not any(key.startswith("lane_") for key in row)
+        assert math.isfinite(row["atpl_mean"]) and row["atpl_mean"] > 0
+    assert "colearnability" not in run.logs[0]
+    assert all(math.isfinite(row["colearnability"]) for row in run.logs[1:])
+    trace = load_trace(tmp_path / "t.curriculum.npz")
+    assert trace.lane_atpl is not None
+    assert trace.lane_atpl.shape == trace.score.shape
+    np.testing.assert_allclose(
+        trace.lane_atpl.mean(axis=1),
+        [row["atpl_mean"] for row in run.logs],
+        rtol=1e-6,
+    )
+    # the level score: positive value loss plus 1.5 x ATPL (Eq. 4)
+    np.testing.assert_allclose(
+        trace.score, trace.regret + 1.5 * trace.lane_atpl, rtol=1e-6
+    )
+
+
+@pytest.mark.slow
+@pytest.mark.usefixtures("compile_cache")
 def test_controls_cpu_smoke(
     compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -704,6 +741,7 @@ def check_dirty_warnings(
         "terrain_cl",
         "accel_lp",
         "accel_cenie",
+        "traced",
         "paired",
         "paired_evo",
         "cl_scheduled",

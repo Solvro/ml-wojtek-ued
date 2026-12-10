@@ -26,6 +26,7 @@ from training.controls import (
 from training.novelty import Coverage
 from training.student import Student
 from training.terrain_cl import TerrainLanes
+from training.transition import TransitionModel
 from training.unroll import make_unroll
 
 
@@ -58,6 +59,7 @@ def check_config(cfg: TrainConfig) -> None:
         )
     check_controls(cfg)
     check_novelty(mode)
+    check_traced(mode)
 
 
 def check_novelty(mode: ModeConfig) -> None:
@@ -82,6 +84,36 @@ def check_novelty(mode: ModeConfig) -> None:
         raise ValueError(
             f"mode.novelty_window={mode.novelty_window} and "
             f"mode.novelty_pairs={mode.novelty_pairs} must be >= 1"
+        )
+
+
+def check_traced(mode: ModeConfig) -> None:
+    coefs = {
+        "mode.transition_coef": mode.transition_coef,
+        "mode.colearn_coef": mode.colearn_coef,
+    }
+    for name, value in coefs.items():
+        if value < 0:
+            raise ValueError(f"{name}={value} must be >= 0")
+    on = [f"{name}={value}" for name, value in coefs.items() if value]
+    if not on:
+        return
+    switches = " and ".join(on)
+    if mode.curriculum not in (Curriculum.accel, Curriculum.plr):
+        raise ValueError(
+            f"{switches} reweights the level buffer's positive value loss "
+            f"(TRACED); mode.curriculum={mode.curriculum} has no such score. "
+            "Use mode=traced, or the coefficients on accel or plr"
+        )
+    if mode.score != Score.pvl:
+        raise ValueError(
+            f"{switches} adds to the positive value loss (TRACED); "
+            f"mode.score={mode.score} replaces it. Use mode.score=pvl"
+        )
+    if mode.novelty_coef:
+        raise ValueError(
+            f"{switches} (TRACED) and mode.novelty_coef={mode.novelty_coef} "
+            "(CENIE) each redefine the replay ranking; run them separately"
         )
 
 
@@ -145,6 +177,10 @@ def build(
     adversary = None
     if cfg.mode.curriculum == Curriculum.paired:
         adversary = Adversary(cfg.mode, space.gen_shape, next_key())
+    transition = None
+    if cfg.mode.transition_coef:
+        obs_size = env.observation_size.actor
+        transition = TransitionModel(obs_size, env.action_size, next_key())
     _, dr_in_axes = env.sample_dr(jax.random.key(0), num_envs)
     reset = jax.jit(jax.vmap(env.reset, in_axes=(0, None, dr_in_axes, 0)))
     terrain = None
@@ -172,4 +208,5 @@ def build(
         terrain=terrain,
         control=control,
         coverage=coverage,
+        transition=transition,
     )

@@ -75,6 +75,7 @@ OPTIONS = {
         "accel_sfl",
         "accel_lp",
         "accel_cenie",
+        "traced",
         "plr",
         "sfl",
         "paired",
@@ -138,6 +139,7 @@ def test_train_defaults(compose_cfg: Compose) -> None:
         ("accel_sfl", Curriculum.accel, Mutation.grow, Score.learnability),
         ("accel_lp", Curriculum.accel, Mutation.local, Score.lp),
         ("accel_cenie", Curriculum.accel, Mutation.local, Score.pvl),
+        ("traced", Curriculum.accel, Mutation.local, Score.pvl),
         ("terrain_cl", Curriculum.terrain_cl, Mutation.local, Score.pvl),
         ("plr", Curriculum.plr, Mutation.local, Score.pvl),
         ("sfl", Curriculum.plr, Mutation.local, Score.learnability),
@@ -187,6 +189,14 @@ def test_only_accel_cenie_turns_novelty_on(compose_cfg: Compose) -> None:
         assert cfg.mode.novelty_coef == (0.5 if mode == "accel_cenie" else 0.0)
         assert (cfg.mode.novelty_window, cfg.mode.novelty_pairs) == (256, 64)
         assert cfg.mode.novelty_components == [6, 15]
+
+
+def test_only_traced_turns_its_terms_on(compose_cfg: Compose) -> None:
+    for mode in OPTIONS["mode"]:
+        cfg = compose_cfg("train", f"mode={mode}", "name=t")
+        # TRACED's BipedalWalker weights (Cho et al. 2026, Appendix O)
+        on = (1.5, 0.6) if mode == "traced" else (0.0, 0.0)
+        assert (cfg.mode.transition_coef, cfg.mode.colearn_coef) == on
 
 
 def test_student_entropy_default_is_brax_recipe(compose_cfg: Compose) -> None:

@@ -2,7 +2,7 @@
 
 Quadruped UED Benchmark: Unsupervised Environment Design (UED) for quadruped
 locomotion on procedural terrain. A brax-PPO student trains against a
-curriculum that generates, replays or edits heightfield levels. 15 curricula
+curriculum that generates, replays or edits heightfield levels. 16 curricula
 (`conf/mode/`) x 10 robots (`conf/robot/`), every level of an iteration on its
 own tile of one shared MJX heightfield. Commands to reproduce the paper:
 [README](../README.md#reproduce-the-paper).
@@ -43,6 +43,7 @@ flowchart LR
 | `accel_sfl` | `accel_grow` scored by learnability | ACCEL + SFL score |
 | `accel_lp` | `accel` scored by learning progress: signed change in mean episodic return since the level's previous visit | ACCEL + learning progress (LP-ACRL, Li et al. 2026) |
 | `accel_cenie` | `accel`, replay ranked half by positive value loss, half by novelty: how unlikely the level's state-action pairs are under a GMM of the student's recent ones | ACCEL-CENIE (Teoh et al. 2024) |
+| `traced` | `accel` scored by positive value loss + a learned transition model's prediction error on the level; replay also ranks by Co-Learnability: how much training on the previous replay's levels lowered the scores of the levels replayed next | TRACED (Cho et al. 2026) |
 | `paired` | learned level generator, protagonist + antagonist, PAIRED regret | PAIRED (Dennis et al. 2020) |
 | `paired_uni` | PAIRED + UniBC (protagonist distils the antagonist) | Mediratta et al. 2023 (Stabilizing UED with a Learned Adversary) |
 | `paired_bi` | PAIRED + BiBC (both directions) | Mediratta et al. 2023 |
@@ -65,7 +66,9 @@ feedback ([training.md](training.md#terrain-cl-controls)).
   learning progress (`accel_lp`); PAIRED regret (`paired*`). The `dr*`
   modes score nothing; `terrain_cl` moves lanes by success and travel.
   `accel_cenie` mixes a state-action novelty ranking into the positive
-  value loss's ([training.md](training.md#trainer)).
+  value loss's; `traced` adds the transition prediction loss to the
+  positive value loss and Co-Learnability to its ranking
+  ([training.md](training.md#trainer)).
 - Details and switches: [training.md](training.md#trainer), [PAIRED](training.md#paired).
 
 ## Robots
@@ -182,6 +185,7 @@ src/
     progress.py      learning progress scoring (accel_lp)
     novelty.py       CENIE state-action coverage and novelty (accel_cenie)
     gmm.py           diagonal GMM: k-means++, EM, silhouette selection
+    transition.py    TRACED transition model and prediction loss (traced)
     terrain_cl.py    Terrain-CL curriculum
     controls.py      Terrain-CL's controls: row rules, donor checks
     budget.py        env steps per iteration, iterations per run

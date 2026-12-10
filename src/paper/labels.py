@@ -27,6 +27,7 @@ METHODS = {
     "accel_sfl": "ACCEL-SFL",
     "accel_lp": "ACCEL-LP",
     "accel_cenie": "ACCEL-CENIE",
+    "traced": "TRACED",
     "paired": "PAIRED",
     "paired_uni": "PAIRED+UniBC",
     "paired_bi": "PAIRED+BiBC",

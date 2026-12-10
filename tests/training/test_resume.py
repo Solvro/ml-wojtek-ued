@@ -24,6 +24,7 @@ from training.restart import check_request, replaces_curriculum
 from training.state import Counters, TrainingState, save_state, state_schedule
 from training.summary import SummaryWindow
 from training.terrain_cl import TerrainLanes
+from training.transition import TransitionModel
 
 
 def test_training_state_defaults(compose_cfg: Callable[..., Any]) -> None:
@@ -266,6 +267,8 @@ def live_state(ctx: TrainContext) -> dict[str, Any]:
     values = {k: v for k, v in vars(ctx).items() if k not in rebuilt}
     for learner in ("student", "antagonist", "adversary"):
         values[learner] = values[learner].params.policy
+    # the transition model's predictor and optimizer state
+    values["transition"] = values["transition"].state()
     values["rng"] = ctx.rng.bit_generator.state
     for name, exempt in (
         ("next_key", set()),
@@ -308,6 +311,7 @@ def test_context_state_coverage(
             terrain=TerrainLanes(space, rng, 2),
             control=ControlLanes(cfg, space, rng, control_state),
             coverage=Coverage(cfg.mode),
+            transition=TransitionModel(3, 2, jax.random.key(seed)),
         )
         window = np.full((1, 2, 3), seed)
         gmm = GMM(*(jnp.full(2, seed + i) for i in range(3)))
@@ -361,6 +365,11 @@ def test_context_state_coverage(
         ("accel_cenie", "mode.novelty_window=8", True),
         ("accel_cenie", "mode.novelty_components=[2,4]", True),
         ("accel_cenie", "ppo.learning_rate=.001", False),
+        ("accel", "mode.transition_coef=1.5", True),
+        ("plr", "mode.colearn_coef=.6", True),
+        ("traced", "mode.colearn_coef=0", True),
+        ("traced", "ppo.learning_rate=.001", False),
+        ("terrain_cl", "mode.transition_coef=1.5", False),
     ],
 )
 def test_same_mode_curriculum_changes(
@@ -381,3 +390,14 @@ def test_a_parent_saved_before_cenie_ran_without_novelty(
     cenie = compose_cfg("train", "mode=accel_cenie", "name=child")
     assert not replaces_curriculum(parent, accel)
     assert replaces_curriculum(parent, cenie)
+
+
+def test_a_parent_saved_before_traced_ran_without_it(
+    compose_cfg: Callable[..., Any],
+) -> None:
+    parent = as_dict(compose_cfg("train", "mode=accel", "name=parent"))
+    del parent["mode"]["transition_coef"], parent["mode"]["colearn_coef"]
+    accel = compose_cfg("train", "mode=accel", "name=child")
+    traced = compose_cfg("train", "mode=traced", "name=child")
+    assert not replaces_curriculum(parent, accel)
+    assert replaces_curriculum(parent, traced)

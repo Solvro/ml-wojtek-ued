@@ -15,6 +15,7 @@ from training.controls import ControlLanes
 from training.novelty import Coverage
 from training.student import Student
 from training.terrain_cl import TerrainLanes
+from training.transition import TransitionModel
 from training.unroll import Unroll
 
 
@@ -75,3 +76,5 @@ class TrainContext:
     control: ControlLanes | None
     # CENIE's state-action coverage, None unless mode.novelty_coef > 0
     coverage: Coverage | None
+    # TRACED's transition model, None unless mode.transition_coef > 0
+    transition: TransitionModel | None
