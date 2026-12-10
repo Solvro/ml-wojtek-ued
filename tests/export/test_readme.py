@@ -41,6 +41,7 @@ OBS_DIMS = {
     "anymal_c": 48,
     "a1": 48,
     "b2": 48,
+    "a2": 48,
     "spot": 81,
     "barkour": 465,
 }
@@ -113,6 +114,18 @@ def test_joint_tables_are_complete_and_ordered(
     if robot == Robot.lite3:
         assert [j.kd for j in contract.joints] == [2.5] * 12
         assert [j.torque_limit for j in contract.joints] == [24, 24, 36] * 4
+        assert [j.action_scale for j in contract.joints] == [0.5] * 12
+    if robot == Robot.a2:
+        assert names == [
+            f"{leg}_{axis}"
+            for leg in ("FL", "RL", "FR", "RR")
+            for axis in ("hip", "thigh", "calf")
+        ]
+        assert [j.kp for j in contract.joints] == [100, 100, 150] * 4
+        assert [j.kd for j in contract.joints] == pytest.approx(
+            [4.2, 4.2, 7] * 4
+        )
+        assert [j.torque_limit for j in contract.joints] == [120, 120, 180] * 4
         assert [j.action_scale for j in contract.joints] == [0.5] * 12
     unitree = {
         Robot.a1: (("FR", "FL", "RR", "RL"), 35, 0.51, [33.5] * 12),

@@ -24,6 +24,7 @@ class Robot(StrEnum):
     lite3 = "lite3"
     anymal_c = "anymal_c"
     a1 = "a1"
+    a2 = "a2"
     b2 = "b2"
 
 

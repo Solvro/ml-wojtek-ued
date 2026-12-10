@@ -39,3 +39,4 @@ uv run --no-sync python -c "from mujoco_playground._src.mjx_env import \
 ensure_menagerie_exists; ensure_menagerie_exists()"
 bash "$SRC/robots/fetch_lite3.sh"
 bash "$SRC/robots/fetch_b2.sh"
+bash "$SRC/robots/fetch_unitree.sh" a2

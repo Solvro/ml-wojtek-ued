@@ -88,6 +88,11 @@ fetch-lite3:
 fetch-b2:
     bash src/robots/fetch_b2.sh
 
+# Fetch Unitree's pinned A2 model and meshes
+[group('build')]
+fetch-a2:
+    bash src/robots/fetch_unitree.sh a2
+
 # --- training ---
 
 # Train with brax_ued.py; args are Hydra overrides of conf/train.yaml (e.g. `just train mode=accel name=my_run`)

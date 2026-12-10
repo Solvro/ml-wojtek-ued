@@ -62,6 +62,7 @@ python src/scripts/brax_ued.py --cfg job mode=dr name=x   # print the composed c
 | `spot` | `spot` — Spot |
 | `go2` | `go2` — Unitree Go2 (Go1's env on the Go2 model) |
 | `lite3` | Deep Robotics Lite3 (Go1 joystick) |
+| `a2` | Unitree A2 (Go1 joystick) |
 | `b2` | Unitree B2 (Go1 joystick) |
 | `a1` | Unitree A1 (Go1 joystick) |
 | `anymal_c` | ANYbotics ANYmal C (Go1 joystick) |
@@ -78,6 +79,10 @@ The four overrides default to `null` in the schema (the one exception to
 `MISSING`), so `conf/robot/<option>.yaml` sets only `name`. They apply to the
 Playground robots only (Wojtek refuses them); per-robot values and what
 reads them: [robots.md](robots.md#overrides-gains-and-scale).
+A scalar `robot.kp`, `robot.kd` or `robot.damping` override sets all twelve
+joints, replacing the per-joint defaults on A2 and, for `kd`, on ANYmal C.
+The checkpoint record stores uniform gains and damping as scalars and
+per-joint values as lists in actuator order.
 
 | robot | `kp` | `kd` | `damping` | `SCALE` | success threshold (m) | steps per level |
 |---|---|---|---|---|---|---|
@@ -85,6 +90,7 @@ reads them: [robots.md](robots.md#overrides-gains-and-scale).
 | go1 | 35 | 0 | 0.5 | 2.5 | 2.5 | 300 |
 | go2 | 100 | 0.707 | 2.828 | 2.7 | 2.7 | 300 |
 | lite3 | 100 | 2.5 | 0 | 3.4 | 3.4 | 420 |
+| a2 | 100 / 100 / 150 | 4 / 4 / 6 | 0.2 / 0.2 / 1 | 3.2 | 3.2 | 360 |
 | b2 | 400 | 8 | 1 | 4.8 | 4.8 | 600 |
 | a1 | 35 | 0.5 | 0.01 | 2.4 | 2.4 | 300 |
 | anymal_c | 200 | 15 / 15 / 4 | 0 | 5.5 | 5.5 | 660 |
@@ -369,7 +375,7 @@ data layout), `level_space` (always `param`), `alphas` and `tags`;
 
 | field | default | meaning |
 |---|---|---|
-| `prefixes.<robot>` (`wojtek`, `go1`, `barkour`, `spot`, `go2`, `lite3`, `anymal_c`, `a1`, `b2`) | `ued_<robot>` (`null` for A1, B2, Lite3 and ANYmal C) | run-name prefix per robot; a robot set to `null` is skipped |
+| `prefixes.<robot>` (`wojtek`, `go1`, `barkour`, `spot`, `go2`, `lite3`, `anymal_c`, `a1`, `b2`, `a2`) | `ued_<robot>` (`null` for A1, A2, B2, Lite3 and ANYmal C) | run-name prefix per robot; a robot set to `null` is skipped |
 | `eval_dir` | `null` | tables: dir of `eval_brax.py` outputs (required unless `dump_wandb`) |
 | `train_summaries` | `null` | tables: JSON from `dump_wandb`, for `compute.tex` |
 | `dump_wandb` | `null` | tables: write training summaries JSON, exit |

@@ -81,6 +81,8 @@ and reads the four visual meshes locally. The model is pinned to
 `d87167d022441480821c5b952781b51ff7521b4c`.
 [Deep Robotics model and BSD-3-Clause licence](https://github.com/DeepRoboticsLab/deep_robotics_model/blob/d87167d022441480821c5b952781b51ff7521b4c/LICENSE.txt).
 
+For `robot=a2`, run `just fetch-a2`. It adds the pinned A2 MJCF and the robot STLs to the same sparse checkout as the B2. Either fetch command can run first.
+
 For `robot=b2`, run `just fetch-b2`. It checks out `unitree_robots/b2/`
 and Unitree's BSD-3-Clause licence under the gitignored
 `assets/unitree_mujoco/`. The environment reads the original MJCF and

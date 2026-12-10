@@ -1,4 +1,5 @@
 from robots.a1 import A1Terrain
+from robots.a2 import A2Terrain
 from robots.anymal_c import AnymalCTerrain
 from robots.b2 import B2Terrain
 from robots.barkour import BarkourTerrain
@@ -17,5 +18,6 @@ TERRAIN_ROBOTS: dict[str, type[TerrainRobot]] = {
     "lite3": Lite3Terrain,
     "anymal_c": AnymalCTerrain,
     "a1": A1Terrain,
+    "a2": A2Terrain,
     "b2": B2Terrain,
 }

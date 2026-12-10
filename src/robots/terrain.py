@@ -105,7 +105,8 @@ class TerrainRobot(abc.ABC):
     """Mixin over a Playground joystick env; put it first in the bases."""
 
     SCALE: ClassVar[float]  # standing trunk height / WOJTEK_HEIGHT
-    STANDING_HEIGHT: ClassVar[float]  # m, trunk above flat ground, settled
+    # Trunk height (m) in the six-second zero-action test on flat ground.
+    STANDING_HEIGHT: ClassVar[float]
     # control steps per Wojtek `level_steps` step (`robots.scale.level_steps`)
     EPISODE_SCALE: ClassVar[float] = 1.0
     # (feet-only, full-collision) robot XML names for sim2sim's
