@@ -9,7 +9,7 @@ from config.schema import Score
 from hfield.level_space import PARAMS
 from training import curricula
 from training.buffer import LevelBuffer
-from training.build import mode_doraemon, train_space
+from training.build import mode_doraemon, mode_path, train_space
 from training.ncc import Ascent
 from training.state import mode_buffer
 
@@ -301,3 +301,154 @@ def test_doraemon_iteration_needs_its_teacher(compose_cfg: Compose) -> None:
     assert ctx.doraemon is None
     with pytest.raises(ValueError, match="mode.curriculum=doraemon"):
         curricula.doraemon_iteration(ctx)
+
+
+def path_ctx(compose_cfg: Compose, *overrides: str) -> Any:
+    cfg = compose_cfg(
+        "train",
+        "mode=path",
+        "name=t",
+        "num_lanes=4",
+        "mode.path_fifo=6",
+        "mode.buffer_size=8",
+        *overrides,
+    )
+    space = train_space(cfg)
+    return SimpleNamespace(
+        cfg=cfg,
+        rng=np.random.default_rng(0),
+        space=space,
+        path=mode_path(cfg, space.shape),
+        children=np.zeros((0, *space.shape)),
+        child_parent_ids=np.empty(0, dtype=np.int64),
+    )
+
+
+def tracking(
+    tracked: list[float], runs: list[tuple[np.ndarray, bool]]
+) -> Callable[..., dict[str, Any]]:
+    def run(_: Any, levels: np.ndarray, train: bool) -> dict[str, Any]:
+        runs.append((levels.copy(), train))
+        n = len(levels)
+        return {
+            "score": np.full(n, 0.5),
+            "lane_episode_return": np.arange(n, dtype=float),
+            "lane_roughness": np.zeros(n),
+            "levels": levels,
+            "lane_tracked": np.array(tracked),
+        }
+
+    return run
+
+
+def test_path_fills_its_heads_then_grows_paths_from_mastered_ones(
+    compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx = path_ctx(compose_cfg)
+    buffer = mode_buffer(ctx.cfg)
+    runs: list[tuple[np.ndarray, bool]] = []
+    monkeypatch.setattr(curricula, "run_levels", tracking([1, 0, 0, 0], runs))
+    fill = curricula.run_iteration(ctx, buffer, 0)
+    assert fill["replay"] == 0 and not runs[0][1] and fill["path_stage"] == 1
+    np.testing.assert_array_equal(fill["lane_parent_id"], [-1] * 4)
+    np.testing.assert_array_equal(fill["lane_origin"], [0] * 4)
+    curricula.run_iteration(ctx, buffer, 1)
+    heads = ctx.path
+    # 8 sources ran; the oldest 2 left the 6-head FIFO
+    np.testing.assert_array_equal(heads.level_ids, np.arange(2, 8))
+    np.testing.assert_array_equal(heads.last_return, [2, 3, 0, 1, 2, 3])
+
+    out = curricula.run_iteration(ctx, buffer, 2)
+    levels, train = runs[2]
+    assert train and out["replay"] == 1 and out["path_stage"] == 1
+    assert (out["path_mastered"], out["path_stuck"]) == (1, 0)
+    np.testing.assert_array_equal(out["lane_origin"], [1] * 4)
+    # lane 0's head was mastered: its forward child took its place at the
+    # tail, one edit deeper on its path
+    parent = out["lane_level_id"][0]
+    assert parent not in heads.level_ids and heads.level_ids[-1] == 8
+    assert heads.parent_ids[-1] == parent and heads.depth[-1] == 1
+    child = heads.levels[-1]
+    assert 0 < np.count_nonzero(child != levels[0]) <= 3
+    assert child[-1] == levels[0][-1]
+    np.testing.assert_array_equal(heads.visits[:-1].sum(), 3)
+    assert len(heads) == 6 and len(buffer) == 0
+    assert out["path_heads"] == 6 and out["path_depth_max"] == 1
+
+
+def test_path_replaces_a_head_stuck_for_its_patience(
+    compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx = path_ctx(compose_cfg, "mode.path_fifo=4", "mode.path_patience=2")
+    buffer = mode_buffer(ctx.cfg)
+    monkeypatch.setattr(curricula, "run_levels", tracking([0] * 4, []))
+    curricula.run_iteration(ctx, buffer, 0)
+    assert curricula.run_iteration(ctx, buffer, 1)["path_stuck"] == 0
+    second = curricula.run_iteration(ctx, buffer, 2)
+    # every head was replayed twice unmastered: four fresh sources
+    assert second["path_stuck"] == 4
+    np.testing.assert_array_equal(np.sort(ctx.path.level_ids), np.arange(4, 8))
+    assert (ctx.path.parent_ids == -1).all() and (ctx.path.visits == 0).all()
+
+
+def test_path_moves_its_heads_to_the_buffer_then_edits_mastered_ones(
+    compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 10 iterations of 4 x 32 x 300 steps: stage 2 from the second
+    ctx = path_ctx(
+        compose_cfg,
+        "num_timesteps=384000",
+        "mode.path_switch=0.1",
+        "mode.path_fifo=4",
+        "mode.replay_prob=1",
+    )
+    buffer = mode_buffer(ctx.cfg)
+    assert (buffer.temperature, buffer.staleness) == (0.1, 0.5)
+    monkeypatch.setattr(curricula, "run_levels", tracking([0, 1, 1, 0], []))
+    fill = curricula.run_iteration(ctx, buffer, 0)
+    heads = ctx.path.levels.copy()
+    monkeypatch.setattr(buffer, "sample", lambda *_: np.arange(4))
+    out = curricula.run_iteration(ctx, buffer, 1)
+    assert out["path_stage"] == 2 and out["replay"] == 1 and not len(ctx.path)
+    # the heads joined the buffer under their IDs, then were replayed
+    np.testing.assert_array_equal(buffer.level_ids, fill["lane_level_id"])
+    np.testing.assert_array_equal(np.stack(buffer.levels), heads)
+    assert (buffer.parent_ids == -1).all() and (buffer.last_seen == 1).all()
+    # lanes 1 and 2 mastered; a quarter of 4 lanes is one base, the easier
+    # by return minus PVL: lane 2, four forward children of it
+    np.testing.assert_array_equal(
+        ctx.child_parent_ids, [fill["lane_level_id"][2]] * 4
+    )
+    assert len(ctx.children) == 4
+    assert all(child[-1] == heads[2][-1] for child in ctx.children)
+
+    ctx.cfg.mode.replay_prob = 0.0
+    explore = curricula.run_iteration(ctx, buffer, 2)
+    assert explore["replay"] == 0 and explore["path_stage"] == 2
+    np.testing.assert_array_equal(explore["lane_origin"], [2] * 4)
+    assert len(buffer) == 8
+
+    # a replay without a mastered lane queues nothing: fresh levels next
+    ctx.cfg.mode.replay_prob = 1.0
+    monkeypatch.setattr(curricula, "run_levels", tracking([0] * 4, []))
+    curricula.run_iteration(ctx, buffer, 3)
+    assert not len(ctx.children) and not len(ctx.child_parent_ids)
+    ctx.cfg.mode.replay_prob = 0.0
+    fresh = curricula.run_iteration(ctx, buffer, 4)
+    np.testing.assert_array_equal(fresh["lane_origin"], [0] * 4)
+    np.testing.assert_array_equal(fresh["lane_parent_id"], [-1] * 4)
+
+
+def test_path_iteration_needs_its_heads(compose_cfg: Compose) -> None:
+    ctx: Any = SimpleNamespace(cfg=compose_cfg("train", "mode=accel", "name=t"))
+    ctx.path = mode_path(ctx.cfg, (9,))
+    assert ctx.path is None
+    with pytest.raises(ValueError, match="mode.curriculum=path"):
+        curricula.path_iteration(ctx, LevelBuffer(1), 0)
+
+
+def test_forward_edits_need_the_param_space(compose_cfg: Compose) -> None:
+    cfg = compose_cfg("train", "mode=path", "name=t", "level_space=grid")
+    ctx: Any = SimpleNamespace(cfg=cfg, space=train_space(cfg))
+    with pytest.raises(TypeError, match="level_space=param"):
+        curricula.forward(ctx, np.zeros(ctx.space.shape))

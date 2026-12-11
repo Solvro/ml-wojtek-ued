@@ -1,0 +1,6 @@
+curriculum: path
+# PATH's BipedalWalker buffer (Liu & Chen 2026, train_scripts/path_example.sh)
+replay_prob: 0.9
+buffer_size: 1000
+replay_temperature: 0.1
+replay_staleness: 0.5

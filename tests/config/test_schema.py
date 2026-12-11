@@ -80,6 +80,7 @@ OPTIONS = {
         "sfl",
         "ncc",
         "doraemon",
+        "path",
         "paired",
         "paired_uni",
         "paired_bi",
@@ -147,6 +148,7 @@ def test_train_defaults(compose_cfg: Compose) -> None:
         ("sfl", Curriculum.plr, Mutation.local, Score.learnability),
         ("ncc", Curriculum.plr, Mutation.local, Score.learnability),
         ("doraemon", Curriculum.doraemon, Mutation.local, Score.pvl),
+        ("path", Curriculum.path, Mutation.local, Score.pvl),
         ("paired", Curriculum.paired, Mutation.local, Score.pvl),
     ],
 )
@@ -162,7 +164,8 @@ def test_mode_sets_its_curriculum_switches(
     assert cfg.mode.mutation == mutation
     assert cfg.mode.score == score
     assert cfg.mode.generator_scale == 0.1
-    assert cfg.mode.buffer_size == 4000
+    # PATH keeps its authors' buffer (test_path_defaults_are_the_authors)
+    assert cfg.mode.buffer_size == (1000 if mode == "path" else 4000)
 
 
 @pytest.mark.parametrize(
@@ -219,6 +222,27 @@ def test_doraemon_defaults_are_the_authors(compose_cfg: Compose) -> None:
         assert cfg.mode.doraemon_success == 0.5
         assert cfg.mode.doraemon_init == 100.0
         assert cfg.mode.doraemon_kl_bound == 0.005
+
+
+def test_path_defaults_are_the_authors(compose_cfg: Compose) -> None:
+    for mode in OPTIONS["mode"]:
+        cfg = compose_cfg("train", f"mode={mode}", "name=t")
+        # Liu & Chen 2026, BipedalWalker: patience 20, 3 edits, a 960-level
+        # stage-1 buffer, the switch at 8k of 20k PPO updates
+        assert cfg.mode.path_mastery == 0.5
+        assert cfg.mode.path_patience == 20
+        assert cfg.mode.path_switch == 0.4
+        assert cfg.mode.path_fifo == 960
+        assert cfg.mode.path_edits == 3
+        # their ACCEL settings; the other buffered modes keep 0.3 / 0.3
+        replay = (
+            (cfg.mode.replay_prob, cfg.mode.buffer_size),
+            (cfg.mode.replay_temperature, cfg.mode.replay_staleness),
+        )
+        if mode == "path":
+            assert replay == ((0.9, 1000), (0.1, 0.5))
+        else:
+            assert replay[1] == (0.3, 0.3)
 
 
 def test_student_entropy_default_is_brax_recipe(compose_cfg: Compose) -> None:

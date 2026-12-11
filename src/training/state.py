@@ -19,6 +19,7 @@ from training.context import Streams, TrainContext
 from training.controls import ControlState, DonorReference
 from training.ncc import Ascent
 from training.novelty import CoverageState
+from training.path import PathHeads
 from training.restart import check_request
 from training.student import StudentState
 from training.summary import SummaryWindow
@@ -46,6 +47,8 @@ def mode_buffer(cfg: TrainConfig) -> LevelBuffer:
     )
     return LevelBuffer(
         mode.buffer_size,
+        temperature=mode.replay_temperature,
+        staleness=mode.replay_staleness,
         novelty_coef=mode.novelty_coef,
         colearn_coef=mode.colearn_coef,
         teacher=teacher,
@@ -87,6 +90,8 @@ class CurriculumState:
     # DORAEMON's Beta and whether its success rate reached the bound once;
     # None also in a state saved before DORAEMON
     doraemon: tuple[np.ndarray, np.ndarray, bool] | None = None
+    # PATH's path heads; None also in a state saved before PATH
+    path: PathHeads | None = None
 
     @classmethod
     def capture(
@@ -102,6 +107,7 @@ class CurriculumState:
             ctx.coverage.state() if ctx.coverage else None,
             ctx.transition.state() if ctx.transition else None,
             ctx.doraemon.state() if ctx.doraemon else None,
+            ctx.path,
         )
 
     def restore(self, ctx: TrainContext) -> None:
@@ -119,6 +125,8 @@ class CurriculumState:
             ctx.transition.restore(self.transition)
         if self.doraemon is not None and ctx.doraemon is not None:
             ctx.doraemon.restore(self.doraemon)
+        if self.path is not None and ctx.path is not None:
+            ctx.path = self.path
 
 
 @dataclass

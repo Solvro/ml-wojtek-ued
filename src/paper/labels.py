@@ -30,6 +30,7 @@ METHODS = {
     "traced": "TRACED",
     "ncc": "NCC",
     "doraemon": "DORAEMON",
+    "path": "PATH",
     "paired": "PAIRED",
     "paired_uni": "PAIRED+UniBC",
     "paired_bi": "PAIRED+BiBC",

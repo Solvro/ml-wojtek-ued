@@ -21,6 +21,7 @@ from training.controls import ControlLanes, ControlState, DonorReference
 from training.doraemon import Doraemon
 from training.gmm import GMM
 from training.novelty import Coverage
+from training.path import PathHeads
 from training.restart import check_request, replaces_curriculum
 from training.state import Counters, TrainingState, save_state, state_schedule
 from training.summary import SummaryWindow
@@ -277,6 +278,7 @@ def live_state(ctx: TrainContext) -> dict[str, Any]:
         ("control", {"space", "columns", "replayed", "replay", "rule"}),
         ("coverage", {"window", "k_min", "k_max"}),
         ("doraemon", {"low", "high", "kl_bound", "success"}),
+        ("path", {"capacity"}),
     ):
         owner = values.pop(name)
         for key in vars(owner).keys() - exempt:
@@ -315,9 +317,14 @@ def test_context_state_coverage(
             coverage=Coverage(cfg.mode),
             transition=TransitionModel(3, 2, jax.random.key(seed)),
             doraemon=Doraemon(100.0, 0.005, 0.5),
+            path=PathHeads(4, space.shape),
         )
         teacher = args["doraemon"]
         teacher.restore((teacher.a + seed, teacher.b + seed, seed == 1))
+        ids = np.arange(2, dtype=np.int64) + 10 * seed
+        levels = np.full((2, *space.shape), seed / 10)
+        args["path"].push(levels, ids, ids - 1, ids % 3, ids / 7)
+        args["path"].visits += seed
         window = np.full((1, 2, 3), seed)
         gmm = GMM(*(jnp.full(2, seed + i) for i in range(3)))
         args["coverage"].restore((window, gmm, seed, seed / 10))
@@ -389,6 +396,21 @@ def test_context_state_coverage(
         ("doraemon", "ppo.learning_rate=.001", False),
         # other curricula do not read its settings
         ("dr", "mode.doraemon_kl_bound=.01", False),
+        ("accel", "mode.replay_staleness=.5", True),
+        ("plr", "mode.replay_temperature=.1", True),
+        ("terrain_cl", "mode.replay_temperature=.1", False),
+        ("path", "mode.path_switch=.5", True),
+        ("path", "mode.path_patience=10", True),
+        ("path", "mode.path_mastery=.6", True),
+        ("path", "mode.path_fifo=1000", True),
+        ("path", "mode.path_edits=2", True),
+        ("path", "mode.replay_temperature=.3", True),
+        ("path", "mode.generator_scale=.2", True),
+        ("path", "level_space.edit_scale=.2", True),
+        # its edit count is mode.path_edits
+        ("path", "level_space.n_edits=8", False),
+        ("path", "ppo.learning_rate=.001", False),
+        ("accel", "mode.path_switch=.5", False),
     ],
 )
 def test_same_mode_curriculum_changes(
@@ -432,3 +454,16 @@ def test_a_parent_saved_before_ncc_ran_without_it(
     ncc = compose_cfg("train", "mode=ncc", "name=child")
     assert not replaces_curriculum(parent, sfl)
     assert replaces_curriculum(parent, ncc)
+
+
+def test_a_parent_saved_before_the_replay_settings_replayed_at_0_3(
+    compose_cfg: Callable[..., Any],
+) -> None:
+    parent = as_dict(compose_cfg("train", "mode=accel", "name=parent"))
+    del parent["mode"]["replay_temperature"], parent["mode"]["replay_staleness"]
+    accel = compose_cfg("train", "mode=accel", "name=child")
+    stale = compose_cfg(
+        "train", "mode=accel", "name=child", "mode.replay_staleness=.5"
+    )
+    assert not replaces_curriculum(parent, accel)
+    assert replaces_curriculum(parent, stale)

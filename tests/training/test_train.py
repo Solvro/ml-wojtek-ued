@@ -63,6 +63,9 @@ def compile_cache(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
 # DORAEMON on the tiny runs: a tracking-success bound the untrained student
 # meets, so the Beta moves from the first iteration on
 DORAEMON_MOVES = ("mode.doraemon_success=0.01",)
+# PATH on the tiny runs: heads for one iteration's lanes, each stuck after
+# one replay, so a path head gives way within the run
+PATH_MOVES = ("mode.path_fifo=2", "mode.path_patience=1")
 
 
 # wall-clock columns, the only ones that differ between identical runs
@@ -620,6 +623,39 @@ def test_doraemon_cpu_smoke(
 
 @pytest.mark.slow
 @pytest.mark.usefixtures("compile_cache")
+def test_path_cpu_smoke(
+    compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    run = FakeRun()
+    monkeypatch.setattr(train_module.wandb, "init", lambda **_: run)
+    cfg = compose_cfg(
+        "train",
+        "mode=path",
+        "name=t",
+        f"checkpoint_dir={tmp_path}",
+        *TINY,
+        *PATH_MOVES,
+        # 3 iterations of 640 steps: fill, a stage-1 replay, stage 2
+        "mode.path_switch=0.7",
+    )
+    train_module.train(cfg, "path")
+    assert [row["replay"] for row in run.logs][:2] == [0, 1]
+    assert [row["path_stage"] for row in run.logs] == [1, 1, 2]
+    for row in run.logs[:2]:
+        assert row["path_heads"] == 2 and "path_depth_mean" in row
+    assert "path_stuck" in run.logs[1] and "path_heads" not in run.logs[2]
+    assert not any(key.startswith("lane_") for row in run.logs for key in row)
+    trace = load_trace(tmp_path / "t.curriculum.npz")
+    assert trace.path_stage is not None and trace.lane_tracked is not None
+    np.testing.assert_array_equal(trace.path_stage, [1, 1, 2])
+    assert trace.lane_tracked.shape == (3, 2)
+    assert trace.lane_level_id is not None and trace.lane_parent_id is not None
+    # the stage-1 replay ran both heads the fill made
+    assert set(trace.lane_level_id[1]) == set(trace.lane_level_id[0])
+
+
+@pytest.mark.slow
+@pytest.mark.usefixtures("compile_cache")
 def test_controls_cpu_smoke(
     compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -810,6 +846,7 @@ def check_dirty_warnings(
         "traced",
         "ncc",
         "doraemon",
+        "path",
         "paired",
         "paired_evo",
         "cl_scheduled",
@@ -845,6 +882,7 @@ def test_full_state_continues_cpu_training(
             else "state_fractions=[0.5]",
             *((CENIE_WINDOW,) if mode == "accel_cenie" else ()),
             *(DORAEMON_MOVES if mode == "doraemon" else ()),
+            *(PATH_MOVES if mode == "path" else ()),
             *overrides,
         )
         run = FakeRun()

@@ -93,6 +93,12 @@ class LevelBuffer:
         state.setdefault("y_powers", (1.0, 1.0))
         self.__dict__.update(state)
 
+    def new_ids(self, n: int) -> np.ndarray:
+        """`n` run-unique level IDs, never handed out before."""
+        ids = np.arange(self.next_id, self.next_id + n, dtype=np.int64)
+        self.next_id += n
+        return ids
+
     def add(
         self,
         levels: np.ndarray,
@@ -103,12 +109,12 @@ class LevelBuffer:
         parent_ids: np.ndarray | None = None,
         *,
         novelty: np.ndarray | None = None,
+        ids: np.ndarray | None = None,
     ) -> np.ndarray:
-        """Return the new levels' run-unique IDs, including any evicted."""
-        ids = np.arange(
-            self.next_id, self.next_id + len(levels), dtype=np.int64
-        )
-        self.next_id += len(levels)
+        """Return the new levels' run-unique IDs, including any evicted:
+        `ids` when given (from `new_ids`), else fresh ones."""
+        if ids is None:
+            ids = self.new_ids(len(levels))
         if parent_ids is None:
             parent_ids = np.full_like(ids, -1)
         if novelty is None:

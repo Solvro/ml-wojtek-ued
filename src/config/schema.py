@@ -45,6 +45,8 @@ class Curriculum(StrEnum):
     paired_evo = "paired_evo"
     # DORAEMON's Beta over the param genome (training/doraemon.py)
     doraemon = "doraemon"
+    # PATH's difficulty paths, then ACCEL on their levels (training/path.py)
+    path = "path"
     # diagnostic controls of terrain_cl (training/controls.py)
     cl_yoked = "cl_yoked"
     cl_matched = "cl_matched"
@@ -54,8 +56,13 @@ class Curriculum(StrEnum):
 
 # curricula that train a protagonist and an antagonist
 PAIRED = (Curriculum.paired, Curriculum.paired_evo)
-# curricula on ACCEL's level buffer (`accel_iteration`)
-BUFFERED = (Curriculum.accel, Curriculum.plr, Curriculum.paired_evo)
+# curricula on ACCEL's level buffer (`accel_iteration`; PATH's stage 2)
+BUFFERED = (
+    Curriculum.accel,
+    Curriculum.plr,
+    Curriculum.paired_evo,
+    Curriculum.path,
+)
 
 
 class Mutation(StrEnum):
@@ -115,6 +122,9 @@ class ModeConfig:
     curriculum: Curriculum = MISSING
     replay_prob: float = MISSING
     buffer_size: int = MISSING
+    # the level buffer's rank temperature and staleness weight
+    replay_temperature: float = MISSING
+    replay_staleness: float = MISSING
     generator_scale: float = MISSING
     mutation: Mutation = MISSING
     grow_max: float = MISSING
@@ -151,6 +161,14 @@ class ModeConfig:
     doraemon_init: float = MISSING
     doraemon_kl_bound: float = MISSING
     doraemon_success: float = MISSING
+    # PATH: the `lane_tracked` at which a level counts as mastered, the
+    # replays a stage-1 level gets to reach it, the budget fraction stage 1
+    # runs, stage 1's FIFO capacity and the forward edits of a child
+    path_mastery: float = MISSING
+    path_patience: int = MISSING
+    path_switch: float = MISSING
+    path_fifo: int = MISSING
+    path_edits: int = MISSING
 
 
 @dataclass
