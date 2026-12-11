@@ -32,7 +32,7 @@ from training.state import (
     state_schedule,
 )
 from training.summary import SummaryWindow, TrainingSummary, write_summary
-from training.trace import TraceRecorder, trace_path
+from training.trace import DORAEMON_BETA, TraceRecorder, trace_path
 
 EVAL_SEED = 1234
 
@@ -55,9 +55,12 @@ def iteration_log(
     regret = np.asarray(out.pop("regret"))
     out["level_roughness_m"] = float(np.mean(out.pop("lane_roughness")))
     out.update(level_composition(ctx.space, out.pop("levels")))
-    # per-lane arrays stay out of the row (the curriculum trace keeps them)
+    # per-lane arrays and DORAEMON's Beta stay out of the row (the
+    # curriculum trace keeps them)
     for key in [k for k in out if k.startswith("lane_")] + ["score"]:
         out.pop(key)
+    for key in DORAEMON_BETA:
+        out.pop(key, None)
     scores = buffer.scores
     return {
         **out,

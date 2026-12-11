@@ -6,8 +6,10 @@ import numpy as np
 import pytest
 
 from config.schema import Score
+from hfield.level_space import PARAMS
 from training import curricula
 from training.buffer import LevelBuffer
+from training.build import mode_doraemon, train_space
 from training.ncc import Ascent
 from training.state import mode_buffer
 
@@ -254,3 +256,48 @@ def test_without_ncc_the_buffer_has_no_teacher(
     monkeypatch.setattr(curricula, "run_levels", scored_by_level)
     out = curricula.accel_iteration(ctx, buffer, 0)
     assert not [key for key in out if "ncc" in key]
+
+
+def test_doraemon_trains_on_its_beta_then_updates_it(
+    compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg = compose_cfg("train", "mode=doraemon", "name=t", "num_lanes=64")
+    teacher = mode_doraemon(cfg.mode)
+    assert teacher is not None
+    ctx: Any = SimpleNamespace(
+        cfg=cfg,
+        rng=np.random.default_rng(0),
+        space=train_space(cfg),
+        doraemon=teacher,
+    )
+    runs = []
+
+    def run(_: Any, levels: np.ndarray, train: bool) -> dict[str, Any]:
+        runs.append((levels, train))
+        # it steps on command tracking, not on the fixed-threshold success
+        n = len(levels)
+        return {"lane_success": np.zeros(n), "lane_tracked": np.ones(n)}
+
+    monkeypatch.setattr(curricula, "run_levels", run)
+    a, b, _ = teacher.state()
+    out = curricula.run_iteration(ctx, LevelBuffer(1), 0)
+    ((levels, train),) = runs
+    assert train and out["replay"] == 1
+    # the genomes are the Beta's draws, the noise seed a uniform draw after
+    rng = np.random.default_rng(0)
+    genomes = rng.beta(a, b, (64, len(PARAMS)))
+    np.testing.assert_array_equal(levels[:, : len(PARAMS)], genomes)
+    np.testing.assert_array_equal(levels[:, -1], rng.uniform(0, 1, 64))
+    # the trace gets the Beta they came from, then it takes its step
+    np.testing.assert_array_equal(out["doraemon_a"], a)
+    np.testing.assert_array_equal(out["doraemon_b"], b)
+    assert out["doraemon/update"] == 0 and teacher.reached
+    assert out["doraemon/entropy"] > -16.6 and not np.array_equal(teacher.a, a)
+
+
+def test_doraemon_iteration_needs_its_teacher(compose_cfg: Compose) -> None:
+    ctx: Any = SimpleNamespace(cfg=compose_cfg("train", "mode=dr", "name=t"))
+    ctx.doraemon = mode_doraemon(ctx.cfg.mode)
+    assert ctx.doraemon is None
+    with pytest.raises(ValueError, match="mode.curriculum=doraemon"):
+        curricula.doraemon_iteration(ctx)

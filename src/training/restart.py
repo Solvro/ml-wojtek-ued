@@ -106,6 +106,11 @@ def replaces_curriculum(parent: dict[str, Any], cfg: TrainConfig) -> bool:
                 "gen_entropy_coef",
             ),
             Curriculum.cl_scheduled: ("schedule_start", "schedule_end"),
+            Curriculum.doraemon: (
+                "doraemon_init",
+                "doraemon_kl_bound",
+                "doraemon_success",
+            ),
         }.get(curriculum, ())
     )
     if curriculum in DONOR:

@@ -18,6 +18,7 @@ from training.buffer import LevelBuffer
 from training.build import train_space
 from training.context import KeyStream, Streams, TrainContext
 from training.controls import ControlLanes, ControlState, DonorReference
+from training.doraemon import Doraemon
 from training.gmm import GMM
 from training.novelty import Coverage
 from training.restart import check_request, replaces_curriculum
@@ -275,6 +276,7 @@ def live_state(ctx: TrainContext) -> dict[str, Any]:
         ("terrain", {"space"}),
         ("control", {"space", "columns", "replayed", "replay", "rule"}),
         ("coverage", {"window", "k_min", "k_max"}),
+        ("doraemon", {"low", "high", "kl_bound", "success"}),
     ):
         owner = values.pop(name)
         for key in vars(owner).keys() - exempt:
@@ -312,7 +314,10 @@ def test_context_state_coverage(
             control=ControlLanes(cfg, space, rng, control_state),
             coverage=Coverage(cfg.mode),
             transition=TransitionModel(3, 2, jax.random.key(seed)),
+            doraemon=Doraemon(100.0, 0.005, 0.5),
         )
+        teacher = args["doraemon"]
+        teacher.restore((teacher.a + seed, teacher.b + seed, seed == 1))
         window = np.full((1, 2, 3), seed)
         gmm = GMM(*(jnp.full(2, seed + i) for i in range(3)))
         args["coverage"].restore((window, gmm, seed, seed / 10))
@@ -378,6 +383,12 @@ def test_context_state_coverage(
         # without the teacher its settings are unused
         ("sfl", "mode.ncc_entropy_coef=.1", False),
         ("terrain_cl", "mode.ncc_lr=.1", False),
+        ("doraemon", "mode.doraemon_kl_bound=.01", True),
+        ("doraemon", "mode.doraemon_success=.6", True),
+        ("doraemon", "mode.doraemon_init=50", True),
+        ("doraemon", "ppo.learning_rate=.001", False),
+        # other curricula do not read its settings
+        ("dr", "mode.doraemon_kl_bound=.01", False),
     ],
 )
 def test_same_mode_curriculum_changes(

@@ -13,6 +13,7 @@ from robots.scale import level_steps, min_travel
 from training.context import TrainContext
 from training.novelty import sample_pairs
 from training.student import Student
+from training.terrain_cl import DEMOTE_TRAVEL
 from training.transition import PredictionErrors
 
 
@@ -191,6 +192,14 @@ def summarize_lanes(
     # how far the commands asked to go (Terrain-CL demotion): travel is a
     # displacement too, so commanded turns shorten it as they shorten travel
     cmd_distance = jnp.linalg.norm(totals.cmd_displacement, axis=-1)
+    # DORAEMON's success: no fall and at least legged_gym's share of the
+    # commanded distance. The fixed threshold caps a perfect tracker on
+    # flat ground below 0.5 on most Playground robots (slow and turning
+    # commands never reach it)
+    tracked = np.asarray(
+        (totals.fell_any == 0) & (travel >= DEMOTE_TRAVEL * cmd_distance),
+        dtype=float,
+    )
     lane_regret = lane_regret / unrolls
     # SFL learnability: highest where the student sometimes succeeds
     learnability = lane_success * (1.0 - lane_success)
@@ -203,6 +212,7 @@ def summarize_lanes(
         # undiscounted return of each env's first episode on the level
         "lane_episode_return": lane_mean(totals.first_return, lanes),
         "lane_success": lane_success,
+        "lane_tracked": tracked.reshape(lanes, -1).mean(axis=1),
         "lane_fall_rate": lane_mean(totals.fell_any, lanes),
         "lane_travel": lane_mean(travel, lanes),
         "lane_cmd_distance": lane_mean(cmd_distance, lanes),

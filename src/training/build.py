@@ -6,6 +6,7 @@ from config.schema import (
     BUFFERED,
     PAIRED,
     Curriculum,
+    LevelSpaceKind,
     ModeConfig,
     Score,
     TrainConfig,
@@ -23,6 +24,7 @@ from training.controls import (
     DonorReference,
     check_controls,
 )
+from training.doraemon import Doraemon
 from training.novelty import Coverage
 from training.student import Student
 from training.terrain_cl import TerrainLanes
@@ -61,6 +63,7 @@ def check_config(cfg: TrainConfig) -> None:
     check_novelty(mode)
     check_traced(mode)
     check_ncc(mode)
+    check_doraemon(cfg)
 
 
 def check_novelty(mode: ModeConfig) -> None:
@@ -149,6 +152,36 @@ def check_ncc(mode: ModeConfig) -> None:
                 f"mode.ncc_lr={mode.ncc_lr} (NCC) replaces the replay "
                 f"distribution {name}={value} reweights; run them separately"
             )
+
+
+def check_doraemon(cfg: TrainConfig) -> None:
+    mode = cfg.mode
+    if mode.curriculum != Curriculum.doraemon:
+        return
+    if cfg.level_space.kind != LevelSpaceKind.param:
+        raise ValueError(
+            "mode=doraemon randomizes the param space's terrain parameters; "
+            f"level_space={cfg.level_space.kind} has none. Use "
+            "level_space=param"
+        )
+    if mode.doraemon_init <= 0 or mode.doraemon_kl_bound <= 0:
+        raise ValueError(
+            f"mode.doraemon_init={mode.doraemon_init} and "
+            f"mode.doraemon_kl_bound={mode.doraemon_kl_bound} must be > 0"
+        )
+    if not 0 < mode.doraemon_success < 1:
+        raise ValueError(
+            f"mode.doraemon_success={mode.doraemon_success} must be in (0, 1)"
+        )
+
+
+def mode_doraemon(mode: ModeConfig) -> Doraemon | None:
+    """DORAEMON's starting Beta, None for other curricula."""
+    if mode.curriculum != Curriculum.doraemon:
+        return None
+    return Doraemon(
+        mode.doraemon_init, mode.doraemon_kl_bound, mode.doraemon_success
+    )
 
 
 def train_space(cfg: TrainConfig) -> LevelSpace:
@@ -243,4 +276,5 @@ def build(
         control=control,
         coverage=coverage,
         transition=transition,
+        doraemon=mode_doraemon(cfg.mode),
     )

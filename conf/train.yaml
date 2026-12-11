@@ -57,6 +57,9 @@ mode:
   ncc_lr: 0.0
   ncc_entropy_coef: 0.05
   ncc_floor: 1.0e-5
+  doraemon_init: 100.0
+  doraemon_kl_bound: 0.005
+  doraemon_success: 0.5
 
 # mujoco_playground's locomotion recipe
 ppo:

@@ -1,6 +1,6 @@
 # Training
 
-The brax-PPO student, the 16 curricula (`conf/mode/`), Terrain-CL's four
+The brax-PPO student, the 18 curricula (`conf/mode/`), Terrain-CL's four
 diagnostic controls, the curriculum trace, PAIRED, and the measured
 throughput.
 
@@ -237,6 +237,61 @@ levels.
   - Training states keep y and its moments; a fork that changes `ncc_lr`,
     and with NCC on `ncc_entropy_coef` or `ncc_floor`, rebuilds the
     curriculum ([Training states](#training-states)).
+- `mode=doraemon`: DORAEMON (Tiboni et al. 2024, "Domain Randomization via
+  Entropy Maximization", ICLR; `training/doraemon.py`): DR from an
+  independent Beta per `param` level parameter (the noise seed stays
+  uniform) whose entropy grows while the student's command-tracking
+  success rate under it stays >= `doraemon_success`. `level_space=param`
+  only; anything else fails at startup.
+  - Every iteration trains on `num_lanes` levels drawn from the Beta, then
+    updates it on their `lane_tracked`: the fraction of the lane's envs
+    with no fall and travel >= half the commanded distance (legged_gym's
+    test, Terrain-CL's demotion). Not `lane_success`: its fixed
+    `min_travel` is out of reach of slow and turning commands, so a perfect
+    tracker on flat ground scores 0.21 (ANYmal C) to 0.49 (A1), below the
+    0.5 bound, on every Playground robot but Barkour (0.78). The update is
+    the authors' `DORAEMON.step` with the flags of every paper run
+    (`train_until_lb`, `hard_performance_constraint`), solved with scipy's
+    `trust-constr` (`gtol` 1e-4, `xtol` 1e-6) over a and b mapped by a
+    sigmoid onto their range.
+  - No update until the batch's success rate first reaches
+    `doraemon_success` (`doraemon/update` -1). Then each update maximises
+    the Beta's entropy subject to KL(current || new) <=
+    `doraemon_kl_bound` and the importance-sampled success rate under the
+    new Beta >= `doraemon_success` (Eq. 4, 5; update 0).
+  - A batch below the bound first moves to the most successful Beta in the
+    trust region (Eq. 6): from there the entropy step when its estimate
+    reaches the bound (1), else the run keeps that Beta (-2); a failed
+    solve keeps the current one (-3).
+  - Start: mean at `flat` (no roughness, gaps or blocks, level slope and
+    steps) with the variance of Beta(`doraemon_init`, `doraemon_init`), the
+    authors' start off the box centre (`get_starting_beta_parameters`). A
+    parameter flat at 0 (roughness, gap width, block height), where their
+    moments have no Beta, starts at Beta(1, b) of that variance, its mode
+    at 0 (Beta(1, 26.3) at init 100). a and b stay in the authors' range
+    for such a start: the start's, 10 % wider, within [<= 1, >= init + 10]
+    ([0, 128] at init 100).
+  - Defaults: `doraemon_success` 0.5 (every paper run), `doraemon_kl_bound`
+    0.005 (the authors tune it per task; 0.005 is theirs for the
+    8-parameter locomotion tasks Hopper and HalfCheetah), `doraemon_init`
+    100 (theirs).
+  - Differs from the paper: it starts at flat terrain, where the paper
+    starts at its box centre (its nominal environment); one update per
+    iteration, `num_lanes` levels x `envs_per_lane` envs (the authors' runs
+    update every 100k SAC steps); a lane's success rate stands for its
+    envs' success indicators, which share its level and so give the same
+    importance-sampled estimate; success is command tracking, where each
+    paper task sets its own return threshold.
+  - Logged every iteration: `doraemon/update`, `/kl_step` (KL of the
+    update), `/train_success` (the batch's rate), `/est_success` (the
+    estimate under the updated Beta), `/entropy`, `/mean/<param>` and
+    `/std/<param>`; the curriculum trace keeps each iteration's Beta
+    (`doraemon_a`, `doraemon_b`) and the success it stepped on
+    (`lane_tracked`).
+  - Training states keep the Beta and whether the bound was reached; a
+    fork that changes `doraemon_init`, `doraemon_kl_bound` or
+    `doraemon_success` rebuilds the curriculum
+    ([Training states](#training-states)).
 - `robot=go1|barkour|spot|go2|lite3|anymal_c|a1|b2|a2`: a Playground quadruped instead of Wojtek,
   see [Playground robots](robots.md).
 - Eval every `eval_every` iterations: deterministic policy on `eval_levels`
@@ -387,7 +442,8 @@ just train mode=terrain_cl name=parent_fork_lower_lr checkpoint_dir=artifacts/ch
   `mode.student_entropy_coef`, or the BC settings) keeps the parent's
   lanes, buffer with scores, returns, novelty and lineage, queued
   children, CENIE's coverage window and GMM, TRACED's transition model and
-  Co-Learnability, NCC's distribution y and its moments, and PAIRED adversary. The following differences rebuild the curriculum
+  Co-Learnability, NCC's distribution y and its moments, DORAEMON's Beta,
+  and PAIRED adversary. The following differences rebuild the curriculum
   from the saved random streams at the saved iteration:
   - A different `mode.curriculum`.
   - For ACCEL, PLR and PAIRED+Evo, a change to `mode.replay_prob`,
@@ -400,7 +456,9 @@ just train mode=terrain_cl name=parent_fork_lower_lr checkpoint_dir=artifacts/ch
     `generator_scale` for the easy generator, or `level_space.n_edits`
     and `level_space.edit_scale`.
   - For DR-Easy, `mode.generator_scale`. For learned PAIRED,
-    `mode.latent_dim`, `gen_learning_rate` or `gen_entropy_coef`.
+    `mode.latent_dim`, `gen_learning_rate` or `gen_entropy_coef`. For
+    DORAEMON, `mode.doraemon_init`, `doraemon_kl_bound` or
+    `doraemon_success`.
   - For donor controls, `mode.donor`. For Scheduled, `mode.schedule_start`
     or `mode.schedule_end`.
   - All other compatible differences keep the curriculum. Controls use the
@@ -488,8 +546,8 @@ before the final trace exists. See [evaluating a snapshot](evaluation.md#evaluat
 Every run with a `checkpoint_dir` (and `curriculum_trace=true`, the default)
 writes `<checkpoint_dir>/<name>.curriculum.npz` beside the checkpoint: which
 level each lane ran at each iteration, what it achieved there, for
-Terrain-CL and its controls each lane's column and row, and for Terrain-CL
-each lane's move (`training/trace.py`).
+Terrain-CL and its controls each lane's column and row, for Terrain-CL
+each lane's move, and for DORAEMON its Beta (`training/trace.py`).
 
 - Recorded in `train()` from `run_iteration`'s output before
   `iteration_log` reduces it to the wandb row; the recorder only copies, so
@@ -539,6 +597,8 @@ saved snapshots.
 | `lane_novelty` | (T, L) float | CENIE (`mode.novelty_coef` > 0) only. Each level's novelty on this visit, the negative mean log-likelihood of its pairs under the coverage GMM |
 | `lane_atpl` | (T, L) float | TRACED (`mode.transition_coef` > 0) only. Each level's transition prediction loss on this visit. On replay iterations `score = regret + transition_coef x lane_atpl` |
 | `lane_ncc_prob` | (T, L) float | NCC (`mode.ncc_lr` > 0) only. Each level's probability under the teacher's y after the iteration's step; NaN for a level evicted that iteration |
+| `doraemon_a`, `doraemon_b` | (T, 8) float | DORAEMON only. The Beta (a, b per `param` level parameter, `PARAMS` order) the iteration's levels were drawn from, before its update |
+| `lane_tracked` | (T, L) float | DORAEMON only. Fraction of the lane's envs with no fall and travel >= half the commanded distance, the success its update used |
 | `eval_difficulties`, `eval_levels` | (D,) float, (D, N, *space.shape) float64 | difficulties and ordered eval genomes, saved once. N = `eval_levels` in the config |
 | `eval_episode_iteration` | (V,) int | training iteration of each row of `eval_fell` and `eval_travel`. Match its value to `eval_iteration` for aggregate metrics or `snapshot_iteration` for a policy |
 | `eval_fell`, `eval_travel` | (V, D, N, 2) bool, float | whether each episode fell and its final displacement in metres. Success uses the robot-scaled minimum travel and a fall-free episode |

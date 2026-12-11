@@ -34,6 +34,8 @@ pairs:
   - [ncc, plr]
   - [ncc, sfl]
   - [ncc, dr]
+  - [doraemon, dr]
+  - [doraemon, terrain_cl]
 contrasts:
   - [cl_scheduled, cl_static]
   - [cl_matched, cl_scheduled]

@@ -60,6 +60,11 @@ def compile_cache(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
     jax.config.update("jax_compilation_cache_dir", previous)
 
 
+# DORAEMON on the tiny runs: a tracking-success bound the untrained student
+# meets, so the Beta moves from the first iteration on
+DORAEMON_MOVES = ("mode.doraemon_success=0.01",)
+
+
 # wall-clock columns, the only ones that differ between identical runs
 TIMING = ("steps_per_sec", "elapsed_s")
 
@@ -583,6 +588,38 @@ def test_ncc_cpu_smoke(
 
 @pytest.mark.slow
 @pytest.mark.usefixtures("compile_cache")
+def test_doraemon_cpu_smoke(
+    compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    run = FakeRun()
+    monkeypatch.setattr(train_module.wandb, "init", lambda **_: run)
+    cfg = compose_cfg(
+        "train",
+        "mode=doraemon",
+        "name=t",
+        f"checkpoint_dir={tmp_path}",
+        *TINY,
+        *DORAEMON_MOVES,
+    )
+    train_module.train(cfg, "doraemon")
+    assert [row["replay"] for row in run.logs] == [1, 1, 1]
+    for row in run.logs:
+        assert not any(key.startswith(("lane_", "doraemon_")) for key in row)
+        assert row["doraemon/update"] in (-1, 0, 1, -2, -3)
+        assert row["doraemon/kl_step"] <= 0.005 + 1e-6
+    assert run.logs[0]["doraemon/update"] == 0
+    trace = load_trace(tmp_path / "t.curriculum.npz")
+    assert trace.doraemon_a is not None and trace.doraemon_b is not None
+    assert trace.doraemon_a.shape == (3, 8)
+    # each iteration samples the Beta the previous one left: a skipped or
+    # failed update leaves it, the first step moves it
+    kept = [row["doraemon/update"] in (-1, -3) for row in run.logs[:-1]]
+    changed = np.any(trace.doraemon_a[1:] != trace.doraemon_a[:-1], axis=1)
+    assert changed[0] and not np.any(changed & np.array(kept))
+
+
+@pytest.mark.slow
+@pytest.mark.usefixtures("compile_cache")
 def test_controls_cpu_smoke(
     compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -772,6 +809,7 @@ def check_dirty_warnings(
         "accel_cenie",
         "traced",
         "ncc",
+        "doraemon",
         "paired",
         "paired_evo",
         "cl_scheduled",
@@ -806,6 +844,7 @@ def test_full_state_continues_cpu_training(
             if mode == "accel_lp"
             else "state_fractions=[0.5]",
             *((CENIE_WINDOW,) if mode == "accel_cenie" else ()),
+            *(DORAEMON_MOVES if mode == "doraemon" else ()),
             *overrides,
         )
         run = FakeRun()
