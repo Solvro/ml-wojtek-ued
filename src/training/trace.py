@@ -1,6 +1,7 @@
 """A run's curriculum history, written beside its checkpoint: every
 iteration's levels and lane outcomes, the rows of Terrain-CL and its
-controls, Terrain-CL's moves, and the in-training eval curve."""
+controls, Terrain-CL's moves, DORAEMON's Beta, and the in-training eval
+curve."""
 
 import dataclasses
 import json
@@ -15,6 +16,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO
 import numpy as np
 
 from config.schema import BUFFERED, PAIRED
+from hfield.level_space import PARAMS
 from training.atomic import atomic_file
 from training.trace_segments import join_segments
 
@@ -70,6 +72,12 @@ TRANSITION = ("lane_atpl",)
 # NCC (`mode.ncc_lr` > 0): each level's probability under the teacher's y
 # after the iteration's step, NaN once evicted
 NCC = ("lane_ncc_prob",)
+# DORAEMON: the Beta (a, b per param level parameter) each iteration's
+# levels were drawn from, before its update, and the command-tracking
+# success of each lane it was updated on
+DORAEMON_BETA = ("doraemon_a", "doraemon_b")
+TRACKED = ("lane_tracked",)
+DORAEMON = (*DORAEMON_BETA, *TRACKED)
 EPISODES = ("eval_difficulties", "eval_levels", "eval_fell", "eval_travel")
 SNAPSHOTS = ("snapshot_iteration", "snapshot_env_steps", "snapshot_path")
 # The episode index and snapshot paths were added to existing groups.
@@ -82,6 +90,7 @@ OPTIONAL = (
     NOVELTY,
     TRANSITION,
     NCC,
+    DORAEMON,
     EPISODES,
     ("eval_episode_iteration",),
     SNAPSHOTS[:2],
@@ -130,6 +139,9 @@ class CurriculumTrace:
     lane_novelty: np.ndarray | None = None
     lane_atpl: np.ndarray | None = None
     lane_ncc_prob: np.ndarray | None = None
+    doraemon_a: np.ndarray | None = None  # (T, len(PARAMS))
+    doraemon_b: np.ndarray | None = None
+    lane_tracked: np.ndarray | None = None  # (T, L)
     eval_difficulties: np.ndarray | None = None
     eval_levels: np.ndarray | None = None
     eval_fell: np.ndarray | None = None
@@ -172,6 +184,7 @@ class TraceRecorder:
             *(NOVELTY if config["mode"].get("novelty_coef") else ()),
             *(TRANSITION if config["mode"].get("transition_coef") else ()),
             *(NCC if config["mode"].get("ncc_lr") else ()),
+            *(DORAEMON if curriculum == "doraemon" else ()),
         )
         self.steps: defaultdict[str, list[np.ndarray]] = defaultdict(list)
         self.snapshots: list[tuple[int, int, Path]] = []
@@ -454,10 +467,18 @@ def check_layout(
     expected.update(
         {
             key: ((t, lanes), "f")
-            for key in (*ANTAGONIST, *FALLS, *NOVELTY, *TRANSITION, *NCC)
+            for key in (
+                *ANTAGONIST,
+                *FALLS,
+                *NOVELTY,
+                *TRANSITION,
+                *NCC,
+                *TRACKED,
+            )
         }
     )
     expected.update({key: ((t, lanes), "iu") for key in LINEAGE})
+    expected.update({key: ((t, len(PARAMS)), "f") for key in DORAEMON_BETA})
     expected.update(capture_layout(path, arrays, genome))
     for name, array in arrays.items():
         check_field(path, name, array, *expected[name])

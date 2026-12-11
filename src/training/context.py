@@ -12,6 +12,7 @@ from hfield.level_space import LevelSpace
 from hfield.tiles import TileLayout
 from training.adversary import Adversary
 from training.controls import ControlLanes
+from training.doraemon import Doraemon
 from training.novelty import Coverage
 from training.student import Student
 from training.terrain_cl import TerrainLanes
@@ -78,3 +79,5 @@ class TrainContext:
     coverage: Coverage | None
     # TRACED's transition model, None unless mode.transition_coef > 0
     transition: TransitionModel | None
+    # DORAEMON's training distribution, None elsewhere
+    doraemon: Doraemon | None = None

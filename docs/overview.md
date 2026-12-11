@@ -2,7 +2,7 @@
 
 Quadruped UED Benchmark: Unsupervised Environment Design (UED) for quadruped
 locomotion on procedural terrain. A brax-PPO student trains against a
-curriculum that generates, replays or edits heightfield levels. 17 curricula
+curriculum that generates, replays or edits heightfield levels. 18 curricula
 (`conf/mode/`) x 10 robots (`conf/robot/`), every level of an iteration on its
 own tile of one shared MJX heightfield. Commands to reproduce the paper:
 [README](../README.md#reproduce-the-paper).
@@ -45,6 +45,7 @@ flowchart LR
 | `accel_cenie` | `accel`, replay ranked half by positive value loss, half by novelty: how unlikely the level's state-action pairs are under a GMM of the student's recent ones | ACCEL-CENIE (Teoh et al. 2024) |
 | `traced` | `accel` scored by positive value loss + a learned transition model's prediction error on the level; replay also ranks by Co-Learnability: how much training on the previous replay's levels lowered the scores of the levels replayed next | TRACED (Cho et al. 2026) |
 | `ncc` | `sfl` with replay drawn from a teacher's distribution over the buffer, moved by projected gradient ascent on expected score + entropy | NCC (Monette et al. 2025) |
+| `doraemon` | DR from a Beta per level parameter, started at flat terrain, whose entropy grows in KL-bounded steps while the student's estimated command-tracking success rate stays >= 50 % | DORAEMON (Tiboni et al. 2024) |
 | `paired` | learned level generator, protagonist + antagonist, PAIRED regret | PAIRED (Dennis et al. 2020) |
 | `paired_uni` | PAIRED + UniBC (protagonist distils the antagonist) | Mediratta et al. 2023 (Stabilizing UED with a Learned Adversary) |
 | `paired_bi` | PAIRED + BiBC (both directions) | Mediratta et al. 2023 |
@@ -66,7 +67,9 @@ feedback ([training.md](training.md#terrain-cl-controls)).
   (`plr`, `accel`, `accel_grow`); learnability (`sfl`, `accel_sfl`,
   `ncc`);
   learning progress (`accel_lp`); PAIRED regret (`paired*`). The `dr*`
-  modes score nothing; `terrain_cl` moves lanes by success and travel.
+  modes score nothing; `terrain_cl` moves lanes by success and travel;
+  `doraemon` moves its distribution by the lanes' command tracking (no
+  fall, >= half the commanded distance).
   `accel_cenie` mixes a state-action novelty ranking into the positive
   value loss's; `traced` adds the transition prediction loss to the
   positive value loss and Co-Learnability to its ranking; `ncc` replaces
@@ -183,9 +186,10 @@ src/
     context.py       TrainContext (everything build makes), KeyStream
     build.py         build a TrainContext from TrainConfig, check_config
     iteration.py     run_levels: one outer iteration over the lanes
-    curricula.py     DR / Terrain-CL / its controls / ACCEL / PLR / PAIRED / PAIRED+Evo iterations
+    curricula.py     DR / Terrain-CL / its controls / ACCEL / PLR / PAIRED / PAIRED+Evo / DORAEMON iterations
     buffer.py        LevelBuffer (rank + staleness replay, or NCC's y)
     ncc.py           NCC teacher: truncated-simplex projection, TiAda-Adam ascent (ncc)
+    doraemon.py      DORAEMON's Beta and its entropy-maximising update (doraemon)
     progress.py      learning progress scoring (accel_lp)
     novelty.py       CENIE state-action coverage and novelty (accel_cenie)
     gmm.py           diagonal GMM: k-means++, EM, silhouette selection

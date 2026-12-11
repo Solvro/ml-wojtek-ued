@@ -79,6 +79,7 @@ OPTIONS = {
         "plr",
         "sfl",
         "ncc",
+        "doraemon",
         "paired",
         "paired_uni",
         "paired_bi",
@@ -145,6 +146,7 @@ def test_train_defaults(compose_cfg: Compose) -> None:
         ("plr", Curriculum.plr, Mutation.local, Score.pvl),
         ("sfl", Curriculum.plr, Mutation.local, Score.learnability),
         ("ncc", Curriculum.plr, Mutation.local, Score.learnability),
+        ("doraemon", Curriculum.doraemon, Mutation.local, Score.pvl),
         ("paired", Curriculum.paired, Mutation.local, Score.pvl),
     ],
 )
@@ -207,6 +209,16 @@ def test_only_ncc_turns_its_teacher_on(compose_cfg: Compose) -> None:
         # NCC's MiniGrid values (Monette et al. 2025)
         assert cfg.mode.ncc_lr == (0.1 if mode == "ncc" else 0.0)
         assert (cfg.mode.ncc_entropy_coef, cfg.mode.ncc_floor) == (0.05, 1e-5)
+
+
+def test_doraemon_defaults_are_the_authors(compose_cfg: Compose) -> None:
+    for mode in OPTIONS["mode"]:
+        cfg = compose_cfg("train", f"mode={mode}", "name=t")
+        # Tiboni et al. 2024: alpha 0.5 in every run, init_beta_param 100,
+        # their KL bound for Hopper and HalfCheetah (8 parameters)
+        assert cfg.mode.doraemon_success == 0.5
+        assert cfg.mode.doraemon_init == 100.0
+        assert cfg.mode.doraemon_kl_bound == 0.005
 
 
 def test_student_entropy_default_is_brax_recipe(compose_cfg: Compose) -> None:

@@ -10,7 +10,7 @@ locomotion on procedural terrain. Start with the [README](../README.md)
 | [setup.md](setup.md) | requirements, pinned dependencies, install, generated assets, outputs | `justfile` |
 | [environment.md](environment.md) | `wojtek_env`, task knobs, `FunctionalEnv`, tiled arena, warp/jax backends | `src/wojtek_env/`, `src/env/` |
 | [levels.md](levels.md) | level genome, `HFieldConfig`, arena assets, level spaces | `src/hfield/` |
-| [training.md](training.md) | trainer, the 17 curricula, Terrain-CL's controls, curriculum trace, PAIRED, throughput | `src/training/` |
+| [training.md](training.md) | trainer, the 18 curricula, Terrain-CL's controls, curriculum trace, PAIRED, throughput | `src/training/` |
 | [robots.md](robots.md) | Go1, A1, A2, Go2, B2, Barkour vB, Spot, Lite3 and ANYmal C on the tiled arena | `src/robots/` |
 | [evaluation.md](evaluation.md) | final eval, sim2sim, demo videos | `src/evaluation/`, `src/rendering/` |
 | [results.md](results.md) | paper tables, statistics (rliable), figures, domination comparison | `src/paper/`, `src/evaluation/domination.py` |

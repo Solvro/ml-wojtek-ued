@@ -99,6 +99,26 @@ def test_fall_rate_counts_envs_that_fell_even_if_they_travelled_far(
     np.testing.assert_array_equal(out["lane_success"], [0.5, 0.0])
 
 
+def test_tracked_needs_half_the_commanded_distance_not_the_threshold(
+    compose_cfg: Callable[..., Any],
+) -> None:
+    cfg = compose_cfg("train", "mode=dr", "name=t", "num_lanes=2")
+    ctx: Any = SimpleNamespace(cfg=cfg)
+    totals = LaneTotals(4, DT)
+    totals.fell_any = jnp.array([0, 0, 1, 0])
+    # asked for 0.4 m, 5 m, 0.2 m (then fell), nothing
+    totals.cmd_displacement = jnp.array(
+        [[0.4, 0.0], [3.0, 4.0], [0.0, 0.2], [0.0, 0.0]]
+    )
+    keys = ("fell", "diverged", "reward", "cmd_vx", "forward_vel")
+    totals.logs.append(dict.fromkeys(keys, jnp.array(0.0)))
+    travel = jnp.array([0.25, 2.4, 1.0, 0.0]) * cfg.min_travel
+    out = summarize_lanes(ctx, totals, travel, unrolls=1)
+    # a slow command short of the threshold still counts when tracked
+    np.testing.assert_array_equal(out["lane_tracked"], [0.5, 0.5])
+    np.testing.assert_array_equal(out["lane_success"], [0.5, 0.0])
+
+
 def test_ppo_metrics_average_each_unroll_and_skip_explore() -> None:
     updates = [
         {"entropy_loss": jnp.array(-1.0), "v_loss": jnp.array(20.0)},

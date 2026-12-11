@@ -233,6 +233,20 @@ def control_iteration(ctx: TrainContext, it: int) -> dict[str, Any]:
     return {**out, **row_stats(rows), "lane_row": rows}
 
 
+def doraemon_iteration(ctx: TrainContext) -> dict[str, Any]:
+    """Train on levels from DORAEMON's Beta (a fresh noise seed each), then
+    update it on their command-tracking success (`lane_tracked`); the
+    trace keeps the Beta they came from (`doraemon_a`, `doraemon_b`)."""
+    teacher = ctx.doraemon
+    if teacher is None:
+        raise ValueError("doraemon_iteration needs mode.curriculum=doraemon")
+    a, b, _ = teacher.state()
+    genomes = teacher.sample(ctx.rng, ctx.cfg.num_lanes)
+    out = run_levels(ctx, ctx.space.from_generated(genomes, ctx.rng), True)
+    stats = teacher.update(genomes, out["lane_tracked"])
+    return {**out, **stats, "replay": 1, "doraemon_a": a, "doraemon_b": b}
+
+
 def paired_iteration(ctx: TrainContext, it: int) -> dict[str, Any]:
     adversary = ctx.adversary
     if adversary is None:
@@ -258,6 +272,8 @@ def run_iteration(
         return paired_iteration(ctx, it)
     if curriculum == Curriculum.terrain_cl:
         return terrain_iteration(ctx)
+    if curriculum == Curriculum.doraemon:
+        return doraemon_iteration(ctx)
     if curriculum in CONTROLS:
         return control_iteration(ctx, it)
     levels = dr_levels(ctx, curriculum)

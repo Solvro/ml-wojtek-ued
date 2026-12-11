@@ -124,6 +124,7 @@ each `mode/<option>.yaml` sets its switches.
 | `plr` | `plr` | — |
 | `sfl` | `plr` | `score: learnability` |
 | `ncc` | `plr` | `score: learnability`, `ncc_lr: 0.1` |
+| `doraemon` | `doraemon` | — |
 | `paired` | `paired` | — |
 | `paired_uni` | `paired` | `bc: uni` |
 | `paired_bi` | `paired` | `bc: bi` |
@@ -138,7 +139,7 @@ benchmark methods ([training.md](training.md#terrain-cl-controls)).
 
 | field | default | meaning |
 |---|---|---|
-| `curriculum` | — | `dr` / `dr_easy` / `dr_mixed` / `terrain_cl` / `accel` / `plr` / `paired` / `paired_evo` ([training.md](training.md#trainer)), or a Terrain-CL control `cl_yoked` / `cl_matched` / `cl_static` / `cl_scheduled` ([training.md](training.md#terrain-cl-controls)) |
+| `curriculum` | — | `dr` / `dr_easy` / `dr_mixed` / `terrain_cl` / `accel` / `plr` / `paired` / `paired_evo` / `doraemon` ([training.md](training.md#trainer)), or a Terrain-CL control `cl_yoked` / `cl_matched` / `cl_static` / `cl_scheduled` ([training.md](training.md#terrain-cl-controls)) |
 | `replay_prob` | `0.8` | ACCEL/PLR/PAIRED+Evo: replay probability once the buffer holds `num_lanes` levels |
 | `buffer_size` | `4000` | ACCEL/PLR/PAIRED+Evo: levels kept (highest score) |
 | `generator_scale` | `0.1` | easy generator: control points within this of flat (`dr_easy`, ACCEL explore) |
@@ -165,6 +166,9 @@ benchmark methods ([training.md](training.md#terrain-cl-controls)).
 | `ncc_lr` | `0.0` | NCC: the teacher's step size on its replay distribution y (>= 0); buffered curricula only (`accel`, `plr`, `paired_evo`), with `novelty_coef: 0` and `colearn_coef: 0`, 0 = off ([training.md](training.md#trainer)) |
 | `ncc_entropy_coef` | `0.05` | NCC: entropy weight in the teacher's objective (>= 0) |
 | `ncc_floor` | `1.0e-5` | NCC: least probability of a buffered level under y; with NCC on, `0 < ncc_floor x buffer_size < 1` |
+| `doraemon_init` | `100.0` | DORAEMON: the starting Beta has the variance of Beta(init, init) (> 0) ([training.md](training.md#trainer)) |
+| `doraemon_kl_bound` | `0.005` | DORAEMON: KL(current \|\| new) bound of each update of the Beta (> 0) |
+| `doraemon_success` | `0.5` | DORAEMON: estimated success rate every update keeps, in (0, 1); success = no fall and >= half the commanded distance |
 
 ### `level_space/` — `LevelSpaceConfig`
 

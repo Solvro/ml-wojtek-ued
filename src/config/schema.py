@@ -43,6 +43,8 @@ class Curriculum(StrEnum):
     plr = "plr"
     paired = "paired"
     paired_evo = "paired_evo"
+    # DORAEMON's Beta over the param genome (training/doraemon.py)
+    doraemon = "doraemon"
     # diagnostic controls of terrain_cl (training/controls.py)
     cl_yoked = "cl_yoked"
     cl_matched = "cl_matched"
@@ -143,6 +145,12 @@ class ModeConfig:
     ncc_lr: float = MISSING
     ncc_entropy_coef: float = MISSING
     ncc_floor: float = MISSING
+    # DORAEMON: the starting Beta's concentration (its variance is
+    # Beta(init, init)'s), the trust region's KL bound and the success rate
+    # the distribution keeps
+    doraemon_init: float = MISSING
+    doraemon_kl_bound: float = MISSING
+    doraemon_success: float = MISSING
 
 
 @dataclass

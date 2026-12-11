@@ -41,6 +41,11 @@ Compose = Callable[..., Any]
         (("mode=ncc", "mode.ncc_floor=2.5e-4"), "ncc_floor"),
         (("mode=ncc", "mode.novelty_coef=0.5"), "separately"),
         (("mode=traced", "mode.ncc_lr=0.1"), "separately"),
+        (("mode=doraemon", "level_space=grid"), "level_space=param"),
+        (("mode=doraemon", "mode.doraemon_kl_bound=0"), "> 0"),
+        (("mode=doraemon", "mode.doraemon_init=-1"), "> 0"),
+        (("mode=doraemon", "mode.doraemon_success=1"), r"\(0, 1\)"),
+        (("mode=doraemon", "mode.doraemon_success=0"), r"\(0, 1\)"),
     ],
 )
 def test_check_config_rejects(
@@ -96,6 +101,21 @@ def test_traced_on_accel_or_plr_passes(
     ],
 )
 def test_ncc_on_a_buffered_curriculum_passes(
+    compose_cfg: Compose, overrides: tuple[str, ...]
+) -> None:
+    check_config(compose_cfg("train", "name=t", *overrides))
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        ("mode=doraemon",),
+        ("mode=doraemon", "mode.doraemon_kl_bound=0.1"),
+        # its settings are only checked on DORAEMON
+        ("mode=dr", "mode.doraemon_success=0", "level_space=grid"),
+    ],
+)
+def test_doraemon_on_the_param_space_passes(
     compose_cfg: Compose, overrides: tuple[str, ...]
 ) -> None:
     check_config(compose_cfg("train", "name=t", *overrides))

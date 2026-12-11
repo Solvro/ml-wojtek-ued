@@ -15,6 +15,7 @@ from training.evaluate import EvalBatch
 from training.terrain_cl import TOP_ROW, TerrainLanes
 from training.trace import (
     ANTAGONIST,
+    DORAEMON,
     EPISODES,
     FALLS,
     LANE_KEYS,
@@ -573,6 +574,34 @@ def test_ncc_records_each_lanes_probability(tmp_path: Path) -> None:
     plain = TraceRecorder({"mode": {"curriculum": "plr"}}, None, False)
     plain.add(out, STEPS)
     assert not set(plain.arrays()) & set(NCC)
+
+
+def test_doraemon_records_each_iterations_beta(tmp_path: Path) -> None:
+    recorder = TraceRecorder({"mode": {"curriculum": "doraemon"}}, None, False)
+    a = np.arange(16.0).reshape(2, 8) + 1
+    tracked = np.array([[0.0, 0.5, 1.0], [1.0, 1.0, 0.5]])
+    for it in range(2):
+        out = lane_outputs(np.zeros((3, 9)), np.random.default_rng(it))
+        out.update(replay=1, doraemon_a=a[it], doraemon_b=2 * a[it])
+        out["lane_tracked"] = tracked[it]
+        recorder.add(out, (it + 1) * STEPS)
+    trace = save_and_load(recorder, tmp_path)
+    assert trace.doraemon_a is not None and trace.doraemon_b is not None
+    np.testing.assert_array_equal(trace.doraemon_a, a)
+    np.testing.assert_array_equal(trace.doraemon_b, 2 * a)
+    # the success each update stepped on, per lane
+    assert trace.lane_tracked is not None
+    np.testing.assert_array_equal(trace.lane_tracked, tracked)
+    path = trace_path(tmp_path / "run.pkl")
+    rewrite(path, {"doraemon_a": np.zeros((2, 3))})
+    with pytest.raises(ValueError, match="field doraemon_a"):
+        load_trace(path)
+    rewrite(path, {"doraemon_a": a, "lane_tracked": np.zeros((2, 8))})
+    with pytest.raises(ValueError, match="field lane_tracked"):
+        load_trace(path)
+    plain = TraceRecorder({"mode": {"curriculum": "dr"}}, None, False)
+    plain.add(out, STEPS)
+    assert not set(plain.arrays()) & set(DORAEMON)
 
 
 def test_fork_keeps_parent_moves_and_child_rows(

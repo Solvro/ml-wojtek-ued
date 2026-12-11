@@ -29,6 +29,7 @@ METHODS = {
     "accel_cenie": "ACCEL-CENIE",
     "traced": "TRACED",
     "ncc": "NCC",
+    "doraemon": "DORAEMON",
     "paired": "PAIRED",
     "paired_uni": "PAIRED+UniBC",
     "paired_bi": "PAIRED+BiBC",

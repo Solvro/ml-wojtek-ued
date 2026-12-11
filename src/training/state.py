@@ -84,6 +84,9 @@ class CurriculumState:
     coverage: CoverageState | None = None
     # TRACED's transition model; None also in a state saved before TRACED
     transition: bytes | None = None
+    # DORAEMON's Beta and whether its success rate reached the bound once;
+    # None also in a state saved before DORAEMON
+    doraemon: tuple[np.ndarray, np.ndarray, bool] | None = None
 
     @classmethod
     def capture(
@@ -98,6 +101,7 @@ class CurriculumState:
             ctx.adversary.state() if ctx.adversary else None,
             ctx.coverage.state() if ctx.coverage else None,
             ctx.transition.state() if ctx.transition else None,
+            ctx.doraemon.state() if ctx.doraemon else None,
         )
 
     def restore(self, ctx: TrainContext) -> None:
@@ -113,6 +117,8 @@ class CurriculumState:
             ctx.coverage.restore(self.coverage)
         if self.transition is not None and ctx.transition is not None:
             ctx.transition.restore(self.transition)
+        if self.doraemon is not None and ctx.doraemon is not None:
+            ctx.doraemon.restore(self.doraemon)
 
 
 @dataclass
