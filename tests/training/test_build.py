@@ -46,6 +46,21 @@ Compose = Callable[..., Any]
         (("mode=doraemon", "mode.doraemon_init=-1"), "> 0"),
         (("mode=doraemon", "mode.doraemon_success=1"), r"\(0, 1\)"),
         (("mode=doraemon", "mode.doraemon_success=0"), r"\(0, 1\)"),
+        (("mode=accel", "mode.replay_temperature=0"), "> 0"),
+        (("mode=plr", "mode.replay_staleness=1.5"), r"\[0, 1\]"),
+        (("mode=path", "level_space=grid"), "level_space=param"),
+        (("mode=path", "mode.mutation=grow"), "forward edits"),
+        (("mode=path", "mode.generator=mixed"), "forward edits"),
+        (("mode=path", "mode.score=lp"), "forward edits"),
+        (("mode=path", "mode.novelty_coef=0.5"), "forward edits"),
+        (("mode=path", "mode.ncc_lr=0.1"), "forward edits"),
+        (("mode=path", "mode.transition_coef=1"), "no such score"),
+        (("mode=path", "mode.path_mastery=0"), r"\(0, 1\]"),
+        (("mode=path", "mode.path_switch=1.5"), r"\[0, 1\]"),
+        (("mode=path", "mode.path_patience=0"), ">= 1"),
+        (("mode=path", "mode.path_edits=0"), ">= 1"),
+        (("mode=path", "mode.path_fifo=255"), "num_lanes=256"),
+        (("mode=path", "mode.path_fifo=1001"), "buffer_size=1000"),
     ],
 )
 def test_check_config_rejects(
@@ -116,6 +131,24 @@ def test_ncc_on_a_buffered_curriculum_passes(
     ],
 )
 def test_doraemon_on_the_param_space_passes(
+    compose_cfg: Compose, overrides: tuple[str, ...]
+) -> None:
+    check_config(compose_cfg("train", "name=t", *overrides))
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        ("mode=path",),
+        # PATH:Active and PATH:Random alone
+        ("mode=path", "mode.path_switch=0"),
+        ("mode=path", "mode.path_switch=1"),
+        ("mode=path", "mode.path_fifo=1000"),
+        # its settings are only checked on PATH
+        ("mode=accel", "mode.path_fifo=1", "mode.path_mastery=0"),
+    ],
+)
+def test_path_on_the_param_space_passes(
     compose_cfg: Compose, overrides: tuple[str, ...]
 ) -> None:
     check_config(compose_cfg("train", "name=t", *overrides))

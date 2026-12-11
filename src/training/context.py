@@ -14,6 +14,7 @@ from training.adversary import Adversary
 from training.controls import ControlLanes
 from training.doraemon import Doraemon
 from training.novelty import Coverage
+from training.path import PathHeads
 from training.student import Student
 from training.terrain_cl import TerrainLanes
 from training.transition import TransitionModel
@@ -81,3 +82,5 @@ class TrainContext:
     transition: TransitionModel | None
     # DORAEMON's training distribution, None elsewhere
     doraemon: Doraemon | None = None
+    # PATH's stage-1 path heads, None elsewhere
+    path: PathHeads | None = None

@@ -120,6 +120,8 @@ PARAMS = (
 )
 GAP_DEPTH_M = 0.15
 GAP_PERIOD_M = 0.6
+# shape parameters: no direction of theirs makes a level harder
+SHAPE_PARAMS = ("rough_wavelength_m", "step_width_m", "block_size_m")
 
 
 class ParamSpace:
@@ -190,6 +192,30 @@ class ParamSpace:
             child[: len(PARAMS)] = self.flat + (
                 genome - self.flat
             ) * rng.uniform(1.0, grow_max)
+        child[: len(PARAMS)] = np.clip(child[: len(PARAMS)], 0.0, 1.0)
+        return child
+
+    def forward(
+        self, level: np.ndarray, rng: np.random.Generator, n_edits: int
+    ) -> np.ndarray:
+        """PATH's forward edit of `n_edits` distinct parameters: a
+        difficulty one moves U(0, edit_scale) away from flat (from an
+        interior flat either way), a shape one (`SHAPE_PARAMS`)
+        U(-edit_scale, edit_scale); the seed slot stays."""
+        child = level.copy()
+        idx = rng.choice(
+            len(PARAMS), size=min(n_edits, len(PARAMS)), replace=False
+        )
+        step = rng.uniform(0.0, self.edit_scale, len(idx))
+        either = rng.choice([-1.0, 1.0], len(idx))
+        flat = self.flat[idx]
+        from_flat = np.where(
+            flat <= 0.0, 1.0, np.where(flat >= 1.0, -1.0, either)
+        )
+        away = np.sign(child[idx] - flat)
+        away = np.where(away == 0.0, from_flat, away)
+        shape = np.array([PARAMS[i].name in SHAPE_PARAMS for i in idx])
+        child[idx] += np.where(shape, either, away) * step
         child[: len(PARAMS)] = np.clip(child[: len(PARAMS)], 0.0, 1.0)
         return child
 

@@ -1,6 +1,6 @@
 # Training
 
-The brax-PPO student, the 18 curricula (`conf/mode/`), Terrain-CL's four
+The brax-PPO student, the 19 curricula (`conf/mode/`), Terrain-CL's four
 diagnostic controls, the curriculum trace, PAIRED, and the measured
 throughput.
 
@@ -74,7 +74,9 @@ levels.
   refresh their scores and queue their mutations; explore iterations do not
   train and score the queued children plus fresh easy levels (control points
   within `generator_scale` of flat). The buffer keeps the `buffer_size`
-  highest-regret levels.
+  highest-regret levels. Replay weight of a level: rank weight
+  `(1 / rank)^(1 / replay_temperature)` mixed with staleness at
+  `replay_staleness` (0.3 and 0.3 on every buffered mode but PATH).
 - ACCEL curriculum switches (`mode.*`; defaults reproduce plain ACCEL):
   - `mode.mutation=grow` — after the local edits, scale the level's deviation
     from flat by `U(1, grow_max)` (default 1.3). Plain symmetric edits
@@ -292,6 +294,75 @@ levels.
     fork that changes `doraemon_init`, `doraemon_kl_bound` or
     `doraemon_success` rebuilds the curriculum
     ([Training states](#training-states)).
+- `mode=path`: PATH (Liu & Chen 2026, "Active Curriculum Refinement for
+  Reinforcement Learning", ICML, arXiv 2608.26469; `training/path.py`,
+  after the authors' BipedalWalker `train_path.py`): paths of ever harder
+  levels grown from easy sources (stage 1, PATH:Random), then ACCEL on
+  them editing only mastered levels (stage 2, PATH:Active).
+  `level_space=param` with `mode.mutation=local`, `generator=easy` and
+  `score=pvl`, without CENIE, TRACED or NCC; anything else fails at
+  startup.
+  - Mastered: a lane's `lane_tracked` >= `path_mastery` (0.5), the
+    command-tracking success DORAEMON uses, in place of the authors'
+    return threshold (150 on BipedalWalker).
+  - Stage 1 keeps a FIFO of `path_fifo` (960) path heads (`PathHeads`).
+    While it holds fewer, each iteration runs `num_lanes` fresh easy levels
+    without training (the authors discard these rollouts' gradients) and
+    appends them; past `path_fifo` the oldest leave.
+  - Once full, each stage-1 iteration trains on `num_lanes` distinct heads
+    drawn uniformly. A mastered head leaves; its one forward child, not
+    yet run, joins at the tail with the head as parent, one edit deeper. A
+    head replayed `path_patience` (20) times without mastery leaves for a
+    fresh easy source.
+  - Forward edit (`ParamSpace.forward`): `path_edits` (3) distinct
+    parameters. A difficulty parameter moves U(0, `edit_scale`) away from
+    `flat`: roughness, gap width and block height up from 0, slope and step
+    height away from their interior flat on their side, either way at
+    flat. A shape parameter (`SHAPE_PARAMS`: rough wavelength, step width,
+    block size) moves U(-`edit_scale`, `edit_scale`). Clipped to [0, 1];
+    the noise seed stays.
+  - Stage 2 starts at the first iteration that starts at or past
+    `path_switch` (0.4) x `num_timesteps` env steps (`switch_iteration`).
+    The heads join the level buffer under their IDs, at score 0, seen at
+    the switch (the authors' `_transfer_level_sampler_es_to_accel`); then
+    every iteration is ACCEL's (`accel_iteration`) with the authors'
+    buffer: `replay_prob` 0.9, `buffer_size` 1000, `replay_temperature`
+    0.1, `replay_staleness` 0.5, PVL.
+  - A stage-2 replay queues forward children of its mastered lanes only:
+    the easiest by mean episodic return minus PVL (the authors'
+    `base_levels=easy`, return minus value loss), at most a quarter of the
+    lanes (their 4 of 16 envs), repeated over the lanes. Without a
+    mastered lane it queues none, and the next explore iteration scores
+    fresh easy levels. Mastered levels stay buffered.
+  - `mode.path_switch=0` runs PATH:Active alone, `1` PATH:Random alone.
+  - Defaults are the authors' BipedalWalker values
+    (`train_scripts/path_example.sh`): patience 20, 3 edits, 960 heads,
+    the switch at 8k of the paper's 20k PPO updates (their code's
+    hardcoded 8000 updates).
+  - Differs from the paper:
+    - Mastery is command tracking on every robot; the paper sets a return
+      threshold per domain.
+    - A visit is one iteration on a level (`envs_per_lane` envs x
+      `level_steps`); the authors' is one env's 2048-step rollout. With
+      `num_lanes` = 256 of 960 heads per stage-1 replay, the replays
+      before the switch visit each of the 960 slots about 12 times on
+      Wojtek at 300M steps, about 16 on Spot and about 42 on Go1 at 1B,
+      so a stuck head rarely reaches patience 20 on Wojtek.
+    - The switch is a budget share, not the paper's count of terminated
+      paths (`n >= T_switch`), which Algorithm 1 and the text count
+      differently.
+    - Stage 2 scores children on the next explore iteration, as ACCEL
+      does here; the authors score them right after each replay.
+    - The fill iterations count toward the budget, as ACCEL's explore
+      iterations do.
+  - Logged: `path_stage` (1, 2) every iteration; in stage 1 `path_heads`,
+    `path_depth_mean` and `path_depth_max` (forward edits from a head's
+    source), on its replays `path_mastered` and `path_stuck`; in stage 2
+    ACCEL's buffer metrics. The curriculum trace keeps `path_stage`,
+    `lane_tracked` and the lineage, whose parent IDs chain each path.
+  - Training states keep the heads; a fork that changes a `path_*`
+    setting, `generator_scale`, `level_space.edit_scale` or the buffer's
+    settings rebuilds the curriculum ([Training states](#training-states)).
 - `robot=go1|barkour|spot|go2|lite3|anymal_c|a1|b2|a2`: a Playground quadruped instead of Wojtek,
   see [Playground robots](robots.md).
 - Eval every `eval_every` iterations: deterministic policy on `eval_levels`
@@ -443,22 +514,26 @@ just train mode=terrain_cl name=parent_fork_lower_lr checkpoint_dir=artifacts/ch
   lanes, buffer with scores, returns, novelty and lineage, queued
   children, CENIE's coverage window and GMM, TRACED's transition model and
   Co-Learnability, NCC's distribution y and its moments, DORAEMON's Beta,
-  and PAIRED adversary. The following differences rebuild the curriculum
+  PATH's path heads, and PAIRED adversary. The following differences rebuild the curriculum
   from the saved random streams at the saved iteration:
   - A different `mode.curriculum`.
-  - For ACCEL, PLR and PAIRED+Evo, a change to `mode.replay_prob`,
-    `buffer_size`, `score`, `novelty_coef`, `transition_coef`,
+  - For ACCEL, PLR, PAIRED+Evo and PATH, a change to `mode.replay_prob`,
+    `buffer_size`, `replay_temperature`, `replay_staleness`, `score`,
+    `novelty_coef`, `transition_coef`,
     `colearn_coef` or `ncc_lr`, with CENIE on (`novelty_coef` > 0)
     `novelty_window`, `novelty_pairs` or `novelty_components`, and with NCC
     on (`ncc_lr` > 0) `ncc_entropy_coef` or `ncc_floor`. A state
-    saved before these fields existed counts as 0 for each coefficient. For ACCEL and PAIRED+Evo this also includes
+    saved before these fields existed counts as 0 for each coefficient
+    and 0.3 for each replay setting. For ACCEL and PAIRED+Evo this also includes
     `mode.mutation`, `generator`, `grow_max` for grow mutations,
     `generator_scale` for the easy generator, or `level_space.n_edits`
     and `level_space.edit_scale`.
   - For DR-Easy, `mode.generator_scale`. For learned PAIRED,
     `mode.latent_dim`, `gen_learning_rate` or `gen_entropy_coef`. For
     DORAEMON, `mode.doraemon_init`, `doraemon_kl_bound` or
-    `doraemon_success`.
+    `doraemon_success`. For PATH, `mode.path_mastery`, `path_patience`,
+    `path_switch`, `path_fifo`, `path_edits`, `generator_scale` or
+    `level_space.edit_scale`.
   - For donor controls, `mode.donor`. For Scheduled, `mode.schedule_start`
     or `mode.schedule_end`.
   - All other compatible differences keep the curriculum. Controls use the
@@ -547,7 +622,8 @@ Every run with a `checkpoint_dir` (and `curriculum_trace=true`, the default)
 writes `<checkpoint_dir>/<name>.curriculum.npz` beside the checkpoint: which
 level each lane ran at each iteration, what it achieved there, for
 Terrain-CL and its controls each lane's column and row, for Terrain-CL
-each lane's move, and for DORAEMON its Beta (`training/trace.py`).
+each lane's move, for DORAEMON its Beta and for PATH its stages
+(`training/trace.py`).
 
 - Recorded in `train()` from `run_iteration`'s output before
   `iteration_log` reduces it to the wandb row; the recorder only copies, so
@@ -591,14 +667,15 @@ saved snapshots.
 | `eval_iteration`, `eval_env_steps` | (E,) | iteration and `env_steps` of each in-training `evaluate()` |
 | `eval_names`, `eval_values` | (M,) str, (E, M) | one column per aggregate metric returned by any eval (`CurriculumTrace.eval[name]` has shape (E,)). An eval that omitted the metric has NaN in that column |
 | `lane_fall_rate` | (T, L) float | fraction of envs in the lane with at least one fall during the iteration, protagonist on PAIRED |
-| `lane_level_id`, `lane_parent_id`, `lane_origin` | (T, L) int64, int64, uint8 | buffered curricula only. A new level gets a run-unique ID on first exploration, even if immediately evicted. Its parent is the level mutated, or −1 for a fresh draw. A replay retains both IDs. Origin describes this visit (0 fresh, 1 replay, 2 child) |
+| `lane_level_id`, `lane_parent_id`, `lane_origin` | (T, L) int64, int64, uint8 | buffered curricula only (PATH included). A new level gets a run-unique ID on first exploration, even if immediately evicted; PATH's stage-1 levels get theirs on entering its heads. Its parent is the level mutated, or −1 for a fresh draw. A replay retains both IDs. Origin describes this visit (0 fresh, 1 replay, 2 child) |
 | `lane_prot_mean_return`, `lane_antag_max_return` | (T, L) float | PAIRED only. Mean protagonist and maximum antagonist cumulative rollout return across the lane's envs. `max(antagonist max − protagonist mean, 0)` reproduces `score` |
 | `lane_antag_success`, `lane_antag_travel` | (T, L) float | PAIRED only. Antagonist's success fraction and mean travel (m) |
 | `lane_novelty` | (T, L) float | CENIE (`mode.novelty_coef` > 0) only. Each level's novelty on this visit, the negative mean log-likelihood of its pairs under the coverage GMM |
 | `lane_atpl` | (T, L) float | TRACED (`mode.transition_coef` > 0) only. Each level's transition prediction loss on this visit. On replay iterations `score = regret + transition_coef x lane_atpl` |
 | `lane_ncc_prob` | (T, L) float | NCC (`mode.ncc_lr` > 0) only. Each level's probability under the teacher's y after the iteration's step; NaN for a level evicted that iteration |
 | `doraemon_a`, `doraemon_b` | (T, 8) float | DORAEMON only. The Beta (a, b per `param` level parameter, `PARAMS` order) the iteration's levels were drawn from, before its update |
-| `lane_tracked` | (T, L) float | DORAEMON only. Fraction of the lane's envs with no fall and travel >= half the commanded distance, the success its update used |
+| `lane_tracked` | (T, L) float | DORAEMON and PATH only. Fraction of the lane's envs with no fall and travel >= half the commanded distance: the success DORAEMON's update used, PATH's mastery |
+| `path_stage` | (T,) int | PATH only. 1 while it grows paths, 2 from the switch on |
 | `eval_difficulties`, `eval_levels` | (D,) float, (D, N, *space.shape) float64 | difficulties and ordered eval genomes, saved once. N = `eval_levels` in the config |
 | `eval_episode_iteration` | (V,) int | training iteration of each row of `eval_fell` and `eval_travel`. Match its value to `eval_iteration` for aggregate metrics or `snapshot_iteration` for a policy |
 | `eval_fell`, `eval_travel` | (V, D, N, 2) bool, float | whether each episode fell and its final displacement in metres. Success uses the robot-scaled minimum travel and a fall-free episode |

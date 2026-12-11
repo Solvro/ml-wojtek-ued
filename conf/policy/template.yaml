@@ -81,11 +81,11 @@ level_space:
   edit_scale: 0.1
 
 # --- UED algorithm ----------------------------------------------------------
-# The 18 named algorithms are combinations of the switches
+# The 19 named algorithms are combinations of the switches
 # (docs/configuration.md, `mode/`).
 mode:
   # dr | dr_easy | dr_mixed | terrain_cl | accel | plr | paired | paired_evo |
-  # doraemon
+  # doraemon | path
   # (diagnostic controls of terrain_cl: cl_yoked | cl_matched | cl_static |
   # cl_scheduled)
   curriculum: accel
@@ -95,6 +95,8 @@ mode:
   bc: none # PAIRED distillation: none | uni | bi
   replay_prob: 0.8 # replay probability once the buffer holds num_lanes levels
   buffer_size: 4000 # levels kept, highest score first
+  replay_temperature: 0.3 # buffer replay: rank temperature
+  replay_staleness: 0.3 # buffer replay: staleness share of the replay distribution
   generator_scale: 0.1 # easy generator: control points within this of flat
   grow_max: 1.3 # `grow` mutation: scale away from flat by U(1, grow_max)
   latent_dim: 16 # PAIRED adversary latent size
@@ -118,6 +120,11 @@ mode:
   doraemon_init: 100.0 # DORAEMON: starting Beta's variance is Beta(init, init)'s
   doraemon_kl_bound: 0.005 # DORAEMON: KL bound of each update of the Beta
   doraemon_success: 0.5 # DORAEMON: command-tracking success rate the Beta keeps
+  path_mastery: 0.5 # PATH: command-tracking success at which a level is mastered
+  path_patience: 20 # PATH: replays a stage-1 level gets before a fresh source replaces it
+  path_switch: 0.4 # PATH: budget share of stage 1 (0 = PATH:Active, 1 = PATH:Random)
+  path_fifo: 960 # PATH: stage 1's path heads
+  path_edits: 3 # PATH: forward edits of a child
 
 # --- PPO ---------------------------------------------------------------------
 ppo:

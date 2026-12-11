@@ -125,6 +125,7 @@ each `mode/<option>.yaml` sets its switches.
 | `sfl` | `plr` | `score: learnability` |
 | `ncc` | `plr` | `score: learnability`, `ncc_lr: 0.1` |
 | `doraemon` | `doraemon` | — |
+| `path` | `path` | `replay_prob: 0.9`, `buffer_size: 1000`, `replay_temperature: 0.1`, `replay_staleness: 0.5` |
 | `paired` | `paired` | — |
 | `paired_uni` | `paired` | `bc: uni` |
 | `paired_bi` | `paired` | `bc: bi` |
@@ -139,9 +140,11 @@ benchmark methods ([training.md](training.md#terrain-cl-controls)).
 
 | field | default | meaning |
 |---|---|---|
-| `curriculum` | — | `dr` / `dr_easy` / `dr_mixed` / `terrain_cl` / `accel` / `plr` / `paired` / `paired_evo` / `doraemon` ([training.md](training.md#trainer)), or a Terrain-CL control `cl_yoked` / `cl_matched` / `cl_static` / `cl_scheduled` ([training.md](training.md#terrain-cl-controls)) |
-| `replay_prob` | `0.8` | ACCEL/PLR/PAIRED+Evo: replay probability once the buffer holds `num_lanes` levels |
-| `buffer_size` | `4000` | ACCEL/PLR/PAIRED+Evo: levels kept (highest score) |
+| `curriculum` | — | `dr` / `dr_easy` / `dr_mixed` / `terrain_cl` / `accel` / `plr` / `paired` / `paired_evo` / `doraemon` / `path` ([training.md](training.md#trainer)), or a Terrain-CL control `cl_yoked` / `cl_matched` / `cl_static` / `cl_scheduled` ([training.md](training.md#terrain-cl-controls)) |
+| `replay_prob` | `0.8` | ACCEL/PLR/PAIRED+Evo/PATH: replay probability once the buffer holds `num_lanes` levels |
+| `buffer_size` | `4000` | ACCEL/PLR/PAIRED+Evo/PATH: levels kept (highest score) |
+| `replay_temperature` | `0.3` | buffered curricula: rank weight `(1 / rank)^(1 / replay_temperature)` (> 0) |
+| `replay_staleness` | `0.3` | buffered curricula: staleness share of the replay distribution, in [0, 1] |
 | `generator_scale` | `0.1` | easy generator: control points within this of flat (`dr_easy`, ACCEL explore) |
 | `mutation` | `local` | `local` edits, or `grow`: also scale the level away from flat by `U(1, grow_max)` |
 | `grow_max` | `1.3` | upper bound of the `grow` factor |
@@ -169,6 +172,11 @@ benchmark methods ([training.md](training.md#terrain-cl-controls)).
 | `doraemon_init` | `100.0` | DORAEMON: the starting Beta has the variance of Beta(init, init) (> 0) ([training.md](training.md#trainer)) |
 | `doraemon_kl_bound` | `0.005` | DORAEMON: KL(current \|\| new) bound of each update of the Beta (> 0) |
 | `doraemon_success` | `0.5` | DORAEMON: estimated success rate every update keeps, in (0, 1); success = no fall and >= half the commanded distance |
+| `path_mastery` | `0.5` | PATH: a lane's command-tracking success (no fall, >= half the commanded distance) at which its level is mastered, in (0, 1] ([training.md](training.md#trainer)) |
+| `path_patience` | `20` | PATH: replays a stage-1 level gets to be mastered before a fresh source replaces it (>= 1) |
+| `path_switch` | `0.4` | PATH: share of `num_timesteps` before stage 2, in [0, 1]; 0 = PATH:Active alone, 1 = PATH:Random alone |
+| `path_fifo` | `960` | PATH: stage 1's path heads, `num_lanes <= path_fifo <= buffer_size` |
+| `path_edits` | `3` | PATH: forward edits of a child (>= 1), in place of `level_space.n_edits` |
 
 ### `level_space/` — `LevelSpaceConfig`
 
@@ -178,7 +186,8 @@ benchmark methods ([training.md](training.md#terrain-cl-controls)).
 | `grid` | `grid` | `8` / `16` | `0.15` |
 
 `n_edits` / `edit_scale`: ACCEL mutation strength, training only (eval and
-render read `kind`); the only place they exist (`HFieldConfig` is arena
+render read `kind`); PATH's forward edits use `edit_scale` with
+`mode.path_edits` edits; the only place they exist (`HFieldConfig` is arena
 geometry, so `arena.n_edits=...` fails at startup). `n_edits` picks from
 `n_edits_by_mutation` by `mode.mutation`, so `mode=accel_grow` / `accel_sfl`
 on `level_space=grid` compose to 16 edits; an explicit

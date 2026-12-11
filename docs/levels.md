@@ -106,6 +106,13 @@ mode samples, mutates and renders levels through it.
   - ACCEL: `mutate` edits `level_space.n_edits` (2) parameters by
     ±`level_space.edit_scale` (0.1); `mode.mutation=grow` also scales the
     genome away from `flat`.
+  - PATH: `forward(level, rng, n_edits)` edits `mode.path_edits` (3)
+    distinct parameters toward harder: a difficulty parameter moves
+    U(0, `edit_scale`) away from `flat` (on its side, either way from an
+    interior `flat`; up from a `flat` of 0), a shape parameter
+    (`SHAPE_PARAMS`: rough wavelength, step width, block size, which no
+    direction makes harder) U(-`edit_scale`, `edit_scale`); clipped, seed
+    kept.
   - PAIRED: the generator emits the 8 parameters; a random seed is appended.
 - `grid`: a `coarse_n x coarse_n` control-point genome of i.i.d. noise, so
   levels at one scale are statistically alike: per-level success

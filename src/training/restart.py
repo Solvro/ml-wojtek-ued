@@ -77,6 +77,8 @@ def replaces_curriculum(parent: dict[str, Any], cfg: TrainConfig) -> bool:
             (
                 "replay_prob",
                 "buffer_size",
+                "replay_temperature",
+                "replay_staleness",
                 "score",
                 "novelty_coef",
                 "transition_coef",
@@ -90,12 +92,9 @@ def replaces_curriculum(parent: dict[str, Any], cfg: TrainConfig) -> bool:
             )
         if mode.ncc_lr:
             keys.update(("ncc_entropy_coef", "ncc_floor"))
+    if edits_changed(parent, cfg):
+        return True
     if curriculum in (Curriculum.accel, Curriculum.paired_evo):
-        if any(
-            getattr(cfg.level_space, k) != parent["level_space"][k]
-            for k in ("n_edits", "edit_scale")
-        ):
-            return True
         keys.update(mutation_and_exploration(cfg))
     keys.update(
         {
@@ -111,13 +110,23 @@ def replaces_curriculum(parent: dict[str, Any], cfg: TrainConfig) -> bool:
                 "doraemon_kl_bound",
                 "doraemon_success",
             ),
+            Curriculum.path: (
+                "generator_scale",
+                "path_mastery",
+                "path_patience",
+                "path_switch",
+                "path_fifo",
+                "path_edits",
+            ),
         }.get(curriculum, ())
     )
     if curriculum in DONOR:
         keys.add("donor")
     # a parent saved before CENIE, TRACED or NCC has no settings for them:
-    # it ran without
+    # it ran without; one saved before the replay settings ran at 0.3
     old = {
+        "replay_temperature": 0.3,
+        "replay_staleness": 0.3,
         "novelty_coef": 0.0,
         "transition_coef": 0.0,
         "colearn_coef": 0.0,
@@ -125,6 +134,20 @@ def replaces_curriculum(parent: dict[str, Any], cfg: TrainConfig) -> bool:
         **parent["mode"],
     }
     return any(getattr(mode, k) != old.get(k) for k in keys)
+
+
+def edits_changed(parent: dict[str, Any], cfg: TrainConfig) -> bool:
+    """Whether the level-space edits the curriculum mutates by differ:
+    ACCEL's and PAIRED+Evo's `n_edits` and `edit_scale`, PATH's
+    `edit_scale` (its edit count is `mode.path_edits`)."""
+    names = {
+        Curriculum.accel: ("n_edits", "edit_scale"),
+        Curriculum.paired_evo: ("n_edits", "edit_scale"),
+        Curriculum.path: ("edit_scale",),
+    }.get(cfg.mode.curriculum, ())
+    return any(
+        getattr(cfg.level_space, k) != parent["level_space"][k] for k in names
+    )
 
 
 def mutation_and_exploration(cfg: TrainConfig) -> set[str]:

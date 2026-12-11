@@ -11,11 +11,13 @@ from config.schema import (
     Mutation,
     Score,
 )
+from hfield.level_space import ParamSpace, mean_abs_height
 from training.buffer import LevelBuffer
 from training.context import TrainContext
 from training.controls import CONTROLS
 from training.iteration import run_levels
 from training.paired import bc_coefs, paired_regret
+from training.path import PathHeads, easiest, switch_iteration
 from training.progress import learning_progress, unvisited
 from training.terrain_cl import LaneOutcome, row_stats
 
@@ -42,6 +44,14 @@ def mutate(ctx: TrainContext, level: np.ndarray) -> np.ndarray:
     # scales the whole genome away from flat so each generation has a direction
     grow_max = mode.grow_max if mode.mutation == Mutation.grow else None
     return ctx.space.mutate(level, ctx.rng, grow_max)
+
+
+def forward(ctx: TrainContext, level: np.ndarray) -> np.ndarray:
+    """PATH's forward edit (`ParamSpace.forward`)."""
+    space = ctx.space
+    if not isinstance(space, ParamSpace):
+        raise TypeError("PATH's forward edits need level_space=param")
+    return space.forward(level, ctx.rng, ctx.cfg.mode.path_edits)
 
 
 def run_pair(
@@ -135,6 +145,42 @@ def explore_levels(ctx: TrainContext, fresh: int) -> np.ndarray:
     return dr_levels(ctx, Curriculum.dr_mixed)[:fresh]
 
 
+def path_children(
+    ctx: TrainContext,
+    levels: np.ndarray,
+    level_ids: np.ndarray,
+    out: dict[str, Any],
+) -> tuple[np.ndarray, np.ndarray]:
+    """PATH:Active's edits of a replay: forward children of its easiest
+    mastered levels, by mean episodic return minus PVL (the authors'
+    return minus value loss); none when no lane is mastered."""
+    mastered = out["lane_tracked"] >= ctx.cfg.mode.path_mastery
+    bases = easiest(mastered, out["lane_episode_return"] - out["score"])
+    if not len(bases):
+        return np.zeros((0, *ctx.space.shape)), np.empty(0, dtype=np.int64)
+    children = np.stack([forward(ctx, levels[i]) for i in bases])
+    return children, level_ids[bases]
+
+
+def queue_children(
+    ctx: TrainContext,
+    levels: np.ndarray,
+    level_ids: np.ndarray,
+    out: dict[str, Any],
+) -> None:
+    """A replay's mutations, scored on the next explore iteration: every
+    level's under ACCEL and PAIRED+Evo, PATH's forward children of its
+    mastered ones, none under PLR."""
+    curriculum = ctx.cfg.mode.curriculum
+    if curriculum == Curriculum.path:
+        ctx.children, ctx.child_parent_ids = path_children(
+            ctx, levels, level_ids, out
+        )
+    elif curriculum in (Curriculum.accel, Curriculum.paired_evo):
+        ctx.children = np.stack([mutate(ctx, level) for level in levels])
+        ctx.child_parent_ids = level_ids
+
+
 def teach(buffer: LevelBuffer, level_ids: np.ndarray) -> dict[str, Any]:
     """Under NCC the teacher's step after this iteration's buffer change,
     and the lanes' levels' y after it (NaN: evicted)."""
@@ -160,10 +206,7 @@ def accel_iteration(
         if colearn is not None:
             out["colearnability"] = colearn
         level_ids = buffer.level_ids[idx]
-        mutates = (Curriculum.accel, Curriculum.paired_evo)
-        if cfg.mode.curriculum in mutates:
-            ctx.children = np.stack([mutate(ctx, level) for level in levels])
-            ctx.child_parent_ids = level_ids
+        queue_children(ctx, levels, level_ids, out)
         return {
             **out,
             "replay": 1,
@@ -196,6 +239,102 @@ def accel_iteration(
         **buffer.stats(),
         **teach(buffer, level_ids),
     }
+
+
+def lineage(
+    level_ids: np.ndarray, parent_ids: np.ndarray, origin: int
+) -> dict[str, np.ndarray]:
+    return {
+        "lane_level_id": level_ids,
+        "lane_parent_id": parent_ids,
+        "lane_origin": np.full(len(level_ids), origin, dtype=np.uint8),
+    }
+
+
+def path_fill(
+    ctx: TrainContext, heads: PathHeads, buffer: LevelBuffer
+) -> dict[str, Any]:
+    """Stage 1 until the heads fill their FIFO: fresh easy sources, run
+    without training (the authors discard these rollouts' gradients)."""
+    n = ctx.cfg.num_lanes
+    levels = easy_levels(ctx, n)
+    out = run_levels(ctx, levels, train=False)
+    ids, parents = buffer.new_ids(n), np.full(n, -1, dtype=np.int64)
+    depth = np.zeros(n, dtype=np.int64)
+    heads.push(levels, ids, parents, depth, out["lane_episode_return"])
+    return {**out, "replay": 0, **lineage(ids, parents, 0)}
+
+
+def path_advance(
+    ctx: TrainContext, heads: PathHeads, buffer: LevelBuffer
+) -> dict[str, Any]:
+    """A stage-1 replay on distinct heads drawn uniformly: a mastered head
+    gives way to its forward child, one stuck for `mode.path_patience`
+    replays to a fresh easy source."""
+    mode, lanes = ctx.cfg.mode, ctx.cfg.num_lanes
+    idx = ctx.rng.choice(len(heads), size=lanes, replace=False)
+    levels = heads.levels[idx]
+    out = run_levels(ctx, levels, train=True)
+    ids, parents = heads.level_ids[idx], heads.parent_ids[idx]
+    done = out["lane_tracked"] >= mode.path_mastery
+    returns = out["lane_episode_return"]
+    stuck = heads.record(idx, returns, done, mode.path_patience)
+    depth = heads.depth[idx][done] + 1
+    heads.drop(idx[done | stuck])
+    if done.any():
+        children = np.stack([forward(ctx, level) for level in levels[done]])
+        heads.push(children, buffer.new_ids(len(children)), ids[done], depth)
+    k = int(stuck.sum())
+    if k:
+        heads.push(
+            easy_levels(ctx, k),
+            buffer.new_ids(k),
+            np.full(k, -1, dtype=np.int64),
+            np.zeros(k, dtype=np.int64),
+        )
+    return {
+        **out,
+        "replay": 1,
+        **lineage(ids, parents, 1),
+        "path_mastered": int(done.sum()),
+        "path_stuck": k,
+    }
+
+
+def path_transfer(
+    ctx: TrainContext, heads: PathHeads, buffer: LevelBuffer, it: int
+) -> None:
+    """Stage 2's start: the heads join the level buffer, scored 0 and seen
+    now (the authors' `_transfer_level_sampler_es_to_accel`)."""
+    if not len(heads):
+        return
+    levels = heads.levels
+    roughness = mean_abs_height(ctx.space.config, ctx.space.render(levels))
+    buffer.add(
+        levels,
+        np.zeros(len(heads)),
+        it,
+        roughness,
+        heads.last_return,
+        heads.parent_ids,
+        ids=heads.level_ids,
+    )
+    heads.drop(np.arange(len(heads)))
+
+
+def path_iteration(
+    ctx: TrainContext, buffer: LevelBuffer, it: int
+) -> dict[str, Any]:
+    """PATH: stage 1 on the path heads (filling them first) until
+    `switch_iteration`, then ACCEL on them."""
+    heads = ctx.path
+    if heads is None:
+        raise ValueError("path_iteration needs mode.curriculum=path")
+    if it >= switch_iteration(ctx.cfg):
+        path_transfer(ctx, heads, buffer, it)
+        return {**accel_iteration(ctx, buffer, it), "path_stage": 2}
+    step = path_fill if len(heads) < heads.capacity else path_advance
+    return {**step(ctx, heads, buffer), **heads.stats(), "path_stage": 1}
 
 
 def terrain_iteration(ctx: TrainContext) -> dict[str, Any]:
@@ -266,6 +405,8 @@ def run_iteration(
     ctx: TrainContext, buffer: LevelBuffer, it: int
 ) -> dict[str, Any]:
     curriculum = ctx.cfg.mode.curriculum
+    if curriculum == Curriculum.path:
+        return path_iteration(ctx, buffer, it)
     if curriculum in BUFFERED:
         return accel_iteration(ctx, buffer, it)
     if curriculum == Curriculum.paired:

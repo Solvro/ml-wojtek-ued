@@ -22,6 +22,7 @@ from training.trace import (
     LINEAGE,
     NCC,
     NOVELTY,
+    PATH_FIELDS,
     SNAPSHOTS,
     CurriculumTrace,
     TraceRecorder,
@@ -602,6 +603,29 @@ def test_doraemon_records_each_iterations_beta(tmp_path: Path) -> None:
     plain = TraceRecorder({"mode": {"curriculum": "dr"}}, None, False)
     plain.add(out, STEPS)
     assert not set(plain.arrays()) & set(DORAEMON)
+
+
+def test_path_records_its_stages_and_tracking(tmp_path: Path) -> None:
+    recorder = TraceRecorder({"mode": {"curriculum": "path"}}, None, False)
+    tracked = np.array([[0.0, 0.5, 1.0], [1.0, 1.0, 0.5]])
+    for it in range(2):
+        out = lane_outputs(np.zeros((3, 9)), np.random.default_rng(it))
+        out.update({name: np.zeros(3, np.int64) for name in LINEAGE})
+        out.update(replay=it, path_stage=it + 1, lane_tracked=tracked[it])
+        recorder.add(out, (it + 1) * STEPS)
+    trace = save_and_load(recorder, tmp_path)
+    assert trace.path_stage is not None and trace.lane_tracked is not None
+    np.testing.assert_array_equal(trace.path_stage, [1, 2])
+    np.testing.assert_array_equal(trace.lane_tracked, tracked)
+    # its tracking needs no DORAEMON Beta, and has the lineage of a buffer
+    assert trace.doraemon_a is None and trace.lane_level_id is not None
+    path = trace_path(tmp_path / "run.pkl")
+    rewrite(path, {"path_stage": np.zeros((2, 3), np.int64)})
+    with pytest.raises(ValueError, match="field path_stage"):
+        load_trace(path)
+    plain = TraceRecorder({"mode": {"curriculum": "accel"}}, None, False)
+    plain.add(out, STEPS)
+    assert not set(plain.arrays()) & set(PATH_FIELDS)
 
 
 def test_fork_keeps_parent_moves_and_child_rows(

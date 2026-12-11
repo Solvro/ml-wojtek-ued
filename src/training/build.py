@@ -6,8 +6,10 @@ from config.schema import (
     BUFFERED,
     PAIRED,
     Curriculum,
+    Generator,
     LevelSpaceKind,
     ModeConfig,
+    Mutation,
     Score,
     TrainConfig,
 )
@@ -26,6 +28,7 @@ from training.controls import (
 )
 from training.doraemon import Doraemon
 from training.novelty import Coverage
+from training.path import PathHeads
 from training.student import Student
 from training.terrain_cl import TerrainLanes
 from training.transition import TransitionModel
@@ -60,10 +63,20 @@ def check_config(cfg: TrainConfig) -> None:
             "level score is the PAIRED regret; drop the override"
         )
     check_controls(cfg)
+    check_replay(mode)
     check_novelty(mode)
     check_traced(mode)
     check_ncc(mode)
     check_doraemon(cfg)
+    check_path(cfg)
+
+
+def check_replay(mode: ModeConfig) -> None:
+    if mode.replay_temperature <= 0 or not 0 <= mode.replay_staleness <= 1:
+        raise ValueError(
+            f"mode.replay_temperature={mode.replay_temperature} must be > 0 "
+            f"and mode.replay_staleness={mode.replay_staleness} in [0, 1]"
+        )
 
 
 def check_novelty(mode: ModeConfig) -> None:
@@ -175,6 +188,58 @@ def check_doraemon(cfg: TrainConfig) -> None:
         )
 
 
+def check_path(cfg: TrainConfig) -> None:
+    mode = cfg.mode
+    if mode.curriculum != Curriculum.path:
+        return
+    if cfg.level_space.kind != LevelSpaceKind.param:
+        raise ValueError(
+            "mode=path edits the param space's terrain parameters toward "
+            f"harder; level_space={cfg.level_space.kind} has no such "
+            "direction. Use level_space=param"
+        )
+    recipe = (
+        mode.mutation == Mutation.local
+        and mode.generator == Generator.easy
+        and mode.score == Score.pvl
+    )
+    if not recipe or mode.novelty_coef or mode.ncc_lr:
+        raise ValueError(
+            "mode=path mutates by forward edits, starts paths from the easy "
+            "generator and scores by positive value loss; drop the "
+            "mode.mutation, mode.generator, mode.score, mode.novelty_coef "
+            "and mode.ncc_lr overrides"
+        )
+    check_path_values(cfg)
+
+
+def check_path_values(cfg: TrainConfig) -> None:
+    mode = cfg.mode
+    if not 0 < mode.path_mastery <= 1 or not 0 <= mode.path_switch <= 1:
+        raise ValueError(
+            f"mode.path_mastery={mode.path_mastery} must be in (0, 1] and "
+            f"mode.path_switch={mode.path_switch} in [0, 1]"
+        )
+    if min(mode.path_patience, mode.path_edits) < 1:
+        raise ValueError(
+            f"mode.path_patience={mode.path_patience} and "
+            f"mode.path_edits={mode.path_edits} must be >= 1"
+        )
+    if not cfg.num_lanes <= mode.path_fifo <= mode.buffer_size:
+        raise ValueError(
+            f"mode.path_fifo={mode.path_fifo} must hold an iteration's "
+            f"num_lanes={cfg.num_lanes} distinct heads and fit stage 2's "
+            f"mode.buffer_size={mode.buffer_size}"
+        )
+
+
+def mode_path(cfg: TrainConfig, shape: tuple[int, ...]) -> PathHeads | None:
+    """PATH's empty path heads, None for other curricula."""
+    if cfg.mode.curriculum != Curriculum.path:
+        return None
+    return PathHeads(cfg.mode.path_fifo, shape)
+
+
 def mode_doraemon(mode: ModeConfig) -> Doraemon | None:
     """DORAEMON's starting Beta, None for other curricula."""
     if mode.curriculum != Curriculum.doraemon:
@@ -277,4 +342,5 @@ def build(
         coverage=coverage,
         transition=transition,
         doraemon=mode_doraemon(cfg.mode),
+        path=mode_path(cfg, space.shape),
     )
