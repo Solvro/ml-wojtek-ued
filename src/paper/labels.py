@@ -31,6 +31,7 @@ METHODS = {
     "ncc": "NCC",
     "doraemon": "DORAEMON",
     "path": "PATH",
+    "rsdr": "RSDR",
     "paired": "PAIRED",
     "paired_uni": "PAIRED+UniBC",
     "paired_bi": "PAIRED+BiBC",

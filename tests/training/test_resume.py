@@ -23,6 +23,7 @@ from training.gmm import GMM
 from training.novelty import Coverage
 from training.path import PathHeads
 from training.restart import check_request, replaces_curriculum
+from training.rsdr import Rsdr, to_box
 from training.state import Counters, TrainingState, save_state, state_schedule
 from training.summary import SummaryWindow
 from training.terrain_cl import TerrainLanes
@@ -279,6 +280,7 @@ def live_state(ctx: TrainContext) -> dict[str, Any]:
         ("coverage", {"window", "k_min", "k_max"}),
         ("doraemon", {"low", "high", "kl_bound", "success"}),
         ("path", {"capacity"}),
+        ("rsdr", {"beta"}),
     ):
         owner = values.pop(name)
         for key in vars(owner).keys() - exempt:
@@ -318,6 +320,7 @@ def test_context_state_coverage(
             transition=TransitionModel(3, 2, jax.random.key(seed)),
             doraemon=Doraemon(100.0, 0.005, 0.5),
             path=PathHeads(4, space.shape),
+            rsdr=Rsdr(-20.0, np.random.default_rng(seed)),
         )
         teacher = args["doraemon"]
         teacher.restore((teacher.a + seed, teacher.b + seed, seed == 1))
@@ -325,6 +328,11 @@ def test_context_state_coverage(
         levels = np.full((2, *space.shape), seed / 10)
         args["path"].push(levels, ids, ids - 1, ids % 3, ids / 7)
         args["path"].visits += seed
+        sampler = args["rsdr"]
+        z, comps = sampler.sample(np.random.default_rng(seed), 16)
+        sampler.update(z, comps, to_box(z)[:, 0])
+        # every field apart, the step sizes and regularizers included
+        sampler.restore({k: v + seed for k, v in sampler.state().items()})
         window = np.full((1, 2, 3), seed)
         gmm = GMM(*(jnp.full(2, seed + i) for i in range(3)))
         args["coverage"].restore((window, gmm, seed, seed / 10))
@@ -411,6 +419,9 @@ def test_context_state_coverage(
         ("path", "level_space.n_edits=8", False),
         ("path", "ppo.learning_rate=.001", False),
         ("accel", "mode.path_switch=.5", False),
+        ("rsdr", "mode.rsdr_beta=-10", True),
+        ("rsdr", "ppo.learning_rate=.001", False),
+        ("doraemon", "mode.rsdr_beta=-10", False),
     ],
 )
 def test_same_mode_curriculum_changes(

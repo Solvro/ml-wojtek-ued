@@ -9,8 +9,9 @@ from config.schema import Score
 from hfield.level_space import PARAMS
 from training import curricula
 from training.buffer import LevelBuffer
-from training.build import mode_doraemon, mode_path, train_space
+from training.build import mode_doraemon, mode_path, mode_rsdr, train_space
 from training.ncc import Ascent
+from training.rsdr import to_box
 from training.state import mode_buffer
 
 Compose = Callable[..., Any]
@@ -301,6 +302,58 @@ def test_doraemon_iteration_needs_its_teacher(compose_cfg: Compose) -> None:
     assert ctx.doraemon is None
     with pytest.raises(ValueError, match="mode.curriculum=doraemon"):
         curricula.doraemon_iteration(ctx)
+
+
+def test_rsdr_trains_on_its_mixture_then_updates_it(
+    compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg = compose_cfg("train", "mode=rsdr", "name=t", "num_lanes=64")
+    sampler = mode_rsdr(cfg)
+    assert sampler is not None and sampler.beta == -20.0
+    ctx: Any = SimpleNamespace(
+        cfg=cfg,
+        rng=np.random.default_rng(0),
+        space=train_space(cfg),
+        rsdr=sampler,
+    )
+    runs = []
+
+    def run(_: Any, levels: np.ndarray, train: bool) -> dict[str, Any]:
+        runs.append((levels, train))
+        # J is command tracking, not the fixed-threshold success
+        tracked = 1.0 - levels[:, 0]
+        return {"lane_success": np.zeros(len(levels)), "lane_tracked": tracked}
+
+    monkeypatch.setattr(curricula, "run_levels", run)
+    before = sampler.state()
+    out = curricula.run_iteration(ctx, LevelBuffer(1), 0)
+    ((levels, train),) = runs
+    assert train and out["replay"] == 1
+    # the genomes are the mixture's draws, the noise seed a uniform draw
+    # after
+    twin = mode_rsdr(cfg)
+    assert twin is not None
+    twin.restore(before)
+    rng = np.random.default_rng(0)
+    genomes = to_box(twin.sample(rng, 64)[0])
+    np.testing.assert_array_equal(levels[:, : len(PARAMS)], genomes)
+    np.testing.assert_array_equal(levels[:, -1], rng.uniform(0, 1, 64))
+    # the trace gets the mixture they came from, then it takes its step
+    for key in ("log_weights", "means", "chols"):
+        np.testing.assert_array_equal(out[f"rsdr_{key}"], before[key])
+    assert out["rsdr/updated"] > 0
+    assert not np.array_equal(sampler.means, before["means"])
+    assert out["rsdr/train_success"] == pytest.approx(
+        np.mean(1 - genomes[:, 0])
+    )
+
+
+def test_rsdr_iteration_needs_its_sampler(compose_cfg: Compose) -> None:
+    ctx: Any = SimpleNamespace(cfg=compose_cfg("train", "mode=dr", "name=t"))
+    ctx.rsdr = mode_rsdr(ctx.cfg)
+    assert ctx.rsdr is None
+    with pytest.raises(ValueError, match="mode.curriculum=rsdr"):
+        curricula.rsdr_iteration(ctx)
 
 
 def path_ctx(compose_cfg: Compose, *overrides: str) -> Any:

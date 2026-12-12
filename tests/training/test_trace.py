@@ -23,6 +23,7 @@ from training.trace import (
     NCC,
     NOVELTY,
     PATH_FIELDS,
+    RSDR,
     SNAPSHOTS,
     CurriculumTrace,
     TraceRecorder,
@@ -626,6 +627,40 @@ def test_path_records_its_stages_and_tracking(tmp_path: Path) -> None:
     plain = TraceRecorder({"mode": {"curriculum": "accel"}}, None, False)
     plain.add(out, STEPS)
     assert not set(plain.arrays()) & set(PATH_FIELDS)
+
+
+def test_rsdr_records_each_iterations_mixture(tmp_path: Path) -> None:
+    recorder = TraceRecorder({"mode": {"curriculum": "rsdr"}}, None, False)
+    rng = np.random.default_rng(0)
+    weights = rng.normal(size=(2, 20))
+    means = rng.normal(size=(2, 20, 8))
+    chols = rng.normal(size=(2, 20, 8, 8))
+    tracked = np.array([[0.0, 0.5, 1.0], [1.0, 1.0, 0.5]])
+    for it in range(2):
+        out = lane_outputs(np.zeros((3, 9)), np.random.default_rng(it))
+        out.update(
+            replay=1,
+            rsdr_log_weights=weights[it],
+            rsdr_means=means[it],
+            rsdr_chols=chols[it],
+            lane_tracked=tracked[it],
+        )
+        recorder.add(out, (it + 1) * STEPS)
+    trace = save_and_load(recorder, tmp_path)
+    assert trace.rsdr_means is not None and trace.rsdr_chols is not None
+    np.testing.assert_array_equal(trace.rsdr_log_weights, weights)
+    np.testing.assert_array_equal(trace.rsdr_means, means)
+    np.testing.assert_array_equal(trace.rsdr_chols, chols)
+    np.testing.assert_array_equal(trace.lane_tracked, tracked)
+    assert trace.doraemon_a is None and trace.lane_level_id is None
+    path = trace_path(tmp_path / "run.pkl")
+    rewrite(path, {"rsdr_means": np.zeros((2, 20, 3))})
+    with pytest.raises(ValueError, match="field rsdr_means"):
+        load_trace(path)
+    plain = TraceRecorder({"mode": {"curriculum": "doraemon"}}, None, False)
+    out.update(doraemon_a=np.ones(8), doraemon_b=np.ones(8))
+    plain.add(out, STEPS)
+    assert not set(plain.arrays()) & set(RSDR[:-1])
 
 
 def test_fork_keeps_parent_moves_and_child_rows(

@@ -67,6 +67,7 @@ mode:
   path_switch: 0.4
   path_fifo: 960
   path_edits: 3
+  rsdr_beta: -20.0
 
 # mujoco_playground's locomotion recipe
 ppo:

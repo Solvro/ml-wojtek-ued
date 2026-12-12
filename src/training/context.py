@@ -15,6 +15,7 @@ from training.controls import ControlLanes
 from training.doraemon import Doraemon
 from training.novelty import Coverage
 from training.path import PathHeads
+from training.rsdr import Rsdr
 from training.student import Student
 from training.terrain_cl import TerrainLanes
 from training.transition import TransitionModel
@@ -84,3 +85,5 @@ class TrainContext:
     doraemon: Doraemon | None = None
     # PATH's stage-1 path heads, None elsewhere
     path: PathHeads | None = None
+    # RSDR's training distribution, None elsewhere
+    rsdr: Rsdr | None = None

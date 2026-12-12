@@ -24,6 +24,7 @@ from training.terrain_cl import TOP_ROW
 from training.trace import (
     FALLS,
     LANE_KEYS,
+    RSDR_MIXTURE,
     CurriculumTrace,
     TraceRecorder,
     load_trace,
@@ -623,6 +624,33 @@ def test_doraemon_cpu_smoke(
 
 @pytest.mark.slow
 @pytest.mark.usefixtures("compile_cache")
+def test_rsdr_cpu_smoke(
+    compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    run = FakeRun()
+    monkeypatch.setattr(train_module.wandb, "init", lambda **_: run)
+    cfg = compose_cfg(
+        "train", "mode=rsdr", "name=t", f"checkpoint_dir={tmp_path}", *TINY
+    )
+    train_module.train(cfg, "rsdr")
+    assert [row["replay"] for row in run.logs] == [1, 1, 1]
+    for row in run.logs:
+        assert not any(key.startswith(("lane_", "rsdr_")) for key in row)
+        assert 0 <= row["rsdr/train_success"] <= 1
+        assert 0 <= row["rsdr/updated"] <= 20
+    trace = load_trace(tmp_path / "t.curriculum.npz")
+    arrays = [getattr(trace, key) for key in RSDR_MIXTURE]
+    assert all(a is not None for a in arrays) and trace.lane_tracked is not None
+    weights, means, chols = arrays
+    assert means.shape == (3, 20, 8) and chols.shape == (3, 20, 8, 8)
+    np.testing.assert_allclose(np.exp(weights).sum(axis=1), 1.0)
+    # each iteration samples the mixture the previous one left
+    assert not np.array_equal(means[1], means[0])
+    assert trace.lane_tracked.shape == (3, 2)
+
+
+@pytest.mark.slow
+@pytest.mark.usefixtures("compile_cache")
 def test_path_cpu_smoke(
     compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -847,6 +875,7 @@ def check_dirty_warnings(
         "ncc",
         "doraemon",
         "path",
+        "rsdr",
         "paired",
         "paired_evo",
         "cl_scheduled",

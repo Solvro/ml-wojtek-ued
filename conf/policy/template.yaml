@@ -81,11 +81,11 @@ level_space:
   edit_scale: 0.1
 
 # --- UED algorithm ----------------------------------------------------------
-# The 19 named algorithms are combinations of the switches
+# The 20 named algorithms are combinations of the switches
 # (docs/configuration.md, `mode/`).
 mode:
   # dr | dr_easy | dr_mixed | terrain_cl | accel | plr | paired | paired_evo |
-  # doraemon | path
+  # doraemon | path | rsdr
   # (diagnostic controls of terrain_cl: cl_yoked | cl_matched | cl_static |
   # cl_scheduled)
   curriculum: accel
@@ -125,6 +125,7 @@ mode:
   path_switch: 0.4 # PATH: budget share of stage 1 (0 = PATH:Active, 1 = PATH:Random)
   path_fifo: 960 # PATH: stage 1's path heads
   path_edits: 3 # PATH: forward edits of a child
+  rsdr_beta: -20.0 # RSDR: risk parameter of its target exp(beta J) (< 0: hard levels)
 
 # --- PPO ---------------------------------------------------------------------
 ppo:

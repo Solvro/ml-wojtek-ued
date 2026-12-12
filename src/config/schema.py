@@ -47,6 +47,9 @@ class Curriculum(StrEnum):
     doraemon = "doraemon"
     # PATH's difficulty paths, then ACCEL on their levels (training/path.py)
     path = "path"
+    # RSDR's risk-tilted Gaussian mixture over the param genome
+    # (training/rsdr.py)
+    rsdr = "rsdr"
     # diagnostic controls of terrain_cl (training/controls.py)
     cl_yoked = "cl_yoked"
     cl_matched = "cl_matched"
@@ -169,6 +172,9 @@ class ModeConfig:
     path_switch: float = MISSING
     path_fifo: int = MISSING
     path_edits: int = MISSING
+    # RSDR: the risk parameter of its target exp(beta J) (< 0 leans on
+    # the levels of low command-tracking success)
+    rsdr_beta: float = MISSING
 
 
 @dataclass

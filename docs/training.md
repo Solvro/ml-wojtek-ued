@@ -1,6 +1,6 @@
 # Training
 
-The brax-PPO student, the 19 curricula (`conf/mode/`), Terrain-CL's four
+The brax-PPO student, the 20 curricula (`conf/mode/`), Terrain-CL's four
 diagnostic controls, the curriculum trace, PAIRED, and the measured
 throughput.
 
@@ -363,6 +363,60 @@ levels.
   - Training states keep the heads; a fork that changes a `path_*`
     setting, `generator_scale`, `level_space.edit_scale` or the buffer's
     settings rebuilds the curriculum ([Training states](#training-states)).
+- `mode=rsdr`: RSDR (Jeong & Yang 2026, "Distributionally Robust Domain
+  Randomization with Learned Risk-Sensitive Dynamics Samplers", NeurIPS;
+  `training/rsdr.py`, after the authors' `gmmppo`): DR from a mixture of
+  20 full-covariance Gaussians over the `param` genome, mapped onto
+  [0, 1] by a tanh (the noise seed stays uniform), fitted after every
+  iteration by reverse KL to the tilted target exp(`rsdr_beta` J) on the
+  uniform box. `level_space=param` only; anything else fails at startup.
+  - Every iteration trains on `num_lanes` levels drawn from the mixture,
+    then updates it on their `lane_tracked` as J (the command-tracking
+    success DORAEMON and PATH use; the authors' J is the mean clipped
+    per-step reward, in [0, 1] on their tasks).
+  - The update is the authors' GMMVI step (`make_gmm_update`) on the
+    iteration's draws, against the components they came from weighted by
+    their counts: each component's KL bound adapts (x0.9 unless its
+    reward improved, else x1.1, within [1e-4, 1]); a weighted quadratic
+    fit of log(target / mixture) per component (MORE) gives its natural
+    gradient; a bisection on eta keeps KL(new || old) near the bound, eta
+    >= 1; then the weights step by each component's expected log-ratio.
+    A component whose fit or step fails stays. Component adaptation is
+    off, as in theirs.
+  - Start: the authors' 20 components with means ~ N(0, 0.1²) and
+    covariance 0.01 I in the latent space, narrow around the box centre
+    (their start is the centre, not the nominal dynamics). Drawn from a
+    generator seeded by `seed`, apart from the run's level stream.
+  - `rsdr_beta` -20: the authors' choice on 4 of their 6 tasks (CartPole,
+    Walker and both Panda tasks; -30 on Acrobot and Cheetah). < 0 leans
+    on low-success levels, 0 spreads it uniformly, > 0 on high-success
+    ones.
+  - Differs from the paper: J is command tracking, where they use the
+    mean per-step reward; one update per iteration on `num_lanes` levels
+    (theirs: every PPO update on 1024 envs, a draw per env); their critic
+    observes the dynamics in every method, here none does; the fixed-KL-
+    radius variant (`fixed_radius`) is not ported, their main runs fix
+    beta.
+  - Differs from the authors' code: the update reads each draw's latent
+    point, where theirs maps the genome back through an arctanh clipped
+    1e-6 from the box's faces (`inv_bijector`). Components that draw no
+    levels still step every iteration and stretch into the tanh's
+    saturation; past the clip their draws read hundreds of nats too
+    unlikely, the weight step hands such a component the whole mixture,
+    and every level then sits on a corner of the box.
+  - With J in [0, 1] a level of 0 tracking weighs e^20 as much as a
+    mastered one: the sampler leaves mastered terrain and can settle on
+    terrain a weak robot cannot cross.
+  - Logged every iteration: `rsdr/train_success` (mean J),
+    `/kl_to_uniform` (KL(mixture || uniform), estimated on its draws),
+    `/updated` (components stepped), `/kl_step` (their mean KL),
+    `/stepsize` (mean KL bound), `/weight_entropy`, and `/mean/<param>`,
+    `/std/<param>` of the iteration's levels; the curriculum trace keeps
+    each iteration's mixture (`rsdr_log_weights`, `rsdr_means`,
+    `rsdr_chols`) and J (`lane_tracked`).
+  - Training states keep the mixture with its step sizes, regularizers,
+    etas and rewards; a fork that changes `rsdr_beta` rebuilds the
+    curriculum ([Training states](#training-states)).
 - `robot=go1|barkour|spot|go2|lite3|anymal_c|a1|b2|a2`: a Playground quadruped instead of Wojtek,
   see [Playground robots](robots.md).
 - Eval every `eval_every` iterations: deterministic policy on `eval_levels`
@@ -514,7 +568,7 @@ just train mode=terrain_cl name=parent_fork_lower_lr checkpoint_dir=artifacts/ch
   lanes, buffer with scores, returns, novelty and lineage, queued
   children, CENIE's coverage window and GMM, TRACED's transition model and
   Co-Learnability, NCC's distribution y and its moments, DORAEMON's Beta,
-  PATH's path heads, and PAIRED adversary. The following differences rebuild the curriculum
+  PATH's path heads, RSDR's mixture, and PAIRED adversary. The following differences rebuild the curriculum
   from the saved random streams at the saved iteration:
   - A different `mode.curriculum`.
   - For ACCEL, PLR, PAIRED+Evo and PATH, a change to `mode.replay_prob`,
@@ -533,7 +587,7 @@ just train mode=terrain_cl name=parent_fork_lower_lr checkpoint_dir=artifacts/ch
     DORAEMON, `mode.doraemon_init`, `doraemon_kl_bound` or
     `doraemon_success`. For PATH, `mode.path_mastery`, `path_patience`,
     `path_switch`, `path_fifo`, `path_edits`, `generator_scale` or
-    `level_space.edit_scale`.
+    `level_space.edit_scale`. For RSDR, `mode.rsdr_beta`.
   - For donor controls, `mode.donor`. For Scheduled, `mode.schedule_start`
     or `mode.schedule_end`.
   - All other compatible differences keep the curriculum. Controls use the
@@ -622,8 +676,8 @@ Every run with a `checkpoint_dir` (and `curriculum_trace=true`, the default)
 writes `<checkpoint_dir>/<name>.curriculum.npz` beside the checkpoint: which
 level each lane ran at each iteration, what it achieved there, for
 Terrain-CL and its controls each lane's column and row, for Terrain-CL
-each lane's move, for DORAEMON its Beta and for PATH its stages
-(`training/trace.py`).
+each lane's move, for DORAEMON its Beta, for PATH its stages and for
+RSDR its mixture (`training/trace.py`).
 
 - Recorded in `train()` from `run_iteration`'s output before
   `iteration_log` reduces it to the wandb row; the recorder only copies, so
@@ -674,8 +728,9 @@ saved snapshots.
 | `lane_atpl` | (T, L) float | TRACED (`mode.transition_coef` > 0) only. Each level's transition prediction loss on this visit. On replay iterations `score = regret + transition_coef x lane_atpl` |
 | `lane_ncc_prob` | (T, L) float | NCC (`mode.ncc_lr` > 0) only. Each level's probability under the teacher's y after the iteration's step; NaN for a level evicted that iteration |
 | `doraemon_a`, `doraemon_b` | (T, 8) float | DORAEMON only. The Beta (a, b per `param` level parameter, `PARAMS` order) the iteration's levels were drawn from, before its update |
-| `lane_tracked` | (T, L) float | DORAEMON and PATH only. Fraction of the lane's envs with no fall and travel >= half the commanded distance: the success DORAEMON's update used, PATH's mastery |
+| `lane_tracked` | (T, L) float | DORAEMON, PATH and RSDR only. Fraction of the lane's envs with no fall and travel >= half the commanded distance: the success DORAEMON's update used, PATH's mastery, RSDR's J |
 | `path_stage` | (T,) int | PATH only. 1 while it grows paths, 2 from the switch on |
+| `rsdr_log_weights`, `rsdr_means`, `rsdr_chols` | (T, 20), (T, 20, 8), (T, 20, 8, 8) float | RSDR only. The mixture the iteration's levels were drawn from, before its update: log-weights, latent means and Cholesky factors (`PARAMS` order; a genome is (tanh(z) + 1) / 2) |
 | `eval_difficulties`, `eval_levels` | (D,) float, (D, N, *space.shape) float64 | difficulties and ordered eval genomes, saved once. N = `eval_levels` in the config |
 | `eval_episode_iteration` | (V,) int | training iteration of each row of `eval_fell` and `eval_travel`. Match its value to `eval_iteration` for aggregate metrics or `snapshot_iteration` for a policy |
 | `eval_fell`, `eval_travel` | (V, D, N, 2) bool, float | whether each episode fell and its final displacement in metres. Success uses the robot-scaled minimum travel and a fall-free episode |

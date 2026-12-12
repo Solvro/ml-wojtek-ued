@@ -61,6 +61,9 @@ Compose = Callable[..., Any]
         (("mode=path", "mode.path_edits=0"), ">= 1"),
         (("mode=path", "mode.path_fifo=255"), "num_lanes=256"),
         (("mode=path", "mode.path_fifo=1001"), "buffer_size=1000"),
+        (("mode=rsdr", "level_space=grid"), "level_space=param"),
+        (("mode=rsdr", "mode.rsdr_beta=nan"), "finite"),
+        (("mode=rsdr", "mode.rsdr_beta=-inf"), "finite"),
     ],
 )
 def test_check_config_rejects(
@@ -119,6 +122,20 @@ def test_ncc_on_a_buffered_curriculum_passes(
     compose_cfg: Compose, overrides: tuple[str, ...]
 ) -> None:
     check_config(compose_cfg("train", "name=t", *overrides))
+
+
+def test_rsdr_on_the_param_space_passes(compose_cfg: Compose) -> None:
+    # any finite beta: < 0 risk-averse, 0 uniform, > 0 risk-seeking
+    for beta in ("-30", "0", "5"):
+        check_config(
+            compose_cfg(
+                "train", "name=t", "mode=rsdr", f"mode.rsdr_beta={beta}"
+            )
+        )
+    # its setting is only checked on RSDR
+    check_config(
+        compose_cfg("train", "name=t", "mode=dr", "mode.rsdr_beta=nan")
+    )
 
 
 @pytest.mark.parametrize(
