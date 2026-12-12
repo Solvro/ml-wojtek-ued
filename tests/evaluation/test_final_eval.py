@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from evaluation import final_eval
-from evaluation.rollout import Episodes, episode_return, rollout
+from evaluation.rollout import Episodes, episode_return, rollout, trajectory
 
 
 def eval_cfg(compose_cfg: Callable[..., Any], *overrides: str) -> Any:
@@ -17,7 +17,59 @@ def eval_cfg(compose_cfg: Callable[..., Any], *overrides: str) -> Any:
 
 def episodes(levels: int, ret: float) -> Episodes:
     shape = (levels, 2)
-    return Episodes(np.zeros(shape), np.full(shape, 5.0), np.full(shape, ret))
+    return Episodes(
+        fell=np.zeros(shape),
+        travel=np.full(shape, 5.0),
+        episode_return=np.full(shape, ret),
+        peak_travel=np.full(shape, 5.0),
+        reach=np.full(shape, 0.5),
+        end_reach=np.full(shape, 0.5),
+    )
+
+
+def test_trajectory_stops_before_the_first_done() -> None:
+    # env 0 walks +x, falls on step 2 and auto-resets to its spawn; env 1
+    # walks to x = 3, past the 2 m patch rim, and comes back to x = 2.5
+    xy = jnp.asarray(
+        [
+            [[1.0, 0.0], [2.5, 0.0], [0.0, 0.0], [0.5, 0.0]],
+            [[1.0, 0.0], [2.0, 0.0], [3.0, 0.0], [2.5, 0.0]],
+        ]
+    )
+    discount = jnp.asarray([[1.0, 1.0, 0.0, 1.0], [1.0, 1.0, 1.0, 1.0]])
+    path = trajectory(xy, jnp.zeros((2, 2)), jnp.zeros((2, 2)), discount, 2.0)
+    np.testing.assert_allclose(path.travel, [2.5, 2.5])
+    np.testing.assert_allclose(path.peak_travel, [2.5, 3.0])
+    np.testing.assert_allclose(path.reach, [1.25, 1.5])
+    np.testing.assert_allclose(path.end_reach, [1.25, 1.25])
+
+
+def test_trajectory_of_a_done_on_the_first_step_is_the_spawn() -> None:
+    xy = jnp.asarray([[[0.0, 0.0], [0.0, 0.0]]])
+    spawn = jnp.asarray([[0.5, 0.0]])
+    path = trajectory(xy, spawn, jnp.zeros((1, 2)), jnp.zeros((1, 2)), 2.0)
+    np.testing.assert_allclose(path.travel, [0.0])
+    np.testing.assert_allclose(path.peak_travel, [0.0])
+    np.testing.assert_allclose(path.reach, [0.25])
+    np.testing.assert_allclose(path.end_reach, [0.25])
+
+
+def test_path_rates_split_falls_on_and_off_the_level() -> None:
+    shape = (1, 4)
+    passes = [
+        Episodes(
+            fell=np.asarray([[1.0, 1.0, 0.0, 0.0]]),
+            travel=np.ones(shape),
+            episode_return=np.ones(shape),
+            peak_travel=np.asarray([[0.5, 2.0, 2.0, 0.5]]),
+            reach=np.asarray([[0.5, 1.2, 1.1, 0.4]]),
+            end_reach=np.asarray([[0.5, 1.2, 0.9, 0.4]]),
+        )
+    ] * 2
+    rates = final_eval.path_rates("s", passes, threshold=1.0)
+    assert rates["s/passage_rate"] == pytest.approx(0.5)
+    assert rates["s/left_level_rate"] == pytest.approx(0.5)
+    assert rates["s/fall_off_level_rate"] == pytest.approx(0.25)
 
 
 def test_episode_return_stops_after_first_done() -> None:
@@ -86,13 +138,14 @@ def test_rollout_returns_per_level_episode_returns(
     )
     reward = jnp.asarray([[1.0, 1.0, 1.0]] * 4)
     discount = jnp.asarray([[1.0, 1.0, 1.0]] * 2 + [[0.0, 1.0, 1.0]] * 2)
-    log = {"xy": jnp.ones((4, 3, 2)), "fell": 1.0 - discount}
+    log = {"xy": jnp.full((4, 3, 2), 3.0), "fell": 1.0 - discount}
     data = SimpleNamespace(
         reward=reward, discount=discount, extras={"log": log}
     )
     state = SimpleNamespace(data=SimpleNamespace(qpos=jnp.zeros((4, 7))))
     ctx: Any = SimpleNamespace(
         cfg=cfg,
+        config=SimpleNamespace(patch_radius=2.0),
         layout=layout,
         params=None,
         assemble=lambda levels: levels,
@@ -102,3 +155,7 @@ def test_rollout_returns_per_level_episode_returns(
     out = rollout(ctx, np.zeros((2, 5)), jax.random.key(0))
     np.testing.assert_allclose(out.episode_return, [[3.0, 3.0], [1.0, 1.0]])
     np.testing.assert_allclose(out.fell, [[0.0, 0.0], [1.0, 1.0]])
+    # level 1 fell on the first step: its travel is the spawn's, not the
+    # auto-reset episode's
+    np.testing.assert_allclose(out.travel, [[np.hypot(3, 3)] * 2, [0.0, 0.0]])
+    np.testing.assert_allclose(out.reach, [[1.5, 1.5], [0.0, 0.0]])

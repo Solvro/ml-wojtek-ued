@@ -10,8 +10,14 @@ Entry point `scripts/eval_brax.py`; code in `src/evaluation/final_eval.py`
 `just eval checkpoint=<run>.pkl name=<run>_final_eval out_dir=<dir>`
 (`conf/eval.yaml`; pass the run's `robot`, `level_space`, `arena`).
 Loads a `brax_ued.py` checkpoint, deterministic
-policy, no physics DR, no `no_progress` cut. Success = no fall and >=
-the robot's threshold from spawn after the robot's level:
+policy, no physics DR, no `no_progress` cut. Commands are straight ahead
+(`vy = wz = 0`, every `train=False` env): Playground robots draw vx from
+the threshold-reaching floor to their top speed, Wojtek from `WOJTEK_VX`
+with no stand, slow, fast, back, spin or arc modes. A turn or strafe
+command bends the path and caps straight-line travel below the threshold
+(with Playground's full yaw range, perfect tracking would pass 0.28 of
+flat Spot levels). Success = no fall and >= the robot's threshold from
+spawn after the robot's level:
 `robots.scale.min_travel(cfg.robot, cfg.min_travel)` = 1.0 m Wojtek,
 2.4 m A1, 2.5 m Go1 and Barkour, 2.7 m Go2, 3.2 m A2, 3.4 m Lite3, 4.3 m Spot, 4.8 m B2, 5.5 m ANYmal C at `min_travel=1.0`, in
 `robots.scale.level_steps(cfg.robot, cfg.level_steps)` = 300 steps, A2 360, Lite3 420, ANYmal C 660, B2 600, Spot
@@ -30,6 +36,14 @@ on).
   an episode up to its first done (the env auto-resets after it), mean
   over levels, with a bootstrap CI. Comparable within a robot only (each
   robot has its own reward).
+- Every set also reports where episodes end, from the path up to the
+  first done (the done step's position and later are the auto-reset's):
+  `passage_rate` (past the threshold before any fall), `mean_peak_travel`
+  (m), `mean_reach` and `left_level_rate` (Chebyshev offset from the tile
+  centre over `patch_radius`, > 1 = past the level's rim onto the flat
+  gap), `fall_off_level_rate` (a fall past the rim). The rim is not
+  tapered: a sloped or stepped level ends in a cliff to the flat gap.
+  `travel` is the distance from spawn at the end, or just before a fall.
 - `suite/<terrain>_<k>`: held-out structured terrains no method trains on,
   written straight into a tile, radial so heading does not matter:
   stairs up/down (2k cm steps every 0.3 m), slopes up/down (5k°), trenches
@@ -56,12 +70,12 @@ on).
 - Writes `<name>.json` (metrics) and `<name>.npz` to `out_dir`, and the
   metrics to the wandb run summary. npz arrays (pass x level x episode
   unless noted):
-  - `random_d<d>_fell`, `random_d<d>_travel`, `random_d<d>_return`
-    (also `param_uniform_return`); `random_levels` (levels x
-    genome): the d=1 base genomes of the `random/d*` sets.
+  - `random_d<d>_<field>` and `param_uniform_<field>` for every
+    `rollout.Episodes` field: `fell`, `travel`, `return`, `peak_travel`,
+    `reach`, `end_reach`; `random_levels` (levels x genome): the d=1 base
+    genomes of the `random/d*` sets.
   - `suite_success` (28 terrain x strength cells).
-  - `param` only: `param_uniform_fell`, `param_uniform_travel`,
-    `param_uniform_levels` (levels x genome).
+  - `param` only: `param_uniform_levels` (levels x genome).
 - SLURM: `slurm/eval_brax.sbatch` (same task layout as `brax_ued.sbatch`).
 
 ### Evaluating a snapshot
