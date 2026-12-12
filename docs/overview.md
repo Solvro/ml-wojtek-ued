@@ -98,7 +98,7 @@ feedback ([training.md](training.md#terrain-cl-controls)).
 | `a1` | Unitree A1 (Go1 joystick on a feet-only rewrite of Menagerie’s A1) | 2.5 | Go1's |
 | `anymal_c` | ANYbotics ANYmal C (Go1 joystick on Menagerie's MJX model) | 3.9 | Go1's |
 
-- A1, B2, Lite3 and ANYmal C use leg length to scale terrain, the critic’s
+- A1, A2, B2, Lite3 and ANYmal C use leg length to scale terrain, the critic’s
   height scan and the success threshold. Go1, Go2, Barkour and Spot use
   their published scales.
 - Details: [robots.md](robots.md).
