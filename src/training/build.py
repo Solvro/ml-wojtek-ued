@@ -29,6 +29,7 @@ from training.controls import (
 from training.doraemon import Doraemon
 from training.novelty import Coverage
 from training.path import PathHeads
+from training.rsdr import Rsdr
 from training.student import Student
 from training.terrain_cl import TerrainLanes
 from training.transition import TransitionModel
@@ -69,6 +70,7 @@ def check_config(cfg: TrainConfig) -> None:
     check_ncc(mode)
     check_doraemon(cfg)
     check_path(cfg)
+    check_rsdr(cfg)
 
 
 def check_replay(mode: ModeConfig) -> None:
@@ -233,6 +235,20 @@ def check_path_values(cfg: TrainConfig) -> None:
         )
 
 
+def check_rsdr(cfg: TrainConfig) -> None:
+    mode = cfg.mode
+    if mode.curriculum != Curriculum.rsdr:
+        return
+    if cfg.level_space.kind != LevelSpaceKind.param:
+        raise ValueError(
+            "mode=rsdr samples the param space's terrain parameters; "
+            f"level_space={cfg.level_space.kind} has none. Use "
+            "level_space=param"
+        )
+    if not np.isfinite(mode.rsdr_beta):
+        raise ValueError(f"mode.rsdr_beta={mode.rsdr_beta} must be finite")
+
+
 def mode_path(cfg: TrainConfig, shape: tuple[int, ...]) -> PathHeads | None:
     """PATH's empty path heads, None for other curricula."""
     if cfg.mode.curriculum != Curriculum.path:
@@ -247,6 +263,14 @@ def mode_doraemon(mode: ModeConfig) -> Doraemon | None:
     return Doraemon(
         mode.doraemon_init, mode.doraemon_kl_bound, mode.doraemon_success
     )
+
+
+def mode_rsdr(cfg: TrainConfig) -> Rsdr | None:
+    """RSDR's starting mixture, drawn from the run's seed; None for other
+    curricula."""
+    if cfg.mode.curriculum != Curriculum.rsdr:
+        return None
+    return Rsdr(cfg.mode.rsdr_beta, np.random.default_rng(cfg.seed))
 
 
 def train_space(cfg: TrainConfig) -> LevelSpace:
@@ -343,4 +367,5 @@ def build(
         transition=transition,
         doraemon=mode_doraemon(cfg.mode),
         path=mode_path(cfg, space.shape),
+        rsdr=mode_rsdr(cfg),
     )

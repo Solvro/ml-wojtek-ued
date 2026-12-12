@@ -32,18 +32,19 @@ HISTORY_WORKERS = 16
 # composition is logged every iteration and PLR alternates replay and new
 # levels, so it is smoothed with a running mean over this many grid points
 SMOOTH = 9
-# tab10 has ten colours for nineteen methods; the PAIRED family is dashed.
+# tab10 has ten colours for twenty methods; the PAIRED family is dashed.
 # Terrain-CL's controls (after Terrain-CL in METHODS) take shades of its
 # red and are dotted, so the other methods keep their colours
 _TAB10 = plt.get_cmap("tab10")
-# in METHODS order: ACCEL-CENIE, TRACED, NCC, DORAEMON, PATH, then the
-# PAIRED family
+# in METHODS order: ACCEL-CENIE, TRACED, NCC, DORAEMON, PATH, RSDR, then
+# the PAIRED family
 _EXTRA = (
     "navy",
     "teal",
     "yellowgreen",
     "chocolate",
     "deeppink",
+    "olive",
     "black",
     "goldenrod",
     "darkviolet",

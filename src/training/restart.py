@@ -118,6 +118,7 @@ def replaces_curriculum(parent: dict[str, Any], cfg: TrainConfig) -> bool:
                 "path_fifo",
                 "path_edits",
             ),
+            Curriculum.rsdr: ("rsdr_beta",),
         }.get(curriculum, ())
     )
     if curriculum in DONOR:

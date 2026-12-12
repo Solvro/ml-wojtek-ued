@@ -1,7 +1,7 @@
 """A run's curriculum history, written beside its checkpoint: every
 iteration's levels and lane outcomes, the rows of Terrain-CL and its
-controls, Terrain-CL's moves, DORAEMON's Beta, PATH's stages, and the
-in-training eval curve."""
+controls, Terrain-CL's moves, DORAEMON's Beta, PATH's stages, RSDR's
+mixture, and the in-training eval curve."""
 
 import dataclasses
 import json
@@ -18,6 +18,7 @@ import numpy as np
 from config.schema import BUFFERED, PAIRED
 from hfield.level_space import PARAMS
 from training.atomic import atomic_file
+from training.rsdr import COMPONENTS, MIXTURE
 from training.trace_segments import join_segments
 
 if TYPE_CHECKING:
@@ -75,13 +76,17 @@ NCC = ("lane_ncc_prob",)
 # DORAEMON: the Beta (a, b per param level parameter) each iteration's
 # levels were drawn from, before its update
 DORAEMON_BETA = ("doraemon_a", "doraemon_b")
-# DORAEMON and PATH: each lane's command-tracking success, what DORAEMON
-# updates its Beta on and PATH's mastery
+# DORAEMON, PATH and RSDR: each lane's command-tracking success, what
+# DORAEMON updates its Beta on, PATH's mastery and RSDR's J
 TRACKED = ("lane_tracked",)
 DORAEMON = (*DORAEMON_BETA, *TRACKED)
 # PATH: each iteration's stage (1: growing paths, 2: ACCEL on them)
 PATH_STAGE = ("path_stage",)
 PATH_FIELDS = (*PATH_STAGE, *TRACKED)
+# RSDR: the mixture (log-weights, latent means and Cholesky factors) each
+# iteration's levels were drawn from, before its update
+RSDR_MIXTURE = tuple(f"rsdr_{name}" for name in MIXTURE)
+RSDR = (*RSDR_MIXTURE, *TRACKED)
 EPISODES = ("eval_difficulties", "eval_levels", "eval_fell", "eval_travel")
 SNAPSHOTS = ("snapshot_iteration", "snapshot_env_steps", "snapshot_path")
 # The episode index and snapshot paths were added to existing groups.
@@ -97,6 +102,7 @@ OPTIONAL = (
     DORAEMON_BETA,
     TRACKED,
     PATH_STAGE,
+    RSDR_MIXTURE,
     EPISODES,
     ("eval_episode_iteration",),
     SNAPSHOTS[:2],
@@ -149,6 +155,9 @@ class CurriculumTrace:
     doraemon_b: np.ndarray | None = None
     lane_tracked: np.ndarray | None = None  # (T, L)
     path_stage: np.ndarray | None = None  # (T,)
+    rsdr_log_weights: np.ndarray | None = None  # (T, COMPONENTS)
+    rsdr_means: np.ndarray | None = None  # (T, COMPONENTS, len(PARAMS))
+    rsdr_chols: np.ndarray | None = None  # (T, COMPONENTS, P, P)
     eval_difficulties: np.ndarray | None = None
     eval_levels: np.ndarray | None = None
     eval_fell: np.ndarray | None = None
@@ -193,6 +202,7 @@ class TraceRecorder:
             *(NCC if config["mode"].get("ncc_lr") else ()),
             *(DORAEMON if curriculum == "doraemon" else ()),
             *(PATH_FIELDS if curriculum == "path" else ()),
+            *(RSDR if curriculum == "rsdr" else ()),
         )
         self.steps: defaultdict[str, list[np.ndarray]] = defaultdict(list)
         self.snapshots: list[tuple[int, int, Path]] = []
@@ -488,6 +498,11 @@ def check_layout(
     expected.update({key: ((t, lanes), "iu") for key in LINEAGE})
     expected.update({key: ((t, len(PARAMS)), "f") for key in DORAEMON_BETA})
     expected.update({key: ((t,), "iu") for key in PATH_STAGE})
+    k, p = COMPONENTS, len(PARAMS)
+    shapes = ((t, k), (t, k, p), (t, k, p, p))
+    expected.update(
+        {key: (s, "f") for key, s in zip(RSDR_MIXTURE, shapes, strict=True)}
+    )
     expected.update(capture_layout(path, arrays, genome))
     for name, array in arrays.items():
         check_field(path, name, array, *expected[name])

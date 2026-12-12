@@ -81,6 +81,7 @@ OPTIONS = {
         "ncc",
         "doraemon",
         "path",
+        "rsdr",
         "paired",
         "paired_uni",
         "paired_bi",
@@ -149,6 +150,7 @@ def test_train_defaults(compose_cfg: Compose) -> None:
         ("ncc", Curriculum.plr, Mutation.local, Score.learnability),
         ("doraemon", Curriculum.doraemon, Mutation.local, Score.pvl),
         ("path", Curriculum.path, Mutation.local, Score.pvl),
+        ("rsdr", Curriculum.rsdr, Mutation.local, Score.pvl),
         ("paired", Curriculum.paired, Mutation.local, Score.pvl),
     ],
 )
@@ -243,6 +245,13 @@ def test_path_defaults_are_the_authors(compose_cfg: Compose) -> None:
             assert replay == ((0.9, 1000), (0.1, 0.5))
         else:
             assert replay[1] == (0.3, 0.3)
+
+
+def test_rsdr_beta_is_the_authors(compose_cfg: Compose) -> None:
+    for mode in OPTIONS["mode"]:
+        cfg = compose_cfg("train", f"mode={mode}", "name=t")
+        # Jeong & Yang 2026: the beta they chose on 4 of their 6 tasks
+        assert cfg.mode.rsdr_beta == -20.0
 
 
 def test_student_entropy_default_is_brax_recipe(compose_cfg: Compose) -> None:

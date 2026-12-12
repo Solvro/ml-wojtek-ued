@@ -126,6 +126,7 @@ each `mode/<option>.yaml` sets its switches.
 | `ncc` | `plr` | `score: learnability`, `ncc_lr: 0.1` |
 | `doraemon` | `doraemon` | — |
 | `path` | `path` | `replay_prob: 0.9`, `buffer_size: 1000`, `replay_temperature: 0.1`, `replay_staleness: 0.5` |
+| `rsdr` | `rsdr` | — |
 | `paired` | `paired` | — |
 | `paired_uni` | `paired` | `bc: uni` |
 | `paired_bi` | `paired` | `bc: bi` |
@@ -140,7 +141,7 @@ benchmark methods ([training.md](training.md#terrain-cl-controls)).
 
 | field | default | meaning |
 |---|---|---|
-| `curriculum` | — | `dr` / `dr_easy` / `dr_mixed` / `terrain_cl` / `accel` / `plr` / `paired` / `paired_evo` / `doraemon` / `path` ([training.md](training.md#trainer)), or a Terrain-CL control `cl_yoked` / `cl_matched` / `cl_static` / `cl_scheduled` ([training.md](training.md#terrain-cl-controls)) |
+| `curriculum` | — | `dr` / `dr_easy` / `dr_mixed` / `terrain_cl` / `accel` / `plr` / `paired` / `paired_evo` / `doraemon` / `path` / `rsdr` ([training.md](training.md#trainer)), or a Terrain-CL control `cl_yoked` / `cl_matched` / `cl_static` / `cl_scheduled` ([training.md](training.md#terrain-cl-controls)) |
 | `replay_prob` | `0.8` | ACCEL/PLR/PAIRED+Evo/PATH: replay probability once the buffer holds `num_lanes` levels |
 | `buffer_size` | `4000` | ACCEL/PLR/PAIRED+Evo/PATH: levels kept (highest score) |
 | `replay_temperature` | `0.3` | buffered curricula: rank weight `(1 / rank)^(1 / replay_temperature)` (> 0) |
@@ -177,6 +178,7 @@ benchmark methods ([training.md](training.md#terrain-cl-controls)).
 | `path_switch` | `0.4` | PATH: share of `num_timesteps` before stage 2, in [0, 1]; 0 = PATH:Active alone, 1 = PATH:Random alone |
 | `path_fifo` | `960` | PATH: stage 1's path heads, `num_lanes <= path_fifo <= buffer_size` |
 | `path_edits` | `3` | PATH: forward edits of a child (>= 1), in place of `level_space.n_edits` |
+| `rsdr_beta` | `-20.0` | RSDR: risk parameter of its target exp(beta J), J = command-tracking success (finite; < 0 leans on failed levels, 0 uniform) ([training.md](training.md#trainer)) |
 
 ### `level_space/` — `LevelSpaceConfig`
 

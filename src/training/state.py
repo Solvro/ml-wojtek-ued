@@ -92,6 +92,9 @@ class CurriculumState:
     doraemon: tuple[np.ndarray, np.ndarray, bool] | None = None
     # PATH's path heads; None also in a state saved before PATH
     path: PathHeads | None = None
+    # RSDR's mixture and its update state; None also in a state saved
+    # before RSDR
+    rsdr: dict[str, np.ndarray] | None = None
 
     @classmethod
     def capture(
@@ -108,6 +111,7 @@ class CurriculumState:
             ctx.transition.state() if ctx.transition else None,
             ctx.doraemon.state() if ctx.doraemon else None,
             ctx.path,
+            ctx.rsdr.state() if ctx.rsdr else None,
         )
 
     def restore(self, ctx: TrainContext) -> None:
@@ -127,6 +131,8 @@ class CurriculumState:
             ctx.doraemon.restore(self.doraemon)
         if self.path is not None and ctx.path is not None:
             ctx.path = self.path
+        if self.rsdr is not None and ctx.rsdr is not None:
+            ctx.rsdr.restore(self.rsdr)
 
 
 @dataclass

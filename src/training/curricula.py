@@ -19,6 +19,7 @@ from training.iteration import run_levels
 from training.paired import bc_coefs, paired_regret
 from training.path import PathHeads, easiest, switch_iteration
 from training.progress import learning_progress, unvisited
+from training.rsdr import MIXTURE, to_box
 from training.terrain_cl import LaneOutcome, row_stats
 
 
@@ -386,6 +387,21 @@ def doraemon_iteration(ctx: TrainContext) -> dict[str, Any]:
     return {**out, **stats, "replay": 1, "doraemon_a": a, "doraemon_b": b}
 
 
+def rsdr_iteration(ctx: TrainContext) -> dict[str, Any]:
+    """Train on levels from RSDR's mixture (a fresh noise seed each), then
+    update it on their command-tracking success (`lane_tracked`); the
+    trace keeps the mixture they came from (`RSDR_MIXTURE`)."""
+    sampler = ctx.rsdr
+    if sampler is None:
+        raise ValueError("rsdr_iteration needs mode.curriculum=rsdr")
+    before = sampler.state()
+    z, comps = sampler.sample(ctx.rng, ctx.cfg.num_lanes)
+    out = run_levels(ctx, ctx.space.from_generated(to_box(z), ctx.rng), True)
+    stats = sampler.update(z, comps, out["lane_tracked"])
+    mixture = {f"rsdr_{key}": before[key] for key in MIXTURE}
+    return {**out, **stats, "replay": 1, **mixture}
+
+
 def paired_iteration(ctx: TrainContext, it: int) -> dict[str, Any]:
     adversary = ctx.adversary
     if adversary is None:
@@ -415,6 +431,8 @@ def run_iteration(
         return terrain_iteration(ctx)
     if curriculum == Curriculum.doraemon:
         return doraemon_iteration(ctx)
+    if curriculum == Curriculum.rsdr:
+        return rsdr_iteration(ctx)
     if curriculum in CONTROLS:
         return control_iteration(ctx, it)
     levels = dr_levels(ctx, curriculum)
