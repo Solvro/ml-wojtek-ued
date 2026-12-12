@@ -92,14 +92,15 @@ feedback ([training.md](training.md#terrain-cl-controls)).
 | `barkour` | Google Barkour vB (Playground) | 2.5 | none |
 | `spot` | Boston Dynamics Spot (Playground) | 4.3 | none |
 | `go2` | Unitree Go2 (Go1's env on the menagerie model) | 2.7 | Go1's |
-| `lite3` | Deep Robotics Lite3 (Go1 joystick on the official MJCF) | 3.4 | Go1's |
-| `a2` | Unitree A2 (Go1 joystick on Unitree’s feet-only MJCF) | 3.2 | Go1's |
-| `b2` | Unitree B2 (Go1 joystick on Unitree’s feet-only MJCF) | 4.8 | Go1's |
-| `a1` | Unitree A1 (Go1 joystick on a feet-only rewrite of Menagerie’s A1) | 2.4 | Go1's |
-| `anymal_c` | ANYbotics ANYmal C (Go1 joystick on Menagerie's MJX model) | 5.5 | Go1's |
+| `lite3` | Deep Robotics Lite3 (Go1 joystick on the official MJCF) | 2.5 | Go1's |
+| `a2` | Unitree A2 (Go1 joystick on Unitree’s feet-only MJCF) | 3.4 | Go1's |
+| `b2` | Unitree B2 (Go1 joystick on Unitree’s feet-only MJCF) | 4.3 | Go1's |
+| `a1` | Unitree A1 (Go1 joystick on a feet-only rewrite of Menagerie’s A1) | 2.5 | Go1's |
+| `anymal_c` | ANYbotics ANYmal C (Go1 joystick on Menagerie's MJX model) | 3.9 | Go1's |
 
-- `SCALE` = standing trunk height / Wojtek's 0.10 m; scales arena lengths,
-  level lengths, commands and `min_travel` (slopes do not scale). Lite3 levels run for 420 steps, ANYmal C levels for 660 and Spot levels for 780. See [robots.md](robots.md).
+- A1, A2, B2, Lite3 and ANYmal C use leg length to scale terrain, the critic’s
+  height scan and the success threshold. Go1, Go2, Barkour and Spot use
+  their published scales.
 - Details: [robots.md](robots.md).
 
 ## Export
@@ -127,7 +128,7 @@ feedback ([training.md](training.md#terrain-cl-controls)).
 Computed by `eval_brax.py`.
 
 - **Success**: no fall and >= `min_travel` (1 m x `SCALE`) from spawn after
-  300 steps (6 s; Lite3 420, 8.4 s; ANYmal C 660, 13.2 s; Spot 780, 15.6 s); deterministic policy, no physics DR.
+  300 controls (6 s) for Wojtek, A1, Go1, Go2, Lite3 and Barkour, 480 (9.6 s) for ANYmal C, 540 (10.8 s) for B2 and 780 (15.6 s) for Spot. Evaluation uses the deterministic policy with physics DR off.
 - **Sets**: `param/uniform` (2048 levels from the full box, headline),
   `random/d<d>` (difficulty 0.25/0.5/0.75/1.0), `suite/*` (28 held-out
   structured terrains), `flat`, `axis/<feature>` capability ramps.

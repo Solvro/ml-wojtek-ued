@@ -89,20 +89,20 @@ per-joint values as lists in actuator order.
 | wojtek | — | — | — | 1.0 | 1.0 | 300 |
 | go1 | 35 | 0 | 0.5 | 2.5 | 2.5 | 300 |
 | go2 | 100 | 0.707 | 2.828 | 2.7 | 2.7 | 300 |
-| lite3 | 100 | 2.5 | 0 | 3.4 | 3.4 | 420 |
-| a2 | 100 / 100 / 150 | 4 / 4 / 6 | 0.2 / 0.2 / 1 | 3.2 | 3.2 | 360 |
-| b2 | 400 | 8 | 1 | 4.8 | 4.8 | 600 |
-| a1 | 35 | 0.5 | 0.01 | 2.4 | 2.4 | 300 |
-| anymal_c | 200 | 15 / 15 / 4 | 0 | 5.5 | 5.5 | 660 |
+| lite3 | 100 | 2.5 | 0 | 2.5 | 2.5 | 300 |
+| a2 | 100 / 100 / 150 | 4 / 4 / 6 | 0.2 / 0.2 / 1 | 3.4 | 3.4 | 420 |
+| b2 | 400 | 8 | 1 | 4.3 | 4.3 | 540 |
+| a1 | 35 | 0.5 | 0.01 | 2.5 | 2.5 | 300 |
+| anymal_c | 200 | 15 / 15 / 4 | 0 | 3.9 | 3.9 | 480 |
 | barkour | 50 | 0.5 | 0.024 | 2.5 | 2.5 | 300 |
 | spot | 300 | 20 | 1 | 4.3 | 4.3 | 780 |
 
 The robot's size (`robots.scale.robot_scale`: `robot.scale`, else
 `ROBOT_SCALE` = each Playground robot's `SCALE`, `robots/*.py`) scales the
-arena, level lengths and commands; the success threshold is
+arena and terrain feature lengths. The success threshold is
 `robots.scale.min_travel` (`min_travel` x the size) and the steps per level
 `robots.scale.level_steps` (`level_steps` x the robot's `EPISODE_SCALE`:
-1, Lite3 1.4, ANYmal C 2.2, Spot 2.6), both at the defaults `min_travel=1.0`, `level_steps=300`.
+1, A2 1.4, ANYmal C 1.6, B2 1.8, Spot 2.6), both at the defaults `min_travel=1.0`, `level_steps=300`.
 
 ### `mode/` — `ModeConfig` (train only, required)
 
@@ -278,7 +278,7 @@ body; command-line overrides win. `template.yaml` is the starting point
 | `num_timesteps` | `300000000` | env steps (protagonist only for PAIRED); ≥ 1, the run stops at the first iteration that reaches it |
 | `num_lanes` | `256` | levels per iteration, ≤ `arena.tiles²` |
 | `envs_per_lane` | `32` | envs per level |
-| `level_steps` | `300` | Wojtek's steps per iteration (Lite3 runs 1.4x, ANYmal C 2.2x, Spot 2.6x: `robots.scale.level_steps`); the robot's count is a multiple of the 20-step unroll |
+| `level_steps` | `300` | Wojtek's steps per iteration (A2 runs 1.4x, ANYmal C 1.6x, B2 1.8x, Spot 2.6x: `robots.scale.level_steps`); the robot's count is a multiple of the 20-step unroll |
 | `eval_every` | `10` | iterations between in-training evals, starting at iteration 0. The final iteration also gets an eval |
 | `eval_levels` | `512` | uniform levels per eval difficulty |
 | `min_travel` | `1.0` | m (Wojtek units) from spawn for a success |

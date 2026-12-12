@@ -168,7 +168,7 @@ def test_pit_tile_lowers_only_its_own_robot(setup: Setup) -> None:
     assert np.abs(xy).max() < setup.config.pad_radius
 
 
-def test_standing_height_is_the_measured_scale(setup: Setup) -> None:
+def test_standing_height_matches_six_second_stance(setup: Setup) -> None:
     cls = type(setup.base)
     centre = setup.layout.tile_xy(1, 1)[0]
     arena, action = setup.flat(), jnp.zeros(setup.env.action_size)
@@ -195,16 +195,11 @@ def test_standing_height_is_the_measured_scale(setup: Setup) -> None:
             )
         else:
             standing = float(settle(key)[-SETTLE_STEPS // 4 :].mean())
-    if setup.robot.name == Robot.a2:
+    if setup.robot.name in (Robot.anymal_c, Robot.a1, Robot.b2, Robot.a2):
         assert standing == pytest.approx(cls.STANDING_HEIGHT, abs=0.003)
-        assert (
-            cls.SCALE == np.floor(10 * cls.STANDING_HEIGHT / WOJTEK_HEIGHT) / 10
-        )
-    if setup.robot.name in (Robot.anymal_c, Robot.a1, Robot.b2):
-        assert standing == pytest.approx(cls.STANDING_HEIGHT, abs=0.003)
-        assert round(standing / WOJTEK_HEIGHT, 1) == cls.SCALE
     assert standing == pytest.approx(cls.STANDING_HEIGHT, rel=0.03)
-    assert standing / WOJTEK_HEIGHT == pytest.approx(cls.SCALE, abs=0.1)
+    if setup.robot.name in (Robot.go1, Robot.go2, Robot.barkour, Robot.spot):
+        assert standing / WOJTEK_HEIGHT == pytest.approx(cls.SCALE, abs=0.1)
 
 
 # Playground's command box of each env: (vx max, |vy| max, |wz| max)
