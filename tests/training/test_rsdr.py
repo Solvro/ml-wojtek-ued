@@ -34,7 +34,7 @@ def drive(
     return to_box(sampler.sample(rng, 4096)[0])
 
 
-def test_it_starts_as_the_authors_narrow_mixture_at_the_box_centre() -> None:
+def test_start_is_the_authors_narrow_mixture_at_the_box_centre() -> None:
     sampler = Rsdr(-20.0, np.random.default_rng(0))
     assert sampler.means.shape == (COMPONENTS, DIMS)
     np.testing.assert_allclose(np.exp(sampler.log_weights), 1 / COMPONENTS)
@@ -47,7 +47,7 @@ def test_it_starts_as_the_authors_narrow_mixture_at_the_box_centre() -> None:
     assert (x.std(axis=0) < 0.1).all()
 
 
-def test_its_box_density_is_the_latent_mixture_through_the_tanh() -> None:
+def test_box_density_is_the_latent_mixture_through_the_tanh() -> None:
     sampler = Rsdr(-20.0, np.random.default_rng(0))
     sampler.chols[:] = 0.6 * np.eye(DIMS)
     sampler.log_weights = np.log(
@@ -66,10 +66,9 @@ def test_its_box_density_is_the_latent_mixture_through_the_tanh() -> None:
     )
 
 
-def test_its_density_stays_exact_deep_in_the_tanhs_saturation() -> None:
-    # draws whose genomes are exactly 0 or 1: read back from the genome
-    # (the authors' clipped arctanh) they would land 7.25 out, at a
-    # density hundreds of nats too low, and the update would chase them
+def test_density_stays_exact_deep_in_the_tanh_saturation() -> None:
+    # genomes exactly 0 or 1: the authors' clipped arctanh reads them back
+    # 7.25 out, hundreds of nats too unlikely
     sampler = Rsdr(-20.0, np.random.default_rng(0))
     sampler.means[0] = 20.0
     sampler.chols[0] = 10.0 * np.eye(DIMS)
@@ -151,7 +150,7 @@ def test_a_step_inside_the_bound_stops_where_the_authors_search_does() -> None:
         (0.0, 0.5, 0.289),
     ],
 )
-def test_it_reaches_the_tilted_target(
+def test_updates_reach_the_tilted_target(
     beta: float, mean: float, std: float
 ) -> None:
     sampler = Rsdr(beta, np.random.default_rng(0))
@@ -204,7 +203,7 @@ def test_a_failed_fit_keeps_its_component(
     assert not np.allclose(np.exp(sampler.log_weights), 1 / COMPONENTS)
 
 
-def test_its_state_round_trips() -> None:
+def test_state_round_trip() -> None:
     sampler = Rsdr(-20.0, np.random.default_rng(0))
     drive(sampler, lambda x: 1.0 - x[:, 0], 3)
     saved = sampler.state()

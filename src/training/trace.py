@@ -156,7 +156,7 @@ class CurriculumTrace:
     lane_tracked: np.ndarray | None = None  # (T, L)
     path_stage: np.ndarray | None = None  # (T,)
     rsdr_log_weights: np.ndarray | None = None  # (T, COMPONENTS)
-    rsdr_means: np.ndarray | None = None  # (T, COMPONENTS, len(PARAMS))
+    rsdr_means: np.ndarray | None = None  # (T, COMPONENTS, P), P = len(PARAMS)
     rsdr_chols: np.ndarray | None = None  # (T, COMPONENTS, P, P)
     eval_difficulties: np.ndarray | None = None
     eval_levels: np.ndarray | None = None

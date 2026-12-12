@@ -2,15 +2,10 @@
 with Learned Risk-Sensitive Dynamics Samplers", NeurIPS; the authors' code
 github.com/jeongsukchul/risk-sensitive-domain-randomization, `gmmppo`): DR
 from a Gaussian mixture over the `param` genome, mapped onto [0, 1] by a
-tanh, fitted after every iteration by reverse KL to the tilted target
-exp(`beta` J) on the box, J each level's command-tracking success. The fit
-is the authors' GMMVI step (`make_gmm_update`): a MORE estimate of each
-component's natural gradient, a trust-region component update, then a
-weight update; component adaptation is off, as in theirs. The update reads
-each draw's latent point, where theirs maps the genome back through an
-arctanh clipped 1e-6 from the box's faces (`inv_bijector`): past that clip a
-draw's density is read far too low, and the fit stretches the component
-further into the tanh's saturation, until every genome sits on a corner."""
+tanh, fitted after every iteration by the authors' GMMVI step
+(`make_gmm_update`) to the tilted target exp(`beta` J), J each level's
+command-tracking success. The update reads each draw's latent point, not
+the genome mapped back through a clipped arctanh (docs/training.md)."""
 
 from typing import Any
 
@@ -237,8 +232,7 @@ class Rsdr:
     def sample(
         self, rng: np.random.Generator, n: int
     ) -> tuple[np.ndarray, np.ndarray]:
-        """n latent draws (their genomes are `to_box` of them) and the
-        component each was drawn from."""
+        """`n` latent draws (genomes: `to_box`) and the component of each."""
         comps = rng.choice(COMPONENTS, n, p=np.exp(self.log_weights))
         noise = rng.standard_normal((n, self.means.shape[1]))
         z = self.means[comps] + np.einsum(
@@ -247,7 +241,7 @@ class Rsdr:
         return z, comps
 
     def log_density(self, z: np.ndarray) -> np.ndarray:
-        """The log-density on the box of the genome of each row of z."""
+        """Per row of z: the log-density of its genome on the box."""
         comp = component_log_densities(self.means, self.chols, z)
         mixture = logsumexp(comp + self.log_weights[:, None], axis=0)
         return mixture + log_jacobian(z)
@@ -265,8 +259,8 @@ class Rsdr:
         self, z: np.ndarray, comps: np.ndarray, success: np.ndarray
     ) -> dict[str, float]:
         """One GMMVI step on the iteration's latent draws `z` (n, dims),
-        from the current mixture by components `comps`, and the success
-        rates of their genomes; the logged stats."""
+        the components `comps` they came from and their levels' success
+        rates; the logged stats."""
         target = self.beta * np.asarray(success, dtype=float)
         background = self.background(z, comps)
         log_q = self.log_density(z)

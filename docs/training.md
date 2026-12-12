@@ -568,8 +568,9 @@ just train mode=terrain_cl name=parent_fork_lower_lr checkpoint_dir=artifacts/ch
   lanes, buffer with scores, returns, novelty and lineage, queued
   children, CENIE's coverage window and GMM, TRACED's transition model and
   Co-Learnability, NCC's distribution y and its moments, DORAEMON's Beta,
-  PATH's path heads, RSDR's mixture, and PAIRED adversary. The following differences rebuild the curriculum
-  from the saved random streams at the saved iteration:
+  PATH's path heads, RSDR's mixture, and PAIRED adversary. The following
+  differences rebuild the curriculum from the saved random streams at the
+  saved iteration:
   - A different `mode.curriculum`.
   - For ACCEL, PLR, PAIRED+Evo and PATH, a change to `mode.replay_prob`,
     `buffer_size`, `replay_temperature`, `replay_staleness`, `score`,
