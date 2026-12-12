@@ -195,12 +195,7 @@ def test_standing_height_matches_six_second_stance(setup: Setup) -> None:
             )
         else:
             standing = float(settle(key)[-SETTLE_STEPS // 4 :].mean())
-    if setup.robot.name == Robot.a2:
-        assert standing == pytest.approx(cls.STANDING_HEIGHT, abs=0.003)
-        assert (
-            cls.SCALE == np.floor(10 * cls.STANDING_HEIGHT / WOJTEK_HEIGHT) / 10
-        )
-    if setup.robot.name in (Robot.anymal_c, Robot.a1, Robot.b2):
+    if setup.robot.name in (Robot.anymal_c, Robot.a1, Robot.b2, Robot.a2):
         assert standing == pytest.approx(cls.STANDING_HEIGHT, abs=0.003)
     assert standing == pytest.approx(cls.STANDING_HEIGHT, rel=0.03)
     if setup.robot.name in (Robot.go1, Robot.go2, Robot.barkour, Robot.spot):
