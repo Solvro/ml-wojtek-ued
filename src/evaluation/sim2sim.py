@@ -146,7 +146,8 @@ def evaluate(
         for i, (name, hfields) in enumerate(sets.items()):
             # same key per set across variants: paired comparisons
             key = jax.random.fold_in(jax.random.key(cfg.seed), i)
-            fell, travel, _ = rollout(ctx, hfields, key)
+            episodes = rollout(ctx, hfields, key)
+            fell, travel = episodes.fell, episodes.travel
             results[variant][name] = (fell, travel, physics.take_diverged())
             tag = f"{variant}_{name.replace('/', '_')}"
             raw[f"{tag}_fell"], raw[f"{tag}_travel"] = fell, travel

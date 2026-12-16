@@ -85,3 +85,19 @@ def test_feature_spawns_count_the_whole_patch() -> None:
         _terrain=SimpleNamespace(tile_size=6.0),
     )
     assert travel_bounds(base).jitter == pytest.approx(3.0 - SPAWN_EDGE_MARGIN)
+
+
+def test_wojtek_eval_walks_straight_ahead(compose_cfg: Compose) -> None:
+    cfg = compose_cfg("train", "mode=accel", "name=t")
+    arena = hfield_config(cfg.robot, cfg.arena)
+    config = registry.TASKS["joystick"][1]()
+    overrides = wojtek_overrides(arena, cfg.backend, 1, train=False)
+    registry._apply_overrides(config, overrides)
+    command = config.command
+    assert tuple(command.vy) == tuple(command.wz) == (0.0, 0.0)
+    assert min(command.vx) * 6.0 >= 1.2  # 300 steps reach 1 m with margin
+    modes = ("zero", "pure_wz", "pure_vy", "arc", "pure_slow", "pure_fast")
+    assert all(command[f"{m}_prob"] == 0.0 for m in (*modes, "pure_back"))
+    assert not command.terrain_bias.enable
+    base = SimpleNamespace(_config=config, dt=config.ctrl_dt)
+    assert travel_bounds(base).speed == pytest.approx(max(command.vx))

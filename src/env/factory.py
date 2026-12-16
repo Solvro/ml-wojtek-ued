@@ -8,6 +8,7 @@ from config.schema import Backend, Robot, RobotConfig
 from env.functional import FunctionalEnv
 from env.overrides import (
     accel_arena_overrides,
+    eval_command_overrides,
     merge_overrides,
     movement_overrides,
     terrain_overrides,
@@ -37,8 +38,8 @@ def make_env(
 ) -> FunctionalEnv:
     """`config`: the arena at `robot`'s scale (`robots.scale.hfield_config`).
     `eval_travel`: (success threshold in m, `level_steps`) of an eval env; a
-    Playground robot draws only vx commands that can reach it (Wojtek's
-    commands already do)."""
+    Playground robot draws only straight vx commands that can reach it.
+    Every eval env (`train=False`) walks straight ahead."""
     gains, scale = pd_gains(robot), robot_scale(robot)
     if robot.name in TERRAIN_ROBOTS:
         terrain_robot = TERRAIN_ROBOTS[robot.name](
@@ -66,6 +67,7 @@ def wojtek_overrides(
         {"sim": {"num_envs": num_envs}},
         # eval scores falls and travel; the stochastic cut only adds noise
         {} if train else {"no_progress": {"enable": False}},
+        {} if train else eval_command_overrides(),
     )
 
 

@@ -113,3 +113,30 @@ def terrain_overrides() -> dict[str, Any]:
             "scales": {"flat_pitch": -2.0},
         },
     }
+
+
+def eval_command_overrides() -> dict[str, Any]:
+    """Straight ahead at a vx that reaches the success threshold: success
+    scores straight-line travel, so turns, strafes, stands, slow walks and
+    backing up only cap it."""
+    off = {
+        f"{mode}_prob": 0.0
+        for mode in (
+            "zero",
+            "pure_wz",
+            "pure_vy",
+            "arc",
+            "pure_slow",
+            "pure_fast",
+            "pure_back",
+        )
+    }
+    return {
+        "command": {
+            "vx": WOJTEK_VX,
+            "vy": (0.0, 0.0),
+            "wz": (0.0, 0.0),
+            **off,
+            "terrain_bias": {"enable": False},
+        },
+    }
