@@ -116,7 +116,7 @@ just render-video checkpoint=artifacts/checkpoints/my_run.pkl 'levels=[0.75:3]'
 Every script is configured by Hydra from `conf/` (`key=value` overrides,
 `--cfg job` prints the composed config): [configuration.md](configuration.md).
 Cluster launchers (`slurm/*.sbatch`): [slurm.md](slurm.md); the full paper
-grid: [README](../README.md#reproduce-the-paper).
+grid: [README](../README.md#reproducing-the-paper).
 
 ## Import root
 

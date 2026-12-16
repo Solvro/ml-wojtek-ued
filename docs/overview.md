@@ -5,7 +5,7 @@ locomotion on procedural terrain. A brax-PPO student trains against a
 curriculum that generates, replays or edits heightfield levels. 20 curricula
 (`conf/mode/`) x 10 robots (`conf/robot/`), every level of an iteration on its
 own tile of one shared MJX heightfield. Commands to reproduce the paper:
-[README](../README.md#reproduce-the-paper).
+[README](../README.md#reproducing-the-paper).
 
 ## Pipeline
 
@@ -24,7 +24,7 @@ flowchart LR
 
 - Run name `<prefix>_<robot>_<mode>_seed<N>` (prefix `ued`); eval dumps
   `<run>_final_eval`. The paper scripts read `prefixes.<robot>`
-  (default `ued_<robot>`). Commands: [README](../README.md#reproduce-the-paper).
+  (default `ued_<robot>`). Commands: [README](../README.md#reproducing-the-paper).
 
 ## Methods
 
