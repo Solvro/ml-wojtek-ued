@@ -14,7 +14,7 @@
   exactly (the paper's environment): jax/jaxlib 0.9.2, mujoco 3.11.0,
   mujoco-mjx 3.10.0, warp-lang 1.13.0, brax 0.14.2, playground 0.2.0.
 - A wandb account: training, eval and the paper dumps log to / read from
-  `entity` / `project` ([configuration.md](configuration.md#trainyaml-trainconfig)).
+  `entity` / `project` ([configuration.md](configuration.md#trainyaml--trainconfig)).
 
 ## Pinned dependencies (do not bump blindly)
 
@@ -116,7 +116,7 @@ just render-video checkpoint=artifacts/checkpoints/my_run.pkl 'levels=[0.75:3]'
 Every script is configured by Hydra from `conf/` (`key=value` overrides,
 `--cfg job` prints the composed config): [configuration.md](configuration.md).
 Cluster launchers (`slurm/*.sbatch`): [slurm.md](slurm.md); the full paper
-grid: [README](../README.md#reproduce-the-paper).
+grid: [README](../README.md#reproducing-the-paper).
 
 ## Import root
 

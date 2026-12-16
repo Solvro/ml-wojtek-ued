@@ -219,14 +219,20 @@ dict:
   `command.pure_*_prob` clean-command modes, `no_progress`,
   `gait.air_time_cap`, and the `reward` scale/gate fields that are
   `0.0`/`False` in `registry.py`.
+- `accel_arena_overrides(pad_radius, backend)`: terrain on, arena
+  `accel`, contact pool.
+- `terrain_task_overrides()`: forward command box (`WOJTEK_VX`) plus the
+  `terrain_bias` probabilities.
+- `eval_command_overrides()`: eval commands straight ahead, every command
+  mode off.
 - `terrain_overrides()` — terrain-only (`height_scan`, `reward.terrain_gate`,
   `reward.scales.flat_pitch`, `command.terrain_bias`, `fall.on_base_contact`,
-  and the `obs.state`/`obs.privileged` lists extended with
-  `height_scan`/`height_scan_clean`). Only for runs on the tiled arena; on a
+  and `height_scan_clean` appended to `obs.privileged`, the actor's
+  `obs.state` unchanged). Only for runs on the tiled arena; on a
   flat scene `terrain_gate`/`height_scan` read zero anyway (see
   [terrain-only knobs](#terrain-only-knobs)).
-- Enabling `height_scan` changes `actor_obs_dim`/`critic_obs_dim` (+25 each,
-  `NX*NY`); this needs no wiring because `FunctionalEnv.observation_size` reads the size
+- Enabling `height_scan` changes the critic's obs size (+25, `nx*ny`),
+  the actor's is unchanged; this needs no wiring because `FunctionalEnv.observation_size` reads the size
   off a live env probe, not a hardcoded constant. `symmetry` + `height_scan` compose
   correctly out of the box — `wojtek_env.envs.symmetry.obs_mirror` already
   has a registered mirror map for the `height_scan`/`height_scan_clean`
@@ -317,7 +323,7 @@ with it (`hfield/arena.py`).
 - `TileLayout.check_reach`: every script that puts several levels on the
   arena (`brax_ued`, `eval_brax`, `eval_sim2sim`) fails at startup when its steps per
   level exceed the budget; training counts the critic's scan, eval only the
-  deterministic policy's obs and feet. 1000-step levels need ~28 m: not
+  deterministic policy's obs and feet. 1000-step levels need ~26 m: not
   supported.
 - `TileLayout.leaked(xy, tile_xy, sensing)`: base past `patch_radius + gap
   - sensing` (Chebyshev) from the own centre = reads another tile.
@@ -328,8 +334,8 @@ with it (`hfield/arena.py`).
 - Float32 positions differ per tile, which perturbs a standing robot
   slightly (chaotic spawn settle): ~0.5 mm in the 2x2-tile test arena
   (`tests/env/test_functional.py`), far below a level's features.
-- CPU rendering (`paper/terrains.py`, `rendering/video.py`)
-  uses `hfield.arena.single_tile_spec`: the scene cut to one tile with the
+- CPU rendering (`paper/terrains.py`, `rendering/video.py`) goes
+  through `rendering/scene.py`, which uses `hfield.arena.single_tile_spec`: the scene cut to one tile with the
   level at the origin; the renderer meshes the whole hfield, which for the
   full arena is millions of cells.
 

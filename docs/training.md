@@ -37,7 +37,8 @@ levels.
   ([Throughput](#throughput)).
 - `mode=dr`: fresh uniform levels at full difficulty, train every
   iteration.
-- `mode=dr_easy`: DR over ACCEL's easy generator (control points within
+- `mode=dr_easy`: DR over ACCEL's easy generator (`param`: a uniform level
+  shrunk to difficulty `generator_scale`, `grid`: control points within
   `generator_scale` of flat) — isolates the curriculum from "train easy".
 - `mode=dr_mixed`: uniform levels scaled by a per-level difficulty
   drawn from `[0, 1]`.
@@ -72,16 +73,15 @@ levels.
 - `mode=accel`: replay iterations (`replay_prob`, once the buffer holds
   `num_lanes` levels) train on rank+staleness-prioritized buffer levels,
   refresh their scores and queue their mutations; explore iterations do not
-  train and score the queued children plus fresh easy levels (control points
-  within `generator_scale` of flat). The buffer keeps the `buffer_size`
+  train and score the queued children plus fresh easy levels (the easy generator
+  above). The buffer keeps the `buffer_size`
   highest-regret levels. Replay weight of a level: rank weight
   `(1 / rank)^(1 / replay_temperature)` mixed with staleness at
   `replay_staleness` (0.3 and 0.3 on every buffered mode but PATH).
 - ACCEL curriculum switches (`mode.*`; defaults reproduce plain ACCEL):
   - `mode.mutation=grow` — after the local edits, scale the level's deviation
     from flat by `U(1, grow_max)` (default 1.3). Plain symmetric edits
-    smooth as often as they roughen, so plain ACCEL's buffer stays near the
-    easy generator's roughness (~0.03 m on `grid`).
+    smooth as often as they roughen.
   - `mode.score=learnability` — level score `p(1-p)` (SFL), `p` = fraction of
     the lane's envs that never fell and ended >= `min_travel` m out,
     instead of positive value loss.
@@ -125,8 +125,9 @@ levels.
       pairs under a GMM of the pairs the student met on its latest
       trained-on levels (Eq. 3).
     - Pairs: the actor obs, normalized as the policy reads it, next to the
-      action; `novelty_pairs` (64) per lane, an equal share from every
-      unroll (`run_levels` -> `lane_pairs`). On PAIRED+Evo the
+      action; `novelty_pairs` (64) per lane, `ceil(novelty_pairs / unrolls)`
+      per unroll and the first `novelty_pairs` kept, so late unrolls may
+      contribute none (`run_levels` -> `lane_pairs`). On PAIRED+Evo the
       protagonist's.
     - Window: the latest `novelty_window` (256) trained-on levels, FIFO.
       Every visit is scored against the window as it stood; a replay
@@ -185,8 +186,9 @@ levels.
       that changes `transition_coef` or `colearn_coef` rebuilds the
       curriculum ([Training states](#training-states)).
   - Logged: `buffer_roughness_mean`/`_p90`, `buffer_score_roughness_spearman`
-    (rank correlation of level score vs roughness), `children_roughness`,
-    `train_success`, `learnability_mean`.
+    (rank correlation of level score vs roughness), `train_success`,
+    `learnability_mean`, and on every mode `level_roughness_m`,
+    `buffer_size`, `buffer_score_mean`.
   - Mode options `mode=accel_grow` (grow), `mode=accel_sfl` (grow +
     learnability), `mode=accel_lp` (plain ACCEL + `lp`) and
     `mode=accel_cenie` (plain ACCEL + `novelty_coef` 0.5, the paper's) and
@@ -405,8 +407,7 @@ levels.
     unlikely, the weight step hands such a component the whole mixture,
     and every level then sits on a corner of the box.
   - With J in [0, 1] a level of 0 tracking weighs e^20 as much as a
-    mastered one: the sampler leaves mastered terrain and can settle on
-    terrain a weak robot cannot cross.
+    mastered one.
   - Logged every iteration: `rsdr/train_success` (mean J),
     `/kl_to_uniform` (KL(mixture || uniform), estimated on its draws),
     `/updated` (components stepped), `/kl_step` (their mean KL),
@@ -444,10 +445,11 @@ levels.
 - SLURM: `slurm/brax_ued.sbatch`, job interface in
   [slurm.md](slurm.md#job-variables); assets must be built
   beforehand since the array's tasks start together.
-- The arena must match the run's `arena` config (`hfield.arena.check_arena`:
+- Wojtek's arena must match the run's `arena` config (`hfield.arena.check_arena`:
   `pad_radius`, height scale, level grid, tiles, gap); the error names the
   `just build-accel-arena arena...` command for it. Training and the
   builder read the same `arena` group, so the default needs no override.
+  Playground robots build their arena from the `arena` config.
 
 ## Terrain-CL controls
 
@@ -481,9 +483,10 @@ compared with `terrain_cl` at equal `num_timesteps`.
   first T iterations only (T = the iterations this run executes), Static's
   histogram included. Yoked and Matched consume exactly those iterations,
   so the three describe the same stretch of the donor: what a Terrain-CL
-  run of this budget went through. `load_donor` prints a note naming both
+  run of this budget went through. `check_donor` prints a note naming both
   iteration counts.
-- Startup checks (`check_config`, then `load_donor` in `build`, before any
+- Startup checks (`check_config`, then `read_donor` / `check_donor` via
+  `ControlLanes` in `build`, before any
   env and before the wandb run), each naming the fix:
   - a donor mode without `mode.donor`; `mode.donor` on any other
     curriculum; `schedule_start` / `schedule_end` outside `[0, 1]`;
@@ -812,14 +815,14 @@ Adversary* (Mediratta et al. 2023).
 | `paired_evo` | ACCEL's buffer / mutation | train on replay iterations | none |
 
 `mode.bc` is a field, so the presets are just `paired` + `bc`; BC on
-PAIRED+Evo is `mode=paired_evo mode.bc=uni|bi`. `mode.bc` on a one-student
-curriculum (`dr*`, `accel`, `plr`) fails at startup.
+PAIRED+Evo is `mode=paired_evo mode.bc=uni|bi`. `mode.bc` on any curriculum
+but `paired` / `paired_evo` fails at startup.
 
 - **PAIRED regret** (`training/paired.py:paired_regret`), per level over its
   `envs_per_lane` episodes: `max(antag max return - prot mean return, 0)`.
   Both students run the same levels in separate rollouts (own reset keys
   and physics DR draws), protagonist first.
-- **Adversary** (`mode=paired*`): `training/adversary.py` + `training/generator.py`, latent seed ->
+- **Adversary** (`paired`, `paired_uni`, `paired_bi`): `training/adversary.py` + `training/generator.py`, latent seed ->
   sigmoid-squashed Gaussian over the genome (`param`: the 8 parameters, a
   random seed appended), `num_lanes` levels per iteration; reward = PAIRED
   regret; single-step PPO, 5 epochs, clip 0.2, batch-mean baseline,
@@ -860,7 +863,7 @@ curriculum (`dr*`, `accel`, `plr`) fails at startup.
   (mean KL(other student || this one) over the iteration's observations,
   after each update; logged under `none` too, as a policy-distance
   diagnostic), `bc_coef` (the protagonist's weight this iteration, 0 when
-  off or not training); `gen_loss` on `paired*`; the ACCEL buffer stats
+  off or not training); `gen_loss` on `paired` / `paired_uni` / `paired_bi`; the ACCEL buffer stats
   on `paired_evo`. Student metrics without a prefix are the protagonist's.
 - **Cost**: every iteration simulates both students, explore iterations of
   `paired_evo` included: `sim_steps` = 2 x `env_steps`;
@@ -889,7 +892,7 @@ measures it.
 - Playground robots run on jax: Go1 ~410k env steps/s on flat levels and
   ~335k in `mode=accel` on one H100, so a 1B-step run takes ~1 GPU-h.
 - Whole-device GPU memory on warp: ~16 GB (JAX preallocation off).
-- Warp is not jax: one checkpoint scores 1.5-3 points higher success on
-  terrain under warp (flat unchanged) and stands 7-11 mm higher on every
-  tile. Train, eval and compare within one backend.
+- Warp is not jax: the same checkpoint scores differently on terrain and
+  stands at a different height. Train, eval and compare within one
+  backend.
 

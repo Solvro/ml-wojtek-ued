@@ -1,7 +1,7 @@
 # SLURM
 
 Job arrays behind the paper grid; the commands in order:
-[README](../README.md#reproduce-the-paper).
+[README](../README.md#reproducing-the-paper).
 
 ## Scripts
 
