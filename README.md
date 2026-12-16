@@ -306,14 +306,14 @@ Page map: [docs/index.md](docs/index.md).
 ## Citation
 
 ```bibtex
-@misc{gilewicz2026curriculum,
-  title         = {Is It the Curriculum or Just the Easy Start? Benchmarking Unsupervised Environment Design on Quadrupeds},
-  author        = {Gilewicz, Jakub and Galus, Dominik and Wojdas, Piotr},
-  year          = {2026},
-  eprint        = {2610.40364},
-  archivePrefix = {arXiv},
-  primaryClass  = {cs.LG},
-  url           = {https://arxiv.org/abs/2610.40364}
+@misc{gilewicz2026curriculumjusteasystart,
+      title={Is It the Curriculum or Just the Easy Start? Benchmarking Unsupervised Environment Design on Quadrupeds}, 
+      author={Jakub Gilewicz and Dominik Galus and Piotr Wojdas},
+      year={2026},
+      eprint={2610.40364},
+      archivePrefix={arXiv},
+      primaryClass={cs.LG},
+      url={https://arxiv.org/abs/2610.40364}, 
 }
 ```
 
