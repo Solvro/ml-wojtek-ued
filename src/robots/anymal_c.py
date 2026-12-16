@@ -7,9 +7,8 @@ from mujoco_playground._src import mjx_env
 from mujoco_playground._src.locomotion.go1 import go1_constants as consts
 
 from config.hfield_config import HFieldConfig
-from env.overrides import WOJTEK_VX
 from robots.go1 import Go1Terrain, joystick_foot, joystick_sensors
-from robots.terrain import PDGains, arena_scene
+from robots.terrain import PDGains, arena_scene, episode_scale, leg_length_scale
 
 FEET_ONLY = "anymal_c_feetonly.xml"
 FULL_MODEL = "anymal_c_full_collision.xml"
@@ -76,8 +75,9 @@ def add_link_collisions(robot: ET.Element, full_xml: bytes) -> None:
 
 class AnymalCTerrain(Go1Terrain):
     STANDING_HEIGHT = 0.550
-    SCALE = 5.5
-    EPISODE_SCALE = round(WOJTEK_VX[1] * SCALE / 1.5, 1)
+    LEG_LENGTH = 0.660
+    SCALE = leg_length_scale(LEG_LENGTH)
+    EPISODE_SCALE = episode_scale(SCALE, top_vx=1.5)
     FULL_COLLISION = (FEET_ONLY, FULL_MODEL)
 
     @staticmethod

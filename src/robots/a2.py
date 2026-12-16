@@ -8,7 +8,12 @@ from mujoco_playground._src.locomotion.go1 import go1_constants as consts
 
 from config.hfield_config import HFieldConfig
 from robots.go1 import Go1Terrain, joystick_foot, joystick_sensors
-from robots.terrain import OWN_GAINS, arena_scene
+from robots.terrain import (
+    OWN_GAINS,
+    arena_scene,
+    episode_scale,
+    leg_length_scale,
+)
 
 MODEL_DIR = (
     Path(__file__).resolve().parents[2]
@@ -77,8 +82,9 @@ def collision_models(xml: bytes) -> tuple[bytes, bytes]:
 
 class A2Terrain(Go1Terrain):
     STANDING_HEIGHT = 0.325
-    SCALE = 3.2
-    EPISODE_SCALE = 1.2
+    LEG_LENGTH = 0.582
+    SCALE = leg_length_scale(LEG_LENGTH)
+    EPISODE_SCALE = episode_scale(SCALE, top_vx=1.5)
     FULL_COLLISION = (FEET_ONLY, FULL_MODEL)
 
     @staticmethod
