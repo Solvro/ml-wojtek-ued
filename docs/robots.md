@@ -44,8 +44,8 @@ a robot file keeps its constants, scene and what differs):
   eval_brax and eval_sim2sim): straight ahead (vy = wz = 0), vx from
   `EVAL_SPEED_MARGIN` (1.2) x threshold / episode time up to the max, so
   every eval command can reach
-  the success threshold (below) in the robot's level: A1 and B2 0.48-1.5, A2 0.53-1.5, Go1, Barkour 0.5-1.5,
-  Go2 0.54-1.5, Lite3 0.486-1.5, ANYmal C 0.500-1.5, Spot 0.33-1.0 m/s at the benchmark's `min_travel=1.0`,
+  the success threshold (below) in the robot's level: A1, Go1, Barkour and Lite3 0.5-1.5, A2 and ANYmal C 0.49-1.5,
+  B2 0.48-1.5, Go2 0.54-1.5, Spot 0.33-1.0 m/s at the benchmark's `min_travel=1.0`,
   `level_steps=300`.
   Training draws the full forward slice, so train success tops out below 1.
 - Success threshold: `robots.scale.min_travel(cfg.robot, cfg.min_travel)`

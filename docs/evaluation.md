@@ -62,8 +62,7 @@ on).
   capability envelopes `axis/<feature>`: one feature (rough, slope up/down,
   stairs up/down, gaps, blocks) ramps to its full range in 6 steps, the rest
   off; `envelope` = largest |feature| passed at 50% success, `auc` = mean
-  success over the ramp. Difficulty 0.25 is too easy to separate methods
-  (~89% for anything trained near flat) and is not a headline number.
+  success over the ramp.
 - `flat/...`: `suite_instances` flat levels (`scaled(0)`), the no-terrain
   reference (success, fall rate, travel, CVaR). Runs last on its own
   rng/key, so it does not shift the other sets' levels and keys.
@@ -151,25 +150,14 @@ network and deterministic policy as eval_brax; no physics DR.
   (paired bootstrap CI), `diverged_per_episode`; per suite cell
   `success_rate`; `<variant>/elapsed_s`. One pass (`episodes` per level),
   no CVaR.
-- Bridge check (Wojtek ACCEL checkpoint, 16 flat / 64 uniform / 16
-  per suite cell, 4 episodes, same levels and keys): `mjx_match` vs MJX
-  (eval_brax rollout) success flat .922 / .922, suite 1-2 .778 / .777,
-  param/uniform drop +.02 (95% CI -.016….059). One control step from the
+- Bridge check (Wojtek, same levels and keys): `mjx_match` reproduces the
+  MJX eval_brax rollout. One control step from the
   same state differs by up to 1.6 rad/s in qvel at the training solver
   (2 iterations) but 0.01 at 50 iterations: the gap is the unconverged
   solver, not the bridge.
 - Go1 does **not** match on heightfields, and the bridge is not the cause.
-  32 flat / 64 uniform / 32 per suite cell, 4 episodes, MJX vs
-  `mjx_match` success:
-
-  | Checkpoint | flat | param/uniform | suite 1-2 |
-  |---|---|---|---|
-  | Go1 DR-easy | .92 / .08 | .25 / .01 | .78 / .06 |
-  | Go1 ACCEL | .71 / .05 | .11 / .00 | .58 / .03 |
-
   - Same flat levels with the `floor` hfield swapped for a plane in both
-    simulators: MJX .941 / CPU .941 (dr_easy), .754 / .754 (accel). The
-    harness (latency/substeps, ctrl, sensors, write-back) reproduces MJX.
+    simulators: MJX and CPU success agree. The harness (latency/substeps, ctrl, sensors, write-back) reproduces MJX.
   - Root cause: CPU MuJoCo collides a sphere with each hfield prism on its
     own. A Go1 foot (r 0.023 m, up to 15 mm penetration at solref 0.02 s)
     over a triangle edge gets a second contact from the neighbouring prism,
@@ -179,13 +167,12 @@ network and deterministic policy as eval_brax; no physics DR.
     Teacher-forced from MJX states, converged solver on both: one control
     step's qvel error is 1e-5-1e-4 with equal contact sets, up to 0.2 rad/s
     with the extra CPU contacts.
-  - Not the solver: 100 Newton iterations on CPU only lifts flat to .51
-    (dr_easy) / .18 (accel); `ccd_iterations` 100 changes nothing, libccd
-    (`nativeccd` off) is worse (0.0).
-  - Not contact sensitivity: on the plane, Go1 dr_easy keeps flat .95
-    `soft_contact`, .94 `half_dt`, .95 `newton_elliptic`.
-  - Wojtek (0.046 m feet, 0.008 s contacts) shows no such gap; its flat
-    success under `soft_contact` is .94 (`mjx_match` .95, 32 levels).
+  - Not the solver: 100 Newton iterations on CPU do not close the gap,
+    `ccd_iterations` 100 changes nothing, libccd (`nativeccd` off) is
+    worse.
+  - Not contact sensitivity: on the plane, Go1 keeps its flat success
+    under `soft_contact`, `half_dt` and `newton_elliptic`.
+  - Wojtek (0.046 m feet, 0.008 s contacts) shows no such gap.
   - Consequence: every Go1 variant on hfields is floored by `mjx_match`
     itself, so Go1 rows measure the CPU hfield collider, not transfer.
 - Cost (10-core Apple M-series, default args): Wojtek ~18 min wall / 1.8

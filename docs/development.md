@@ -24,8 +24,8 @@ style) are not repeated here.
   and `slurm/` call the scripts by path, so their names stay put.
 - **Run names** — `<prefix>_<robot>_<mode>_seed<N>` (`slurm/`, prefix
   `ued`), evals `<run>_final_eval`; the paper scripts parse
-  `<prefix>_<method>_seed<k>` with `prefixes.<robot>` (default
-  `ued_<robot>`). Change all three together.
+  `<prefix>_<method>_seed<k>` with `prefixes.<robot>` (`ued_<robot>`, or
+  `null` for a robot without paper runs). Change all three together.
 
 ## Python version
 
@@ -71,9 +71,9 @@ live in `tests/`, mirroring `src/` (`tests/evaluation/test_sim2sim.py` for
 `evaluation/sim2sim.py`); `uv run pytest -q` (pyproject sets
 `pythonpath = ["src"]`). Robot tests need the built assets
 ([setup.md](setup.md#build-generated-assets)).
-- `@pytest.mark.slow` = end-to-end CPU training runs (the PAIRED variant
-  smoke runs in `tests/training/test_train.py`, ~3-6 min each, sharing a
-  jax compile cache), deselected by default;
+- `@pytest.mark.slow` = minutes-long CPU runs (the curriculum smoke runs
+  in `tests/training/test_train.py`, ~3-6 min each, sharing a jax compile
+  cache, two export tests and one Lite3 robot test), deselected by default;
   `JAX_PLATFORMS=cpu uv run pytest -q -m slow` runs them. Run them after
   changing the training loop (`src/training/`).
 - `tests/conftest.py` clears jax's compile cache after every test module, and
@@ -129,7 +129,8 @@ live in `tests/`, mirroring `src/` (`tests/evaluation/test_sim2sim.py` for
   (field `= MISSING`) and its value to the YAML in `conf/`; the composition
   tests (`tests/config/test_schema.py`) fail on a field left unset.
 - New entry point → a schema dataclass in `SCHEMAS`, a `conf/<name>.yaml`
-  whose defaults list starts with `<name>_schema`, and
+  whose defaults list starts with `<name>_schema` (an entry point that
+  extends `train`, like `export` and `profile`, starts with `train`), and
   `@hydra.main(config_path=CONF_DIR, config_name=..., version_base="1.3")`
   converting with `to_dataclass`.
 

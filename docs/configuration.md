@@ -146,7 +146,7 @@ benchmark methods ([training.md](training.md#terrain-cl-controls)).
 | `buffer_size` | `4000` | ACCEL/PLR/PAIRED+Evo/PATH: levels kept (highest score) |
 | `replay_temperature` | `0.3` | buffered curricula: rank weight `(1 / rank)^(1 / replay_temperature)` (> 0) |
 | `replay_staleness` | `0.3` | buffered curricula: staleness share of the replay distribution, in [0, 1] |
-| `generator_scale` | `0.1` | easy generator: control points within this of flat (`dr_easy`, ACCEL explore) |
+| `generator_scale` | `0.1` | easy generator (`dr_easy`, ACCEL explore): `param` shrinks a uniform level to this difficulty, `grid` keeps control points within this of flat |
 | `mutation` | `local` | `local` edits, or `grow`: also scale the level away from flat by `U(1, grow_max)` |
 | `grow_max` | `1.3` | upper bound of the `grow` factor |
 | `score` | `pvl` | level score: positive value loss, `learnability` `p(1-p)`, or `lp` learning progress: signed change in a level's mean episodic return since its previous visit (first visit, mutated children included: 0); `paired_evo` scores PAIRED regret and requires `pvl` |
@@ -218,9 +218,9 @@ Plain dataclass (`config/hfield_config.py`); the level genome envelope. See
 |---|---|---|---|
 | `patch_radius` | `3.0` | | m, half-width of the square patch |
 | `cell_size` | `0.05` | | m, fine hfield resolution |
-| `coarse_n` | `9` | `13` | control points per axis (genome size) |
+| `coarse_n` | `9` | `13` | control points per axis of the `grid` genome, unused by `param` |
 | `amplitude` | `0.12` | `0.3` | m, peak height/depth off the neutral plane |
-| `difficulty` | `1.0` | | runtime terrain-intensity scale in `[0,1]`; `brax_ued.py` leaves it at `1.0` and scales levels itself (`LevelSpace.scaled`) |
+| `difficulty` | `1.0` | | runtime terrain-intensity scale in `[0,1]`; `brax_ued.py` leaves it at `1.0` and scales levels itself (`LevelSpace.scaled`), read by the `grid` space only |
 | `base_z` | `1.0` | | m, solid base under the hfield (MJCF needs > 0) |
 | `pad_radius` | `0.6` | `0.55` | m, flat spawn disc at the centre |
 | `pad_taper` | `0.3` | `0.2` | m, ramp width pad → full terrain |
@@ -230,7 +230,7 @@ Plain dataclass (`config/hfield_config.py`); the level genome envelope. See
 
 `patch_radius`, `cell_size`, `amplitude`, `base_z`, `pad_radius`, `tiles`,
 `reach` set the compile-time arena; changing them needs a fresh
-`just build-accel-arena` with the same overrides. `coarse_n` and the edits
+`just build-accel-arena` with the same overrides. `coarse_n` (`grid` only) and the edits
 shape the genome and can vary between runs.
 
 - `patch_radius=3.0`: a 300-step (6 s) level takes a robot a few metres
@@ -357,7 +357,7 @@ record's `backend` is the config value.
 ### `sim2sim.yaml` — `Sim2SimConfig`
 
 Requires an explicit `name`. As `eval.yaml` minus `backend` (always jax: `CpuPhysics` steps the jax env's
-data layout), `level_space` (always `param`), `alphas` and `tags`;
+data layout), `level_space` (always `param`), `difficulties`, `alphas` and `tags`;
 `num_levels` `256`, `chunk_envs` `1024`.
 
 ### `render.yaml` — `RenderConfig`

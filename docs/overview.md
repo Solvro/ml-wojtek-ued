@@ -33,7 +33,7 @@ flowchart LR
 | `mode=` | curriculum | citation |
 |---|---|---|
 | `dr` | fresh uniform levels at full difficulty | domain randomization (Tobin et al. 2017) |
-| `dr_easy` | DR over the easy generator (control points within `generator_scale` of flat) | ablation: "train easy" without a curriculum |
+| `dr_easy` | DR over the easy generator (uniform levels shrunk to difficulty `generator_scale`) | ablation: "train easy" without a curriculum |
 | `dr_mixed` | uniform levels scaled by a per-level difficulty `U(0, 1)` | ablation |
 | `terrain_cl` | per lane a fixed uniform level at row `r` in `0..10` (shrunk to `d = r/10`); promote at >= 50 % success, demote below half the commanded distance | Terrain-CL (Rudin et al. 2022, legged_gym `terrain_levels`) |
 | `plr` | robust PLR (PLR⊥): rank + staleness replay of high-regret levels, explore iterations score fresh DR levels without training | Jiang et al. 2021 (PLR; Replay-Guided Adversarial Environment Design) |
@@ -128,9 +128,10 @@ feedback ([training.md](training.md#terrain-cl-controls)).
 Computed by `eval_brax.py`.
 
 - **Success**: no fall and >= `min_travel` (1 m x `SCALE`) from spawn after
-  300 controls (6 s) for Wojtek, A1, Go1, Go2, Lite3 and Barkour, 480 (9.6 s) for ANYmal C, 540 (10.8 s) for B2 and 780 (15.6 s) for Spot. Evaluation uses the deterministic policy with physics DR off.
-- **Sets**: `param/uniform` (2048 levels from the full box, headline),
-  `random/d<d>` (difficulty 0.25/0.5/0.75/1.0), `suite/*` (28 held-out
+  300 controls (6 s) for Wojtek, A1, Go1, Go2, Lite3 and Barkour, 420 (8.4 s) for A2, 480 (9.6 s) for ANYmal C, 540 (10.8 s) for B2 and 780 (15.6 s) for Spot. Evaluation uses the deterministic policy with physics DR off.
+- **Sets**: `random/d<d>` (2048 genomes shrunk toward flat by each d in
+  `difficulties`, 0 to 1, `random/d0.25` is the paper's headline),
+  `param/uniform` (2048 levels from the full box), `suite/*` (28 held-out
   structured terrains), `flat`, `axis/<feature>` capability ramps.
 - **CVaR10 / CVaR25**: mean success of the worst 10 / 25 % of levels,
   cross-fitted over two independent passes.
@@ -148,7 +149,7 @@ Computed by `eval_brax.py`.
 | Layer | Location | Role | Tooling |
 |---|---|---|---|
 | Env library | `src/wojtek_env/` | Wojtek MJX env, procedural terrain, Gymnasium wrapper, build/check CLIs | hatchling-packaged, excluded from ruff |
-| Research code | `src/{config,env,robots,hfield,training,evaluation,rendering,paper,diagnostics,scripts}/` | trainer, curricula, levels, eval, paper tooling | ruff + ty |
+| Research code | `src/{config,env,robots,hfield,training,export,evaluation,rendering,paper,diagnostics,scripts}/` | trainer, curricula, levels, eval, paper tooling | ruff + ty |
 
 `src/wojtek_env/` is extracted from the W01-TEK robot stack and treated as a
 stable dependency (env only). Details: [environment.md](environment.md).
@@ -166,6 +167,7 @@ src/
   config/            Hydra structured configs  (see configuration.md)
     hfield_config.py HFieldConfig (level envelope, the `arena` group)
     schema.py        schema dataclass per entry point, enums, CONF_DIR
+    eval_name.py     eval run names derived from the checkpoint's basename
   env/               Wojtek / Playground robots as jit/vmap training envs
     functional.py    FunctionalEnv: pure reset/step on the shared arena; Obs
     factory.py       make_env (Wojtek or a Playground robot), check_wojtek_arena
@@ -179,6 +181,8 @@ src/
     go1.py barkour.py spot.py go2.py lite3.py anymal_c.py a1.py a2.py b2.py   one file per Playground robot
     registry.py      TERRAIN_ROBOTS: robot name -> class
     scale.py         robot_scale, pd_gains, hfield_config, min_travel (robot.* overrides)
+    record.py        RobotRecord: `<run>.robot.yaml` beside the checkpoint, checked by eval
+    fetch_*.sh       pinned Lite3 / B2 / A2 model checkouts (`just fetch-*`)
   hfield/            heightfield levels  (see levels.md)
     manager.py       HFieldManager: generate / mutate / upsample a grid level
     level_space.py   level spaces (`param`, `grid`)
@@ -212,8 +216,16 @@ src/
     train.py         the train loop: wandb, logging, checkpoint
     summary.py       final training metrics beside the checkpoint
     trace.py         the curriculum trace beside the checkpoint
+    trace_segments.py  join the trace segments of resumed runs
+    state.py         full training state: schedule, save, load
+    restart.py       checks a resume request against the saved state
+    snapshots.py     policy snapshots during training
+    provenance.py    source revision, package versions, backend of a run
+    atomic.py        atomic file writes
+    archive-commit   revision stamp expanded by `git archive`
   export/            checkpoint + config -> ONNX policy + deployment README
     contract.py      obs layout, joints, gains, commands, built from the env
+    playground_obs.py  Playground obs layout measured by shifting input signals
     onnx_graph.py    the deterministic actor as an ONNX graph
     verify.py        onnxruntime vs JAX at export
     readme.py        the generated README
@@ -227,7 +239,9 @@ src/
     cpu_physics.py   CpuPhysics: CPU MuJoCo stepping under the jax env
     sim2sim.py       sim2sim's level sets, metrics, build
     domination.py    level-by-level method comparison (solve rates, stats)
-  rendering/         one-tile render model, mp4 clips (render_video)
+  rendering/
+    scene.py         one-tile render model of a level
+    video.py         mp4 clips (render_video)
   paper/
     runs.py          eval/run loading, solvable subset, wandb summaries
     labels.py        robot / method labels
@@ -235,6 +249,9 @@ src/
     tables.py        main / envelopes / compute tables, CSV
     stats.py         rliable IQM, bootstrap CIs, probability of improvement
     stats_plots.py   interval estimates and probability-of-improvement figures
+    contrasts.py     per-robot Welch and TOST method contrasts
+    pairwise.py      all-pairs Welch tests, Holm correction, Hedges' g
+    auc.py           learning-curve AUC from the wandb history dump
     figures.py       curves and composition figures
     domination.py    domination heatmaps and matrices
     terrains.py      rendered example levels

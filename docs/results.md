@@ -257,10 +257,10 @@ just domination eval_dir=<evals> method_a=accel method_b=dr
   `level_set` picks the per-level set: `random_d0.25` (default) or another
   `random_d<d>`, or `param_uniform` (needs `level_space=param` evals); a
   dump without it fails naming the sets it has.
-  - The paper's main comparison is `random_d0.25`; `param_uniform` goes to
-    the appendix (`out=artifacts/paper/domination_param_uniform`): the
-    Playground robots solve few `param_uniform` levels (sub-cell gap pits,
-    [levels.md](levels.md#level-spaces)), so most levels tie at 0.
+  - The paper's main comparison is `random_d0.25`, `param_uniform` goes to
+    the appendix (`out=artifacts/paper/domination_param_uniform`): its gaps
+    render as sub-cell pits for the Playground robots
+    ([levels.md](levels.md#level-spaces)).
 - Pairing: every dump of a robot must hold the same level genomes
   (`param_uniform_levels`, `random_levels` for `random_d*`); otherwise it
   refuses (rerun eval_brax with the same seed / `num_levels` /
