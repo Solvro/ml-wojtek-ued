@@ -556,3 +556,43 @@ def test_qd_crossover_lanes(
     archive.add(levels, np.ones(n), np.arange(n), np.full(n, -1), 0)
     _, _, _, got = curricula.qd_children(ctx, archive, 14)
     assert got == crosses
+
+
+class CellOf:
+    """A learned descriptor stand-in: a level's cell is its first value."""
+
+    def describe(self, levels: np.ndarray) -> np.ndarray:
+        return levels[:, 0].astype(np.int64)
+
+
+def stone_cell(slot: int, magnitude: int, background: int = 0) -> int:
+    return (slot * 10 + magnitude) * 3 + background
+
+
+@pytest.mark.parametrize(
+    ("candidates", "expected"),
+    [
+        # one bin up in the parent's slot wins over a higher bin
+        ([stone_cell(1, 3), stone_cell(2, 5), stone_cell(2, 3, 2)], 2),
+        # else the highest bin in the slot
+        ([stone_cell(1, 3), stone_cell(2, 5), stone_cell(2, 1)], 1),
+        # else the first mutation
+        ([stone_cell(4, 3), stone_cell(0, 5)], 0),
+    ],
+)
+def test_learned_stepping_stone_lands_one_bin_up(
+    compose_cfg: Compose, candidates: list[int], expected: int
+) -> None:
+    queue = iter(np.tile(candidates, -(-16 // len(candidates))))
+    space = SimpleNamespace(
+        mutate=lambda level, rng, grow_max: np.array([next(queue), 0.0])
+    )
+    cfg = compose_cfg("train", "mode=qd_sae", "name=t")
+    ctx: Any = SimpleNamespace(
+        cfg=cfg, rng=np.random.default_rng(0), space=space
+    )
+    archive = Archive(10, 1, CellOf())  # ty: ignore[invalid-argument-type]
+    archive.levels = np.array([[stone_cell(2, 2), 0.0]] * len(archive.levels))
+    archive.filled[stone_cell(2, 2)] = True
+    child = curricula.learned_stone(ctx, archive, stone_cell(2, 2))
+    assert child[0] == candidates[expected]

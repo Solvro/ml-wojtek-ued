@@ -93,6 +93,15 @@ class Success(StrEnum):
     travel = "travel"
 
 
+class Descriptor(StrEnum):
+    # QD's cell: the capability axes (`training/archive.py`)
+    hand = "hand"
+    # a TopK sparse or a dense autoencoder over the heightmap
+    # (`training/descriptor.py`)
+    sae = "sae"
+    aurora = "aurora"
+
+
 class BC(StrEnum):
     none = "none"
     uni = "uni"
@@ -188,7 +197,8 @@ class ModeConfig:
     # which a bin is mastered, the explore lanes kept for fresh easy
     # levels, axis-balanced replay, stepping-stone children, the success
     # its fitness and mastery read and the share of the other explore
-    # lanes for crossovers of mastered levels (`qd_cross`)
+    # lanes for crossovers of mastered levels (`qd_cross`), and what bins a
+    # level into its cell
     qd_bins: int = MISSING
     qd_cell_size: int = MISSING
     qd_mastery: float = MISSING
@@ -197,6 +207,7 @@ class ModeConfig:
     qd_stepping: bool = MISSING
     qd_success: Success = MISSING
     qd_cross_frac: float = MISSING
+    qd_descriptor: Descriptor = MISSING
 
 
 @dataclass

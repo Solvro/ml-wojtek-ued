@@ -2,12 +2,19 @@
 its dominant capability axis (`AXES`), that axis' magnitude bin and a
 background bin of the other axes' summed magnitudes; each cell keeps up to
 `cell_size` levels by learnability on the stored success. Children:
-stepping stones one bin up an axis, crossovers of two mastered levels."""
+stepping stones one bin up an axis, crossovers of two mastered levels.
+A learned descriptor (`training/descriptor.py`) maps levels to the same
+layout, a latent slot in the place of an axis."""
+
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from hfield.level_space import AXES, PARAMS, SHAPE_PARAMS, ParamSpace
 from training.buffer import rank_weights, with_staleness
+
+if TYPE_CHECKING:
+    from training.descriptor import LearnedDescriptor
 
 FLAT = np.array([p.flat for p in PARAMS])
 AXIS_INDEX = np.array([index for _, index, _ in AXES])
@@ -79,16 +86,39 @@ def crossover(
     return child
 
 
+def uniform_crossover(
+    a: np.ndarray, b: np.ndarray, rng: np.random.Generator
+) -> np.ndarray:
+    """Each parameter from a random parent, the noise seed of `a`."""
+    child = a.copy()
+    take_b = rng.random(len(PARAMS)) < 0.5
+    child[: len(PARAMS)][take_b] = b[: len(PARAMS)][take_b]
+    return child
+
+
 class Archive:
     """`len(AXES) x bins x BACKGROUND` cells of `cell_size` slots; a slot's
     cell is `slot // cell_size`. Per level: its run-unique ID, its parent's
     (-1: fresh), its latest success p (fitness p(1 - p)), visits and latest
-    visit iteration."""
+    visit iteration. Cells come from `describe` without a learned
+    descriptor."""
 
-    def __init__(self, bins: int, cell_size: int) -> None:
+    # an archive pickled before learned descriptors has none
+    descriptor: "LearnedDescriptor | None" = None
+
+    def __init__(
+        self,
+        bins: int,
+        cell_size: int,
+        descriptor: "LearnedDescriptor | None" = None,
+    ) -> None:
         self.bins = bins
         self.cell_size = cell_size
-        slots = len(AXES) * bins * BACKGROUND * cell_size
+        self.descriptor = descriptor
+        self.clear()
+
+    def clear(self) -> None:
+        slots = len(AXES) * self.bins * BACKGROUND * self.cell_size
         self.levels = np.zeros((slots, len(PARAMS) + 1))
         self.filled = np.zeros(slots, dtype=bool)
         self.level_ids = np.full(slots, -1, dtype=np.int64)
@@ -110,6 +140,35 @@ class Archive:
     def axes(self, slots: np.ndarray) -> np.ndarray:
         return self.cells(slots) // (self.bins * BACKGROUND)
 
+    def describe(self, levels: np.ndarray) -> np.ndarray:
+        if self.descriptor is None:
+            return describe(levels, self.bins)
+        return self.descriptor.describe(levels)
+
+    def rebuild(self) -> None:
+        """Re-describe every level; each cell keeps its `cell_size`
+        fittest, with their IDs, success and visits."""
+        filled = np.flatnonzero(self.filled)
+        cells = self.describe(self.levels[filled])
+        order = np.lexsort((-self.fitness[filled], cells))
+        old, cells = filled[order], cells[order]
+        rank = np.arange(len(cells)) - np.searchsorted(cells, cells)
+        keep = rank < self.cell_size
+        new = cells[keep] * self.cell_size + rank[keep]
+        names = (
+            "levels",
+            "filled",
+            "level_ids",
+            "parent_ids",
+            "success",
+            "visits",
+            "last_seen",
+        )
+        kept = {name: getattr(self, name)[old[keep]] for name in names}
+        self.clear()
+        for name, values in kept.items():
+            getattr(self, name)[new] = values
+
     def add(
         self,
         levels: np.ndarray,
@@ -121,7 +180,7 @@ class Archive:
         """Insert scored levels in turn: into a free slot of their cell, else
         over its lowest-fitness level when fitter. Returns how many went in."""
         inserted = 0
-        for i, cell in enumerate(describe(levels, self.bins)):
+        for i, cell in enumerate(self.describe(levels)):
             first = cell * self.cell_size
             slots = np.arange(first, first + self.cell_size)
             free = slots[~self.filled[slots]]
@@ -195,15 +254,19 @@ class Archive:
     ) -> tuple[int, int] | None:
         """Two mastered slots (success >= `mastery`) whose dominant axes
         differ and sit on different parameters (slope_up and slope_down
-        cannot compound): axis A uniform over the mastered axes, B over the
-        rest, a uniform level of each. None without such a pair."""
+        cannot compound; a learned descriptor's slots need only differ):
+        axis A uniform over the mastered axes, B over the rest, a uniform
+        level of each. None without such a pair."""
         slots = np.flatnonzero(self.filled & (self.success >= mastery))
         axes = self.axes(slots)
         mastered = np.unique(axes)
         if not len(mastered):
             return None
         a = rng.choice(mastered)
-        others = mastered[AXIS_INDEX[mastered] != AXIS_INDEX[a]]
+        if self.descriptor is None:
+            others = mastered[AXIS_INDEX[mastered] != AXIS_INDEX[a]]
+        else:
+            others = mastered[mastered != a]
         if not len(others):
             return None
         b = rng.choice(others)

@@ -863,6 +863,18 @@ def check_dirty_warnings(
         )
 
 
+def compare_descriptors(mode: str, source: Path, destination: Path) -> None:
+    """A learned descriptor's file, as the uninterrupted run saved it."""
+    paths = [d / "parent.descriptor.npz" for d in (source, destination)]
+    assert [p.exists() for p in paths] == [mode == "qd_sae"] * 2
+    if mode != "qd_sae":
+        return
+    with np.load(paths[0]) as original, np.load(paths[1]) as restored:
+        assert "encoder_w0" in original.files
+        for key in original.files:
+            np.testing.assert_array_equal(original[key], restored[key])
+
+
 @pytest.mark.slow
 @pytest.mark.usefixtures("compile_cache")
 @pytest.mark.parametrize(
@@ -877,6 +889,7 @@ def check_dirty_warnings(
         "path",
         "rsdr",
         "qd",
+        "qd_sae",
         "paired",
         "paired_evo",
         "cl_scheduled",
@@ -927,6 +940,7 @@ def test_full_state_continues_cpu_training(
         "parent", f"resume={state}", f"checkpoint_dir={destination}"
     )
     compare_continuation(parent, resumed, tmp_path, destination, 2)
+    compare_descriptors(mode, tmp_path, destination)
     if mode == "accel_lp":
         # The resumed invocation itself writes the last state at iteration 6.
         (last,) = (destination / "parent.states").glob(

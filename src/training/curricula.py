@@ -17,12 +17,13 @@ from training.archive import (
     BACKGROUND,
     Archive,
     crossover,
-    describe,
     stepping_stone,
+    uniform_crossover,
 )
 from training.buffer import LevelBuffer
 from training.context import TrainContext
 from training.controls import CONTROLS
+from training.descriptor import STONE_CANDIDATES
 from training.iteration import run_levels
 from training.paired import bc_coefs, paired_regret
 from training.path import PathHeads, easiest, switch_iteration
@@ -441,6 +442,47 @@ def qd_success(ctx: TrainContext, out: dict[str, Any]) -> np.ndarray:
     return out["lane_tracked"]
 
 
+def learned_stone(
+    ctx: TrainContext, archive: Archive, parent: int
+) -> np.ndarray:
+    """Of `STONE_CANDIDATES` ACCEL mutations of the `parent` slot's level
+    the first whose cell is in its slot one magnitude bin up, else the one
+    in its slot with the highest bin, else the first."""
+    cell = archive.cells(np.array([parent]))[0]
+    slot, magnitude = cell // (archive.bins * BACKGROUND), cell // BACKGROUND
+    candidates = np.stack(
+        [mutate(ctx, archive.levels[parent]) for _ in range(STONE_CANDIDATES)]
+    )
+    cells = archive.describe(candidates)
+    same = cells // (archive.bins * BACKGROUND) == slot
+    up = np.flatnonzero(same & (cells // BACKGROUND == magnitude + 1))
+    if len(up):
+        return candidates[up[0]]
+    if same.any():
+        return candidates[same][np.argmax(cells[same])]
+    return candidates[0]
+
+
+def qd_stone(
+    ctx: TrainContext, archive: Archive, parent: int, axis: int
+) -> np.ndarray:
+    space = ctx.space
+    assert isinstance(space, ParamSpace)
+    if archive.descriptor is None:
+        level = archive.levels[parent]
+        return stepping_stone(space, level, axis, archive.bins, ctx.rng)
+    return learned_stone(ctx, archive, parent)
+
+
+def qd_cross(
+    ctx: TrainContext, archive: Archive, pair: tuple[int, int]
+) -> np.ndarray:
+    a, b = archive.levels[pair[0]], archive.levels[pair[1]]
+    if archive.descriptor is None:
+        return crossover(a, b, ctx.rng)
+    return uniform_crossover(a, b, ctx.rng)
+
+
 def qd_children(
     ctx: TrainContext, archive: Archive, n: int
 ) -> tuple[np.ndarray, np.ndarray, int, int]:
@@ -453,8 +495,7 @@ def qd_children(
     the ACCEL mutation of a random level of the axis (of the archive when
     the axis is empty). Returns the children, their (first) parents' IDs
     and how many are stepping stones and crossovers."""
-    mode, rng, space = ctx.cfg.mode, ctx.rng, ctx.space
-    assert isinstance(space, ParamSpace)
+    mode, rng = ctx.cfg.mode, ctx.rng
     frontier = archive.frontier(mode.qd_mastery)
     filled = np.flatnonzero(archive.filled)
     cross = round(mode.qd_cross_frac * n)
@@ -472,15 +513,11 @@ def qd_children(
             slots = filled[:0]
         if pair is not None:
             slot = pair[0]
-            child = crossover(
-                archive.levels[pair[0]], archive.levels[pair[1]], rng
-            )
+            child = qd_cross(ctx, archive, pair)
             crosses += 1
         elif len(slots):
             slot = rng.choice(slots)
-            child = stepping_stone(
-                space, archive.levels[slot], axis, archive.bins, rng
-            )
+            child = qd_stone(ctx, archive, slot, axis)
             stones += 1
         else:
             own = filled[archive.axes(filled) == axis]
@@ -488,7 +525,7 @@ def qd_children(
             child = mutate(ctx, archive.levels[slot])
         children.append(child)
         parents.append(archive.level_ids[slot])
-    shape = (0, *space.shape)
+    shape = (0, *ctx.space.shape)
     out = np.stack(children) if children else np.zeros(shape)
     return out, np.array(parents, dtype=np.int64), stones, crosses
 
@@ -508,6 +545,7 @@ def qd_explore(
     out = run_levels(ctx, levels, train=False)
     success = qd_success(ctx, out)
     ids = buffer.new_ids(lanes)
+    fit = qd_pretrain(ctx, archive, levels, it)
     inserted = archive.add(levels, success, ids, parents, it)
     origin = np.where(parents == -1, 0, 2).astype(np.uint8)
     return {
@@ -517,13 +555,43 @@ def qd_explore(
         "lane_level_id": ids,
         "lane_parent_id": parents,
         "lane_origin": origin,
-        "lane_qd_cell": describe(levels, archive.bins),
+        "lane_qd_cell": archive.describe(levels),
         "qd/inserted": float(inserted),
         "qd/stepping": float(stones),
         "qd/cross": float(crosses),
         "qd/fill": float(lanes - fresh - stones - crosses),
         "qd/fresh": float(fresh),
+        **fit,
     }
+
+
+def qd_pretrain(
+    ctx: TrainContext, archive: Archive, levels: np.ndarray, it: int
+) -> dict[str, float]:
+    """A learned descriptor remembers the scored levels and, before the
+    first insert, fits on them and its uniform prior."""
+    descriptor = archive.descriptor
+    if descriptor is None:
+        return {}
+    descriptor.remember(levels)
+    if descriptor.fitted_at >= 0:
+        return {}
+    return descriptor.fit(archive.levels[archive.filled], ctx.rng, it)
+
+
+def qd_retrain(
+    ctx: TrainContext, archive: Archive, it: int
+) -> dict[str, float]:
+    """Every `RETRAIN_EVERY` iterations: refit the learned descriptor on
+    its prior, the recent and the archived levels, rebuild the archive
+    and log the latents' rank correlations with the hand axes."""
+    descriptor = archive.descriptor
+    if descriptor is None or not descriptor.due(it):
+        return {}
+    stats = descriptor.fit(archive.levels[archive.filled], ctx.rng, it)
+    archive.rebuild()
+    levels = archive.levels[archive.filled]
+    return {**stats, **descriptor.correlations(levels)}
 
 
 def qd_iteration(
@@ -533,9 +601,10 @@ def qd_iteration(
     `qd_balance` is off, and refresh their success) or explore
     (`qd_explore`); IDs from the level buffer, which stays empty."""
     archive, mode, rng = qd_archive(ctx), ctx.cfg.mode, ctx.rng
+    fit = qd_retrain(ctx, archive, it)
     if not len(archive) or rng.random() >= mode.replay_prob:
         out = qd_explore(ctx, archive, buffer, it)
-        return {**out, **archive.stats(mode.qd_mastery)}
+        return {**out, **fit, **archive.stats(mode.qd_mastery)}
     lanes = ctx.cfg.num_lanes
     slots = archive.sample(
         rng,
@@ -564,6 +633,7 @@ def qd_iteration(
             np.mean(archive.cells(slots) % BACKGROUND)
         ),
         **share,
+        **fit,
         **archive.stats(mode.qd_mastery),
     }
 
