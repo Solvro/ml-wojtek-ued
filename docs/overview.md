@@ -53,6 +53,8 @@ flowchart LR
 | `qd_nostep` | `qd` without stepping stones (mutations + fresh levels) | ablation |
 | `qd_travel` | `qd`, fitness and mastery on the `min_travel` success | ablation |
 | `qd_cross` | `qd` + crossover: half the non-fresh explore lanes, and the stepping-stone lanes of an axis mastered to its top bin, combine two mastered levels of different axes (per feature the harder parent's value), so the archive reaches compound levels | variant |
+| `qd_sae` | `qd_cross` with a learned cell: TopK sparse autoencoder over the heightmap (7 latents: dominant latent x activation bin x background), refit every 20 iterations; stepping stones = best of 16 mutations, uniform crossover | ablation, after k-sparse autoencoders (Makhzani & Frey 2013) |
+| `qd_aurora` | `qd_sae` with a dense 3-D latent (z1 x z2 x z3 quantile bins) | ablation, after AURORA (Cully 2019) |
 | `paired` | learned level generator, protagonist + antagonist, PAIRED regret | PAIRED (Dennis et al. 2020) |
 | `paired_uni` | PAIRED + UniBC (protagonist distils the antagonist) | Mediratta et al. 2023 (Stabilizing UED with a Learned Adversary) |
 | `paired_bi` | PAIRED + BiBC (both directions) | Mediratta et al. 2023 |
@@ -208,6 +210,7 @@ src/
     path.py          PATH's stage-1 path heads, stage switch, stage-2 edit bases (path)
     rsdr.py          RSDR's tanh-mapped Gaussian mixture and its GMMVI update (rsdr)
     archive.py       QD's capability-axis MAP-Elites archive, descriptor, stepping stones, crossover (qd*)
+    descriptor.py    QD's learned descriptors: heightmap autoencoder, quantile bins (qd_sae, qd_aurora)
     progress.py      learning progress scoring (accel_lp)
     novelty.py       CENIE state-action coverage and novelty (accel_cenie)
     gmm.py           diagonal GMM: k-means++, EM, silhouette selection
