@@ -6,8 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from config.schema import PaperTablesConfig
-from hfield.level_space import AXES
-from hfield.level_space import PARAMS
+from hfield.level_space import AXES, PARAMS
 from paper.labels import ROBOT_LABEL, method_label, method_order
 from paper.latex import by_method, column_cells, tabular
 from paper.runs import (
