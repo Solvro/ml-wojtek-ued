@@ -122,6 +122,17 @@ GAP_DEPTH_M = 0.15
 GAP_PERIOD_M = 0.6
 # shape parameters: no direction of theirs makes a level harder
 SHAPE_PARAMS = ("rough_wavelength_m", "step_width_m", "block_size_m")
+# capability axes: (name, genome index, genome value at full strength); the
+# axis runs from the flat genome to that end with every other feature off
+AXES = (
+    ("rough", 0, 1.0),
+    ("slope_up", 2, 1.0),
+    ("slope_down", 2, 0.0),
+    ("stairs_up", 3, 1.0),
+    ("stairs_down", 3, 0.0),
+    ("gaps", 5, 1.0),
+    ("blocks", 6, 1.0),
+)
 
 
 class ParamSpace:

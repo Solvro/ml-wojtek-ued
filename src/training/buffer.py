@@ -28,6 +28,15 @@ def rank_weights(values: np.ndarray, temperature: float) -> np.ndarray:
     return weights / weights.sum()
 
 
+def with_staleness(
+    score_p: np.ndarray, last_seen: np.ndarray, now: int, staleness: float
+) -> np.ndarray:
+    """Replay distribution: `score_p` mixed with staleness (iterations
+    since each level's latest visit) at `staleness`."""
+    stale = now - last_seen + 1e-6
+    return (1 - staleness) * score_p + staleness * stale / stale.sum()
+
+
 class LevelBuffer:
     """Highest-scoring levels, sampled rank-prioritized with staleness.
     `novelty_coef` > 0 (CENIE) mixes a novelty ranking into the score's;
@@ -173,10 +182,9 @@ class LevelBuffer:
         under NCC from y."""
         if self.teacher is not None:
             return rng.choice(len(self), size=n, p=self.y / self.y.sum())
-        score_p = self.score_weights()
-        stale = now - self.last_seen + 1e-6
-        stale_p = stale / stale.sum()
-        p = (1 - self.staleness) * score_p + self.staleness * stale_p
+        p = with_staleness(
+            self.score_weights(), self.last_seen, now, self.staleness
+        )
         return rng.choice(len(self), size=n, p=p)
 
     def update(
