@@ -365,7 +365,7 @@ def test_terrain_reward_measures_feet_clearance_above_the_terrain() -> None:
     assert clearance(1, False) > flat + rise
 
 
-def test_terrain_reward_keeps_a_net_negative_step_reward() -> None:
+def test_terrain_reward_keeps_the_zero_clip() -> None:
     setup = Setup("go1")
     base, env = setup.base, setup.env
     base.terrain_reward = True
@@ -380,7 +380,7 @@ def test_terrain_reward_keeps_a_net_negative_step_reward() -> None:
         step = jax.jit(lambda s: env.step(key, s, action, arena)[2])
         return float(step(state))
 
-    assert reward(True) < 0
+    assert reward(True) == 0.0
     assert reward(False) == 0.0
 
 

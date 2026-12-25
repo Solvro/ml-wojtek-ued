@@ -74,7 +74,7 @@ python src/scripts/brax_ued.py --cfg job mode=dr name=x   # print the composed c
 | `kd` | `null` | actuator velocity gain (kv), >= 0; `null` = the robot's own |
 | `damping` | `null` | leg joint damping, >= 0; `null` = the robot's own |
 | `scale` | `null` | size relative to Wojtek; `null` = the robot's `SCALE` |
-| `terrain_reward` | `false` | reward foot heights above the terrain under each foot and no lower clip at 0 of the step reward; `false` = Playground's reward ([robots.md](robots.md#terrain-reward)) |
+| `terrain_reward` | `false` | reward foot heights above the terrain under each foot; `false` = Playground's reward ([robots.md](robots.md#terrain-reward)) |
 
 The five overrides default to `null` / `false` in the schema (the one
 exception to `MISSING`), so `conf/robot/<option>.yaml` sets only `name`.

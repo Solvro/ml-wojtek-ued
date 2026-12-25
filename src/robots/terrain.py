@@ -28,7 +28,6 @@ MAX_TILT_GZ = -0.4  # Wojtek: fall.max_tilt_gz
 # eval commands are at least this much faster than the success threshold
 EVAL_SPEED_MARGIN = 1.2
 SCAN_X, SCAN_Y, SCAN_N, SCAN_CLIP = (0.65, 1.45), (-0.3, 0.3), 5, 0.3
-MAX_STEP_REWARD = 10000.0  # Playground's upper clip of the summed reward
 # `robot.terrain_reward`: the swing peak above the terrain under each foot
 TERRAIN_SWING_PEAK = "terrain_swing_peak"
 
@@ -180,7 +179,7 @@ class TerrainRobot(abc.ABC):
         `scale`: size relative to Wojtek (scan grid, travel bounds); `hfield`
         must be scaled by the same value. None: `SCALE`.
         `terrain_reward`: foot heights of the reward above the terrain under
-        each foot, and no lower clip at 0 of the summed reward."""
+        each foot."""
         config = self.default_config()
         self._backend = playground_backend(backend)
         config.impl = self._backend
@@ -290,20 +289,11 @@ class TerrainRobot(abc.ABC):
 
     def step(self, state: mjx_env.State, action: jax.Array) -> mjx_env.State:
         state = super().step(state, action)  # ty: ignore[unresolved-attribute]
-        if self.terrain_reward:
-            state = self._with_terrain_reward(state)
-        return self._with_scan(state)
-
-    def _with_terrain_reward(self, state: mjx_env.State) -> mjx_env.State:
-        """Playground's step reward without its lower clip at 0, from the
-        scaled terms its step stores in `metrics`; the terrain swing peak
-        restarts at contact, as Playground's `swing_peak`."""
-        terms = [v for k, v in state.metrics.items() if k.startswith("reward/")]
-        reward = jnp.minimum(sum(terms) * self.dt, MAX_STEP_REWARD)
         info = state.info
-        if TERRAIN_SWING_PEAK in info:
+        # restarts at contact, as Playground's `swing_peak`
+        if self.terrain_reward and TERRAIN_SWING_PEAK in info:
             info[TERRAIN_SWING_PEAK] *= ~info["last_contact"]
-        return dataclasses.replace(state, reward=reward)
+        return self._with_scan(state)
 
     def _get_reward(
         self,

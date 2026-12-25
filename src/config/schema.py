@@ -110,7 +110,7 @@ class RobotConfig:
     kd: float | None = None
     damping: float | None = None
     scale: float | None = None
-    # Playground robots: reward foot heights above the terrain, no 0 clip
+    # Playground robots: reward foot heights above the terrain
     terrain_reward: bool = False
 
 

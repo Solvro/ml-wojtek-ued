@@ -85,8 +85,7 @@ class BarkourTerrain(TerrainRobot, joystick.Joystick):
     def step(self, state: mjx_env.State, action: jax.Array) -> mjx_env.State:
         """Playground's `step` with its termination swapped for
         `_get_termination` (its `torso_z < 0.18` reads the world frame, which
-        a pit tile or a raised level breaks) plus its joint limits; no lower
-        clip of the reward with `terrain_reward` (no foot height terms)."""
+        a pit tile or a raised level breaks) plus its joint limits."""
         rng, cmd_rng, noise_rng, pert_rng = jax.random.split(
             state.info["rng"], 4
         )
@@ -122,8 +121,7 @@ class BarkourTerrain(TerrainRobot, joystick.Joystick):
         )
         scales = self._config.reward_config.scales
         rewards = {k: v * scales[k] for k, v in rewards.items()}
-        low = None if self.terrain_reward else 0.0
-        reward = jnp.clip(sum(rewards.values()) * self.dt, low, 10000.0)
+        reward = jnp.clip(sum(rewards.values()) * self.dt, 0.0, 10000.0)
 
         state.info["last_act"] = action
         state.info["last_vel"] = data.qvel[6:]

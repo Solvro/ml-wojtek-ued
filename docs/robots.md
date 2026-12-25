@@ -154,7 +154,7 @@ joints, replacing the per-joint defaults on A2 and, for `kd`, on ANYmal C.
 ## Terrain reward
 
 `robot.terrain_reward` (`RobotConfig`, default `false` = Playground's
-reward unchanged) switches two things of the Playground reward
+reward unchanged) switches the foot heights of the Playground reward
 (`TerrainRobot._get_reward`, `step`):
 
 - Foot height: `feet_clearance` (feet sites' z) and `feet_height` (the
@@ -163,14 +163,11 @@ reward unchanged) switches two things of the Playground reward
   lookup of the height scan and fall rule), not world z against the fixed
   `max_foot_height` (0.10 m Go1). Go1 family and Spot; Barkour has neither
   term.
-- No lower clip: the step reward is the scaled terms' sum x `dt` capped
-  at 10000 only (Playground clips it to `[0, 10000]`, so a net-negative
-  step pays 0). Recomputed from the `reward/*` metrics Playground's step
-  stores; Barkour's own `step` drops the 0.
+- The step reward keeps Playground's clip to `[0, 10000]`: without it Go1
+  fell more on gaps, blocks and stairs (grid 4, 3 to 9 pp success).
 - Why: on raised or lowered terrain world-z foot height penalises every
-  swing in proportion to altitude, and with the 0 clip standing stuck at
-  a step pays more than climbing it. Wojtek's reward already measures
-  clearance from the terrain and is not clipped.
+  swing in proportion to altitude. Wojtek's reward already measures
+  clearance from the terrain.
 - Wojtek refuses it (`make_env`). Not in the checkpoint record: pass the
   same value to train and every eval of a run (`ROBOT_ARGS` in `slurm/`).
 
