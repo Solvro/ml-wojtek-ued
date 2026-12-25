@@ -51,9 +51,9 @@ def terrain_robot_bounds(robot: Any) -> TravelBounds:
         float(max(abs(low[1]), abs(high[1]))),
     )
     feet = robot.scale * SPAWN_EDGE_MARGIN
-    # the scan is critic-only
     sensing = max(feet, robot.scale * scan_reach(SCAN_X, SCAN_Y))
-    return TravelBounds(0.0, speed, sensing, feet, robot.dt)
+    actor = sensing if robot.actor_scan else feet
+    return TravelBounds(0.0, speed, sensing, actor, robot.dt)
 
 
 def travel_bounds(base: Any) -> TravelBounds:

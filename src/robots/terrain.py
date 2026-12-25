@@ -172,6 +172,7 @@ class TerrainRobot(abc.ABC):
         scale: float | None = None,
         gains: PDGains = OWN_GAINS,
         terrain_reward: bool = False,
+        actor_scan: bool = False,
     ):
         """`eval_travel`: (success threshold in m, steps per episode) of an
         eval env: straight-ahead commands (vy = wz = 0) whose vx starts where
@@ -179,7 +180,8 @@ class TerrainRobot(abc.ABC):
         `scale`: size relative to Wojtek (scan grid, travel bounds); `hfield`
         must be scaled by the same value. None: `SCALE`.
         `terrain_reward`: foot heights of the reward above the terrain under
-        each foot."""
+        each foot.
+        `actor_scan`: the critic's height scan appended to the actor obs."""
         config = self.default_config()
         self._backend = playground_backend(backend)
         config.impl = self._backend
@@ -190,6 +192,7 @@ class TerrainRobot(abc.ABC):
             self._mjx_model = mjx.put_model(self._mj_model, impl=config.impl)
         self.scale = type(self).SCALE if scale is None else scale
         self.terrain_reward = terrain_reward
+        self.actor_scan = actor_scan
         self._hfield_config = hfield
         self._layout = TileLayout(hfield)
         # FunctionalEnv sets this to the env's tile centre around reset
@@ -332,6 +335,8 @@ class TerrainRobot(abc.ABC):
         obs["privileged_state"] = jnp.concatenate(
             [obs["privileged_state"], scan]
         )
+        if self.actor_scan:
+            obs["state"] = jnp.concatenate([obs["state"], scan])
         return dataclasses.replace(state, obs=obs)
 
     def _get_termination(self, data: mjx.Data) -> jax.Array:

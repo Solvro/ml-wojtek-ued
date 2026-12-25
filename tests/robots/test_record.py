@@ -67,11 +67,14 @@ def test_matching_robot_passes(tmp_path: Path) -> None:
 def test_mismatched_robot_names_the_field(tmp_path: Path) -> None:
     checkpoint = tmp_path / "c.pkl"
     write_record(checkpoint, GO2)
-    now = dataclasses.replace(GO2, kp=50.0, scale=2.5, level_steps=600)
+    now = dataclasses.replace(
+        GO2, kp=50.0, scale=2.5, level_steps=600, actor_scan=True
+    )
     with pytest.raises(ValueError, match="kp trained 100.0 vs now 50.0") as e:
         check_record(checkpoint, now)
     assert "scale trained 2.7 vs now 2.5" in str(e.value)
     assert "level_steps trained 300 vs now 600" in str(e.value)
+    assert "actor_scan trained False vs now True" in str(e.value)
     assert "ROBOT_ARGS" in str(e.value)
 
 

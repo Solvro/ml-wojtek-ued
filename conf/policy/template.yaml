@@ -48,6 +48,8 @@ robot:
   scale: null # size relative to Wojtek: arena lengths and min_travel
   # foot heights above the terrain
   terrain_reward: false
+  # the critic's height scan in the actor obs
+  actor_scan: false
 
 # --- training levels -------------------------------------------------------
 # levels per iteration (<= arena.tiles^2) and envs per level

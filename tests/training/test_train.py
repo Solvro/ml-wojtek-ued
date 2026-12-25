@@ -1037,3 +1037,27 @@ def test_full_state_continues_cpu_training(
         assert "lane_antag_success" in trace.segments[0]
         assert trace.lane_antag_success is None
         assert single.logs[0]["sim_steps"] == parent.logs[1]["sim_steps"] + 16
+
+
+@pytest.mark.slow
+@pytest.mark.usefixtures("compile_cache")
+def test_go1_actor_scan_cpu_smoke(
+    compose_cfg: Compose, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    run = FakeRun()
+    monkeypatch.setattr(train_module.wandb, "init", lambda **_: run)
+    cfg = compose_cfg(
+        "train",
+        "mode=dr",
+        "name=t",
+        f"checkpoint_dir={tmp_path}",
+        *TINY,
+        "robot=go1",
+        "robot.actor_scan=true",
+        # 20 steps: a short threshold keeps the eval vx in Go1's range
+        "min_travel=0.05",
+    )
+    train_module.train(cfg, "dr")
+    assert len(run.logs) == 3
+    record = read_record(tmp_path / "t.pkl")
+    assert record is not None and record.actor_scan

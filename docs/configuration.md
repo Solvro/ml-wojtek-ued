@@ -75,8 +75,9 @@ python src/scripts/brax_ued.py --cfg job mode=dr name=x   # print the composed c
 | `damping` | `null` | leg joint damping, >= 0; `null` = the robot's own |
 | `scale` | `null` | size relative to Wojtek; `null` = the robot's `SCALE` |
 | `terrain_reward` | `false` | reward foot heights above the terrain under each foot; `false` = Playground's reward ([robots.md](robots.md#terrain-reward)) |
+| `actor_scan` | `false` | append the critic's 5x5 height scan to the actor obs; `false` = blind actor ([robots.md](robots.md#actor-scan)) |
 
-The five overrides default to `null` / `false` in the schema (the one
+The six overrides default to `null` / `false` in the schema (the one
 exception to `MISSING`), so `conf/robot/<option>.yaml` sets only `name`.
 They apply to the Playground robots only (Wojtek refuses them); per-robot
 values and what reads them:
@@ -84,7 +85,7 @@ values and what reads them:
 A scalar `robot.kp`, `robot.kd` or `robot.damping` override sets all twelve
 joints, replacing the per-joint defaults on A2 and, for `kd`, on ANYmal C.
 The checkpoint record stores uniform gains and damping as scalars and
-per-joint values as lists in actuator order.
+per-joint values as lists in actuator order, and `actor_scan`.
 
 | robot | `kp` | `kd` | `damping` | `SCALE` | success threshold (m) | steps per level |
 |---|---|---|---|---|---|---|

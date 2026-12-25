@@ -30,6 +30,7 @@ from robots.scale import default_robot, hfield_config, level_steps, min_travel
 from robots.spot import SpotTerrain
 from robots.terrain import (
     FALL_HEIGHT_RATIO,
+    SCAN_N,
     WOJTEK_HEIGHT,
     PDGains,
     playground_backend,
@@ -382,6 +383,26 @@ def test_terrain_reward_keeps_the_zero_clip() -> None:
 
     assert reward(True) == 0.0
     assert reward(False) == 0.0
+
+
+# barkour: its obs stacks 15 frames of the previous actor obs
+@pytest.mark.parametrize("robot", ["go1", "barkour"])
+def test_actor_scan_appends_the_critic_scan(robot: str) -> None:
+    setup = Setup(robot)
+    base = TERRAIN_ROBOTS[robot](setup.config, "jax", actor_scan=True)
+    env = FunctionalEnv(robot=base, domain_randomize=True)
+    blind = setup.env.observation_size
+    assert env.observation_size.actor == blind.actor + SCAN_N * SCAN_N
+    assert env.observation_size.critic == blind.critic
+    arena, tile = setup.flat(), setup.layout.tile_xy(1, 1)[0]
+    key = jax.random.key(0)
+    _, state = env.reset(key, arena, tile_xy=tile)
+    action = jnp.zeros(env.action_size)
+    obs = jax.jit(lambda s: env.step(key, s, action, arena)[0])(state)
+    assert obs.actor.shape == (env.observation_size.actor,)
+    np.testing.assert_array_equal(
+        obs.actor[-SCAN_N * SCAN_N :], obs.critic[-SCAN_N * SCAN_N :]
+    )
 
 
 def test_playground_robots_run_on_jax() -> None:

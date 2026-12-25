@@ -20,9 +20,10 @@ to Wojtek (closed-chain legs, [environment.md](environment.md)). Select with
 Shared (`robots/terrain.py` `TerrainRobot`, a mixin over the Playground env;
 a robot file keeps its constants, scene and what differs):
 
-- Playground's own reward and obs (`robot.terrain_reward` changes two
-  things, [below](#terrain-reward)), each robot's own PD gains (table
-  below), feet-only collisions, blind actor.
+- Playground's own reward and obs (`robot.terrain_reward` changes the
+  foot heights, [below](#terrain-reward)), each robot's own PD gains (table
+  below), feet-only collisions, blind actor (`robot.actor_scan` gives it
+  the critic's scan, [below](#actor-scan)).
 - jax backend only (`playground_backend`): `backend=auto` resolves to jax,
   `backend=warp` is refused because foot contacts with the tiled arena's
   hfield diverge on warp far from the origin.
@@ -91,7 +92,7 @@ a robot file keeps its constants, scene and what differs):
   above the terrain under it (`terrain_height`, read off `hfield_data`), or
   gravity z > -0.4 in the trunk frame.
 - The critic gets a clean 5x5 height scan (Wojtek's grid x `SCALE`) appended
-  to `privileged_state`.
+  to `privileged_state`; the actor too with `robot.actor_scan`.
 - A1, A2, Lite3, ANYmal C and B2 use `round(LEG_LENGTH × 0.59 / 0.10 m, 1)`.
   At the home pose, measure the hip-pitch anchor to the knee anchor, then the
   knee anchor to the foot centre, and add the contact sphere radius. All nine
@@ -145,7 +146,7 @@ joints, replacing the per-joint defaults on A2 and, for `kd`, on ANYmal C.
   `GAINS` (`robots/go2.py`, below).
 - Record: training writes `<name>.robot.yaml` beside the checkpoint (`name`,
   the compiled `kp` / `kd` / `damping`, `scale`, `min_travel_m`,
-  `level_steps` (resolved);
+  `level_steps` (resolved), `actor_scan`;
   `robots/record.py`). eval and sim2sim rebuild it from their own config
   and refuse a mismatch, naming the fields; without the file they warn and
   run. The record stores uniform `kp`, `kd` and `damping` as scalars and
@@ -171,6 +172,27 @@ reward unchanged) switches the foot heights of the Playground reward
 - Wojtek refuses it (`make_env`). Not in the checkpoint record: pass the
   same value to train and every eval of a run (`ROBOT_ARGS` in `slurm/`).
 
+## Actor scan
+
+`robot.actor_scan` (`RobotConfig`, default `false` = blind actor) appends
+the critic's height scan to the actor obs `state` (`TerrainRobot._with_scan`):
+
+- The same 25 values the critic gets: the 5x5 grid of `SCAN_X` x `SCAN_Y`
+  x `scale` in the body yaw frame, terrain height minus the lowest foot,
+  clipped to +-`SCAN_CLIP` x `scale`. Actor obs grows by 25 (Go1 48 to 73,
+  Barkour 465 to 490).
+- No noise: Playground's noise configs have no height-scan scale, so the
+  scan is clean, as the critic's.
+- Barkour's 15-frame history keeps only Playground's 465 values
+  (`barkour.HISTORY`); the scan is the newest one, after it. Spot's
+  joint-error history sits in `info` and is unchanged.
+- Eval reach (`TravelBounds.actor_sensing`) counts the scan's reach, as
+  the critic's.
+- The checkpoint record (`.robot.yaml`) stores `actor_scan`; an eval with
+  another value is refused. Records without the field read `false`.
+- Wojtek refuses it (`make_env`): its actor obs is `obs.state` in
+  wojtek_env. ONNX export has no scan channel and fails on the obs size.
+
 ## Per robot
 
 - **Go1**: Playground `Go1JoystickRoughTerrain`, spawning 0.35 m above the
@@ -178,7 +200,7 @@ reward unchanged) switches the foot heights of the Playground reward
 - **Barkour vB**: Playground `barkour.Joystick` (18 dof, 12 joints
   clipped to its limits, perturbation kicks always on). Its env builds from a
   fixed menagerie scene and returns one obs vector (a 15-step history, 465
-  values), so `BarkourTerrain` builds the arena scene itself, adds the foot
+  values, `HISTORY`), so `BarkourTerrain` builds the arena scene itself, adds the foot
   contact sensors in XML (Playground adds them with `MjSpec`), uses the
   vector as the actor obs and `[obs, height scan]` as the critic obs, and
   carries a copy of `step` whose termination is the shared fall rule plus

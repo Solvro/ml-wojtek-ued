@@ -197,6 +197,7 @@ def test_scale_override_reaches_travel_bounds(compose_cfg: Compose) -> None:
         ("damping", 1.0),
         ("scale", 2.0),
         ("terrain_reward", True),
+        ("actor_scan", True),
     ],
 )
 def test_wojtek_refuses_playground_overrides(

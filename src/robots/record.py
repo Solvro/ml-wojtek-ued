@@ -24,6 +24,8 @@ class RobotRecord:
     scale: float
     min_travel_m: float
     level_steps: int
+    # False in records written before the switch: those actors were blind
+    actor_scan: bool = False
 
 
 def record_path(checkpoint: Path) -> Path:
@@ -55,6 +57,7 @@ def robot_record(
         scale=robot_scale(robot),
         min_travel_m=min_travel(robot, cfg.min_travel),
         level_steps=level_steps(robot, cfg.level_steps),
+        actor_scan=robot.actor_scan,
     )
 
 
