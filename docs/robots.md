@@ -20,7 +20,8 @@ to Wojtek (closed-chain legs, [environment.md](environment.md)). Select with
 Shared (`robots/terrain.py` `TerrainRobot`, a mixin over the Playground env;
 a robot file keeps its constants, scene and what differs):
 
-- Playground's own reward and obs, each robot's own PD gains (table
+- Playground's own reward and obs (`robot.terrain_reward` changes two
+  things, [below](#terrain-reward)), each robot's own PD gains (table
   below), feet-only collisions, blind actor.
 - jax backend only (`playground_backend`): `backend=auto` resolves to jax,
   `backend=warp` is refused because foot contacts with the tiled arena's
@@ -149,6 +150,29 @@ joints, replacing the per-joint defaults on A2 and, for `kd`, on ANYmal C.
   and refuse a mismatch, naming the fields; without the file they warn and
   run. The record stores uniform `kp`, `kd` and `damping` as scalars and
   per-joint values as lists in actuator order.
+
+## Terrain reward
+
+`robot.terrain_reward` (`RobotConfig`, default `false` = Playground's
+reward unchanged) switches two things of the Playground reward
+(`TerrainRobot._get_reward`, `step`):
+
+- Foot height: `feet_clearance` (feet sites' z) and `feet_height` (the
+  swing peak, kept in `info["terrain_swing_peak"]`, zeroed at contact)
+  read each foot's z minus `terrain_height` under it (the bilinear arena
+  lookup of the height scan and fall rule), not world z against the fixed
+  `max_foot_height` (0.10 m Go1). Go1 family and Spot; Barkour has neither
+  term.
+- No lower clip: the step reward is the scaled terms' sum x `dt` capped
+  at 10000 only (Playground clips it to `[0, 10000]`, so a net-negative
+  step pays 0). Recomputed from the `reward/*` metrics Playground's step
+  stores; Barkour's own `step` drops the 0.
+- Why: on raised or lowered terrain world-z foot height penalises every
+  swing in proportion to altitude, and with the 0 clip standing stuck at
+  a step pays more than climbing it. Wojtek's reward already measures
+  clearance from the terrain and is not clipped.
+- Wojtek refuses it (`make_env`). Not in the checkpoint record: pass the
+  same value to train and every eval of a run (`ROBOT_ARGS` in `slurm/`).
 
 ## Per robot
 

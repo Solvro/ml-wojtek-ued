@@ -327,6 +327,63 @@ def test_fall_rule_measures_height_above_the_terrain_under_the_trunk(
         assert bool(base._get_termination(posed(setup, on_floor)))
 
 
+def test_terrain_reward_measures_feet_clearance_above_the_terrain() -> None:
+    setup = Setup("go1")
+    base, env = setup.base, setup.env
+    base.terrain_reward = True
+    centres = setup.layout.tile_xy(setup.layout.n_tiles, 1)
+    rise = 0.5 * setup.config.amplitude
+    arena = setup.level_arena({1: 0.75})
+    _, state = env.reset(jax.random.key(0), arena, tile_xy=centres[0])
+    home = jnp.asarray(base.mj_model.key("home").qpos)
+    stand = home.at[2].set(type(base).STANDING_HEIGHT)
+    blank = mjx.make_data(base.mj_model, impl="jax")
+    no_feet = jnp.zeros(4, bool)
+
+    def clearance(tile: int, terrain_reward: bool) -> float:
+        base.terrain_reward = terrain_reward
+        qpos = stand.at[:2].set(centres[tile]).at[2].add(rise * tile)
+        # trunk and feet sweep forward at 1 m/s: a swing's foot speed
+        data = blank.replace(qpos=qpos, qvel=blank.qvel.at[0].set(1.0))
+        with env._swapped_model(arena, None, centres[tile]):
+            data = mjx.forward(base.mjx_model, data)
+            rewards = base._get_reward(
+                data,
+                jnp.zeros(12),
+                dict(state.info),
+                state.metrics,
+                jnp.zeros(()),
+                no_feet,
+                no_feet,
+            )
+        return float(rewards["feet_clearance"])
+
+    flat = clearance(0, True)
+    assert flat > 0
+    assert clearance(1, True) == pytest.approx(flat, rel=1e-4)
+    assert clearance(0, False) == pytest.approx(flat, rel=1e-4)
+    assert clearance(1, False) > flat + rise
+
+
+def test_terrain_reward_keeps_a_net_negative_step_reward() -> None:
+    setup = Setup("go1")
+    base, env = setup.base, setup.env
+    base.terrain_reward = True
+    arena, tile = setup.flat(), setup.layout.tile_xy(1, 1)[0]
+    key = jax.random.key(0)
+    _, state = env.reset(key, arena, tile_xy=tile)
+    # a full-scale jerk: action_rate and torque costs outweigh tracking
+    action = jnp.full(env.action_size, 5.0)
+
+    def reward(terrain_reward: bool) -> float:
+        base.terrain_reward = terrain_reward
+        step = jax.jit(lambda s: env.step(key, s, action, arena)[2])
+        return float(step(state))
+
+    assert reward(True) < 0
+    assert reward(False) == 0.0
+
+
 def test_playground_robots_run_on_jax() -> None:
     assert playground_backend("auto") == "jax"
     assert playground_backend("jax") == "jax"

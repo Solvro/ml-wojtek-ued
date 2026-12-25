@@ -28,6 +28,9 @@ MAX_TILT_GZ = -0.4  # Wojtek: fall.max_tilt_gz
 # eval commands are at least this much faster than the success threshold
 EVAL_SPEED_MARGIN = 1.2
 SCAN_X, SCAN_Y, SCAN_N, SCAN_CLIP = (0.65, 1.45), (-0.3, 0.3), 5, 0.3
+MAX_STEP_REWARD = 10000.0  # Playground's upper clip of the summed reward
+# `robot.terrain_reward`: the swing peak above the terrain under each foot
+TERRAIN_SWING_PEAK = "terrain_swing_peak"
 
 
 def leg_length_scale(leg_length: float) -> float:
@@ -169,12 +172,15 @@ class TerrainRobot(abc.ABC):
         *,
         scale: float | None = None,
         gains: PDGains = OWN_GAINS,
+        terrain_reward: bool = False,
     ):
         """`eval_travel`: (success threshold in m, steps per episode) of an
         eval env: straight-ahead commands (vy = wz = 0) whose vx starts where
         the threshold is reachable.
         `scale`: size relative to Wojtek (scan grid, travel bounds); `hfield`
-        must be scaled by the same value. None: `SCALE`."""
+        must be scaled by the same value. None: `SCALE`.
+        `terrain_reward`: foot heights of the reward above the terrain under
+        each foot, and no lower clip at 0 of the summed reward."""
         config = self.default_config()
         self._backend = playground_backend(backend)
         config.impl = self._backend
@@ -184,6 +190,7 @@ class TerrainRobot(abc.ABC):
             gains.apply(self._mj_model)
             self._mjx_model = mjx.put_model(self._mj_model, impl=config.impl)
         self.scale = type(self).SCALE if scale is None else scale
+        self.terrain_reward = terrain_reward
         self._hfield_config = hfield
         self._layout = TileLayout(hfield)
         # FunctionalEnv sets this to the env's tile centre around reset
@@ -275,11 +282,50 @@ class TerrainRobot(abc.ABC):
             state = super().reset(rng)  # ty: ignore[unresolved-attribute]
         finally:
             self._init_q = init_q
+        if self.terrain_reward and "swing_peak" in state.info:
+            state.info[TERRAIN_SWING_PEAK] = jnp.zeros_like(
+                state.info["swing_peak"]
+            )
         return self._with_scan(self._with_command(state, cmd_rng))
 
     def step(self, state: mjx_env.State, action: jax.Array) -> mjx_env.State:
-        return self._with_scan(
-            super().step(state, action)  # ty: ignore[unresolved-attribute]
+        state = super().step(state, action)  # ty: ignore[unresolved-attribute]
+        if self.terrain_reward:
+            state = self._with_terrain_reward(state)
+        return self._with_scan(state)
+
+    def _with_terrain_reward(self, state: mjx_env.State) -> mjx_env.State:
+        """Playground's step reward without its lower clip at 0, from the
+        scaled terms its step stores in `metrics`; the terrain swing peak
+        restarts at contact, as Playground's `swing_peak`."""
+        terms = [v for k, v in state.metrics.items() if k.startswith("reward/")]
+        reward = jnp.minimum(sum(terms) * self.dt, MAX_STEP_REWARD)
+        info = state.info
+        if TERRAIN_SWING_PEAK in info:
+            info[TERRAIN_SWING_PEAK] *= ~info["last_contact"]
+        return dataclasses.replace(state, reward=reward)
+
+    def _get_reward(
+        self,
+        data: mjx.Data,
+        action: jax.Array,
+        info: dict[str, Any],
+        *rest: Any,
+    ) -> dict[str, jax.Array]:
+        """With `terrain_reward`, feet_clearance (feet sites' z in `data`)
+        and feet_height (`swing_peak`) read heights above the terrain."""
+        if self.terrain_reward and TERRAIN_SWING_PEAK in info:
+            feet = self._feet_site_id
+            xyz = data.site_xpos[feet]
+            above = xyz[:, 2] - self.terrain_height(xyz[:, :2])
+            # Playground's step passes its state.info: the peak persists
+            info[TERRAIN_SWING_PEAK] = jnp.maximum(
+                info[TERRAIN_SWING_PEAK], above
+            )
+            info = {**info, "swing_peak": info[TERRAIN_SWING_PEAK]}
+            data = data.replace(site_xpos=data.site_xpos.at[feet, 2].set(above))
+        return super()._get_reward(  # ty: ignore[unresolved-attribute]
+            data, action, info, *rest
         )
 
     def _with_scan(self, state: mjx_env.State) -> mjx_env.State:

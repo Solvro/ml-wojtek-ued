@@ -191,7 +191,13 @@ def test_scale_override_reaches_travel_bounds(compose_cfg: Compose) -> None:
 
 @pytest.mark.parametrize(
     ("field", "value"),
-    [("kp", 10.0), ("kd", 1.0), ("damping", 1.0), ("scale", 2.0)],
+    [
+        ("kp", 10.0),
+        ("kd", 1.0),
+        ("damping", 1.0),
+        ("scale", 2.0),
+        ("terrain_reward", True),
+    ],
 )
 def test_wojtek_refuses_playground_overrides(
     compose_cfg: Compose, field: str, value: float

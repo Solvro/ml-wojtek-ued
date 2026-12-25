@@ -46,6 +46,8 @@ robot:
   kd: null # actuator velocity gain (kv)
   damping: null # leg joint damping
   scale: null # size relative to Wojtek: arena lengths and min_travel
+  # foot heights above the terrain, no 0 clip of the step reward
+  terrain_reward: false
 
 # --- training levels -------------------------------------------------------
 # levels per iteration (<= arena.tiles^2) and envs per level

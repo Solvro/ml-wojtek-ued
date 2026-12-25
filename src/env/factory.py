@@ -41,6 +41,12 @@ def make_env(
     Playground robot draws only straight vx commands that can reach it.
     Every eval env (`train=False`) walks straight ahead."""
     gains, scale = pd_gains(robot), robot_scale(robot)
+    if robot.terrain_reward and robot.name not in TERRAIN_ROBOTS:
+        raise ValueError(
+            f"robot.terrain_reward applies to the Playground robots; "
+            f"robot={robot.name} has its own reward in wojtek_env. Drop "
+            "the override"
+        )
     if robot.name in TERRAIN_ROBOTS:
         terrain_robot = TERRAIN_ROBOTS[robot.name](
             config,
@@ -48,6 +54,7 @@ def make_env(
             eval_travel=eval_travel,
             scale=scale,
             gains=gains,
+            terrain_reward=robot.terrain_reward,
         )
         return FunctionalEnv(domain_randomize=train, robot=terrain_robot)
     overrides = wojtek_overrides(config, backend, num_envs, train)
