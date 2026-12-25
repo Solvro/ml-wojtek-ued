@@ -119,6 +119,21 @@ def replaces_curriculum(parent: dict[str, Any], cfg: TrainConfig) -> bool:
                 "path_edits",
             ),
             Curriculum.rsdr: ("rsdr_beta",),
+            Curriculum.qd: (
+                "replay_prob",
+                "replay_temperature",
+                "replay_staleness",
+                "generator_scale",
+                "mutation",
+                "grow_max",
+                "qd_bins",
+                "qd_cell_size",
+                "qd_mastery",
+                "qd_fresh_frac",
+                "qd_balance",
+                "qd_stepping",
+                "qd_success",
+            ),
         }.get(curriculum, ())
     )
     if curriculum in DONOR:
@@ -139,12 +154,13 @@ def replaces_curriculum(parent: dict[str, Any], cfg: TrainConfig) -> bool:
 
 def edits_changed(parent: dict[str, Any], cfg: TrainConfig) -> bool:
     """Whether the level-space edits the curriculum mutates by differ:
-    ACCEL's and PAIRED+Evo's `n_edits` and `edit_scale`, PATH's
+    ACCEL's, PAIRED+Evo's and QD's `n_edits` and `edit_scale`, PATH's
     `edit_scale` (its edit count is `mode.path_edits`)."""
     names = {
         Curriculum.accel: ("n_edits", "edit_scale"),
         Curriculum.paired_evo: ("n_edits", "edit_scale"),
         Curriculum.path: ("edit_scale",),
+        Curriculum.qd: ("n_edits", "edit_scale"),
     }.get(cfg.mode.curriculum, ())
     return any(
         getattr(cfg.level_space, k) != parent["level_space"][k] for k in names

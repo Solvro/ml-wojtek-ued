@@ -50,6 +50,8 @@ class Curriculum(StrEnum):
     # RSDR's risk-tilted Gaussian mixture over the param genome
     # (training/rsdr.py)
     rsdr = "rsdr"
+    # QD's capability-axis MAP-Elites archive (training/archive.py)
+    qd = "qd"
     # diagnostic controls of terrain_cl (training/controls.py)
     cl_yoked = "cl_yoked"
     cl_matched = "cl_matched"
@@ -82,6 +84,13 @@ class Score(StrEnum):
 class Generator(StrEnum):
     easy = "easy"
     mixed = "mixed"
+
+
+class Success(StrEnum):
+    # no fall, >= half the commanded distance (`lane_tracked`)
+    tracked = "tracked"
+    # no fall, >= `min_travel` (`lane_success`)
+    travel = "travel"
 
 
 class BC(StrEnum):
@@ -175,6 +184,17 @@ class ModeConfig:
     # RSDR: the risk parameter of its target exp(beta J) (< 0 leans on
     # the levels of low command-tracking success)
     rsdr_beta: float = MISSING
+    # QD: magnitude bins per axis, levels per cell, the mean success at
+    # which a bin is mastered, the explore lanes kept for fresh easy
+    # levels, axis-balanced replay, stepping-stone children and the
+    # success its fitness and mastery read
+    qd_bins: int = MISSING
+    qd_cell_size: int = MISSING
+    qd_mastery: float = MISSING
+    qd_fresh_frac: float = MISSING
+    qd_balance: bool = MISSING
+    qd_stepping: bool = MISSING
+    qd_success: Success = MISSING
 
 
 @dataclass

@@ -18,6 +18,7 @@ from hfield.level_space import LevelSpace, make_level_space
 from hfield.tiles import TileLayout
 from robots.scale import hfield_config, level_steps, min_travel, robot_scale
 from training.adversary import Adversary
+from training.archive import Archive
 from training.context import KeyStream, Streams, TrainContext
 from training.controls import (
     CONTROLS,
@@ -71,6 +72,7 @@ def check_config(cfg: TrainConfig) -> None:
     check_doraemon(cfg)
     check_path(cfg)
     check_rsdr(cfg)
+    check_qd(cfg)
 
 
 def check_replay(mode: ModeConfig) -> None:
@@ -249,6 +251,35 @@ def check_rsdr(cfg: TrainConfig) -> None:
         raise ValueError(f"mode.rsdr_beta={mode.rsdr_beta} must be finite")
 
 
+def check_qd(cfg: TrainConfig) -> None:
+    mode = cfg.mode
+    if mode.curriculum != Curriculum.qd:
+        return
+    if cfg.level_space.kind != LevelSpaceKind.param:
+        raise ValueError(
+            "mode=qd bins levels by the param space's capability axes; "
+            f"level_space={cfg.level_space.kind} has none. Use "
+            "level_space=param"
+        )
+    if min(mode.qd_bins, mode.qd_cell_size) < 1:
+        raise ValueError(
+            f"mode.qd_bins={mode.qd_bins} and "
+            f"mode.qd_cell_size={mode.qd_cell_size} must be >= 1"
+        )
+    if not 0 < mode.qd_mastery <= 1 or not 0 <= mode.qd_fresh_frac <= 1:
+        raise ValueError(
+            f"mode.qd_mastery={mode.qd_mastery} must be in (0, 1] and "
+            f"mode.qd_fresh_frac={mode.qd_fresh_frac} in [0, 1]"
+        )
+
+
+def mode_qd(mode: ModeConfig) -> Archive | None:
+    """QD's empty archive, None for other curricula."""
+    if mode.curriculum != Curriculum.qd:
+        return None
+    return Archive(mode.qd_bins, mode.qd_cell_size)
+
+
 def mode_path(cfg: TrainConfig, shape: tuple[int, ...]) -> PathHeads | None:
     """PATH's empty path heads, None for other curricula."""
     if cfg.mode.curriculum != Curriculum.path:
@@ -368,4 +399,5 @@ def build(
         doraemon=mode_doraemon(cfg.mode),
         path=mode_path(cfg, space.shape),
         rsdr=mode_rsdr(cfg),
+        qd=mode_qd(cfg.mode),
     )

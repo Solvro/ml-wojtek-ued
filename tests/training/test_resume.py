@@ -422,6 +422,9 @@ def test_context_state_coverage(
         ("rsdr", "mode.rsdr_beta=-10", True),
         ("rsdr", "ppo.learning_rate=.001", False),
         ("doraemon", "mode.rsdr_beta=-10", False),
+        ("qd", "mode.qd_balance=false", True),
+        ("qd", "level_space.edit_scale=.2", True),
+        ("qd", "ppo.learning_rate=.001", False),
     ],
 )
 def test_same_mode_curriculum_changes(

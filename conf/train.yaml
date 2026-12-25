@@ -68,6 +68,13 @@ mode:
   path_fifo: 960
   path_edits: 3
   rsdr_beta: -20.0
+  qd_bins: 10
+  qd_cell_size: 4
+  qd_mastery: 0.5
+  qd_fresh_frac: 0.25
+  qd_balance: true
+  qd_stepping: true
+  qd_success: tracked
 
 # mujoco_playground's locomotion recipe
 ppo:

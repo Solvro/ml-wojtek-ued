@@ -10,8 +10,10 @@ from config.schema import (
     Generator,
     Mutation,
     Score,
+    Success,
 )
-from hfield.level_space import ParamSpace, mean_abs_height
+from hfield.level_space import AXES, ParamSpace, mean_abs_height
+from training.archive import Archive, describe, stepping_stone
 from training.buffer import LevelBuffer
 from training.context import TrainContext
 from training.controls import CONTROLS
@@ -417,12 +419,138 @@ def paired_iteration(ctx: TrainContext, it: int) -> dict[str, Any]:
     return {**out, "replay": 1, "gen_loss": gen_loss}
 
 
+def qd_archive(ctx: TrainContext) -> Archive:
+    if ctx.qd is None:
+        raise ValueError("qd_iteration needs mode.curriculum=qd")
+    if not isinstance(ctx.space, ParamSpace):
+        raise TypeError("QD's capability axes need level_space=param")
+    return ctx.qd
+
+
+def qd_success(ctx: TrainContext, out: dict[str, Any]) -> np.ndarray:
+    """What QD's fitness and mastery read: command tracking, or the
+    `min_travel` success (`qd_travel`)."""
+    if ctx.cfg.mode.qd_success == Success.travel:
+        return out["lane_success"]
+    return out["lane_tracked"]
+
+
+def qd_children(
+    ctx: TrainContext, archive: Archive, n: int
+) -> tuple[np.ndarray, np.ndarray, int]:
+    """`n` children, lane j on axis j mod len(AXES): a stepping stone of a
+    random level from the bin below the axis' frontier, else (no mastered
+    bin below it, or `qd_stepping` off) the ACCEL mutation of a random
+    level of the axis (of the archive when the axis is empty). Returns the
+    children, their parents' IDs and how many are stepping stones."""
+    mode, rng, space = ctx.cfg.mode, ctx.rng, ctx.space
+    assert isinstance(space, ParamSpace)
+    frontier = archive.frontier(mode.qd_mastery)
+    filled = np.flatnonzero(archive.filled)
+    children, parents, stones = [], [], 0
+    for j in range(n):
+        axis = j % len(AXES)
+        below = frontier[axis] - 1
+        if mode.qd_stepping and 0 <= below < archive.bins - 1:
+            slots = archive.bin_slots(axis, below)
+        else:
+            slots = filled[:0]
+        if len(slots):
+            slot = rng.choice(slots)
+            child = stepping_stone(
+                space, archive.levels[slot], axis, archive.bins, rng
+            )
+            stones += 1
+        else:
+            own = filled[archive.axes(filled) == axis]
+            slot = rng.choice(own if len(own) else filled)
+            child = mutate(ctx, archive.levels[slot])
+        children.append(child)
+        parents.append(archive.level_ids[slot])
+    shape = (0, *space.shape)
+    out = np.stack(children) if children else np.zeros(shape)
+    return out, np.array(parents, dtype=np.int64), stones
+
+
+def qd_explore(
+    ctx: TrainContext, archive: Archive, buffer: LevelBuffer, it: int
+) -> dict[str, Any]:
+    """Score children plus `qd_fresh_frac` of the lanes fresh easy levels
+    (all fresh while the archive is empty), no training, and insert them."""
+    mode, lanes = ctx.cfg.mode, ctx.cfg.num_lanes
+    fresh = round(mode.qd_fresh_frac * lanes) if len(archive) else lanes
+    children, parents, stones = qd_children(ctx, archive, lanes - fresh)
+    levels = np.concatenate([children, easy_levels(ctx, fresh)])
+    parents = np.concatenate([parents, np.full(fresh, -1, np.int64)])
+    out = run_levels(ctx, levels, train=False)
+    success = qd_success(ctx, out)
+    ids = buffer.new_ids(lanes)
+    inserted = archive.add(levels, success, ids, parents, it)
+    origin = np.where(parents == -1, 0, 2).astype(np.uint8)
+    return {
+        **out,
+        "score": success * (1 - success),
+        "replay": 0,
+        "lane_level_id": ids,
+        "lane_parent_id": parents,
+        "lane_origin": origin,
+        "lane_qd_cell": describe(levels, archive.bins),
+        "qd/inserted": float(inserted),
+        "qd/stepping": float(stones),
+        "qd/fill": float(lanes - fresh - stones),
+        "qd/fresh": float(fresh),
+    }
+
+
+def qd_iteration(
+    ctx: TrainContext, buffer: LevelBuffer, it: int
+) -> dict[str, Any]:
+    """QD: replay (train on archive levels, axis-balanced unless
+    `qd_balance` is off, and refresh their success) or explore
+    (`qd_explore`); IDs from the level buffer, which stays empty."""
+    archive, mode, rng = qd_archive(ctx), ctx.cfg.mode, ctx.rng
+    if not len(archive) or rng.random() >= mode.replay_prob:
+        out = qd_explore(ctx, archive, buffer, it)
+        return {**out, **archive.stats(mode.qd_mastery)}
+    lanes = ctx.cfg.num_lanes
+    slots = archive.sample(
+        rng,
+        lanes,
+        it,
+        mode.replay_temperature,
+        mode.replay_staleness,
+        mode.qd_balance,
+    )
+    out = run_levels(ctx, archive.levels[slots], train=True)
+    success = qd_success(ctx, out)
+    archive.update(slots, success, it)
+    axes = archive.axes(slots)
+    share = {
+        f"qd/replay_share/{name}": float(np.mean(axes == a))
+        for a, (name, _, _) in enumerate(AXES)
+    }
+    ids, parents = archive.level_ids[slots], archive.parent_ids[slots]
+    return {
+        **out,
+        "score": success * (1 - success),
+        "replay": 1,
+        **lineage(ids, parents, 1),
+        "lane_qd_cell": archive.cells(slots),
+        **share,
+        **archive.stats(mode.qd_mastery),
+    }
+
+
+# curricula with their own iteration over the level buffer's IDs
+OWN_BUFFER = {Curriculum.path: path_iteration, Curriculum.qd: qd_iteration}
+
+
 def run_iteration(
     ctx: TrainContext, buffer: LevelBuffer, it: int
 ) -> dict[str, Any]:
     curriculum = ctx.cfg.mode.curriculum
-    if curriculum == Curriculum.path:
-        return path_iteration(ctx, buffer, it)
+    if curriculum in OWN_BUFFER:
+        return OWN_BUFFER[curriculum](ctx, buffer, it)
     if curriculum in BUFFERED:
         return accel_iteration(ctx, buffer, it)
     if curriculum == Curriculum.paired:
