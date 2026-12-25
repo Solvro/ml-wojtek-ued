@@ -86,6 +86,7 @@ OPTIONS = {
         "qd_nobalance",
         "qd_nostep",
         "qd_travel",
+        "qd_cross",
         "paired",
         "paired_uni",
         "paired_bi",

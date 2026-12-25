@@ -271,6 +271,10 @@ def check_qd(cfg: TrainConfig) -> None:
             f"mode.qd_mastery={mode.qd_mastery} must be in (0, 1] and "
             f"mode.qd_fresh_frac={mode.qd_fresh_frac} in [0, 1]"
         )
+    if not 0 <= mode.qd_cross_frac <= 1:
+        raise ValueError(
+            f"mode.qd_cross_frac={mode.qd_cross_frac} must be in [0, 1]"
+        )
 
 
 def mode_qd(mode: ModeConfig) -> Archive | None:

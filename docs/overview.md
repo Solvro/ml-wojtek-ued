@@ -2,7 +2,7 @@
 
 Quadruped UED Benchmark: Unsupervised Environment Design (UED) for quadruped
 locomotion on procedural terrain. A brax-PPO student trains against a
-curriculum that generates, replays or edits heightfield levels. 24 curricula
+curriculum that generates, replays or edits heightfield levels. 25 curricula
 (`conf/mode/`) x 10 robots (`conf/robot/`), every level of an iteration on its
 own tile of one shared MJX heightfield. Commands to reproduce the paper:
 [README](../README.md#reproducing-the-paper).
@@ -52,6 +52,7 @@ flowchart LR
 | `qd_nobalance` | `qd`, replay by fitness rank + staleness over the whole archive | ablation |
 | `qd_nostep` | `qd` without stepping stones (mutations + fresh levels) | ablation |
 | `qd_travel` | `qd`, fitness and mastery on the `min_travel` success | ablation |
+| `qd_cross` | `qd` + crossover: half the non-fresh explore lanes, and the stepping-stone lanes of an axis mastered to its top bin, combine two mastered levels of different axes (per feature the harder parent's value), so the archive reaches compound levels | variant |
 | `paired` | learned level generator, protagonist + antagonist, PAIRED regret | PAIRED (Dennis et al. 2020) |
 | `paired_uni` | PAIRED + UniBC (protagonist distils the antagonist) | Mediratta et al. 2023 (Stabilizing UED with a Learned Adversary) |
 | `paired_bi` | PAIRED + BiBC (both directions) | Mediratta et al. 2023 |
@@ -206,7 +207,7 @@ src/
     doraemon.py      DORAEMON's Beta and its entropy-maximising update (doraemon)
     path.py          PATH's stage-1 path heads, stage switch, stage-2 edit bases (path)
     rsdr.py          RSDR's tanh-mapped Gaussian mixture and its GMMVI update (rsdr)
-    archive.py       QD's capability-axis MAP-Elites archive, descriptor, stepping stones (qd*)
+    archive.py       QD's capability-axis MAP-Elites archive, descriptor, stepping stones, crossover (qd*)
     progress.py      learning progress scoring (accel_lp)
     novelty.py       CENIE state-action coverage and novelty (accel_cenie)
     gmm.py           diagonal GMM: k-means++, EM, silhouette selection

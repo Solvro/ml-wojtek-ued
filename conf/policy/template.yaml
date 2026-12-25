@@ -81,7 +81,7 @@ level_space:
   edit_scale: 0.1
 
 # --- UED algorithm ----------------------------------------------------------
-# The 24 named algorithms are combinations of the switches
+# The 25 named algorithms are combinations of the switches
 # (docs/configuration.md, `mode/`).
 mode:
   # dr | dr_easy | dr_mixed | terrain_cl | accel | plr | paired | paired_evo |
@@ -133,6 +133,7 @@ mode:
   qd_balance: true # QD: replay axis drawn uniformly (false: rank over the whole archive)
   qd_stepping: true # QD: stepping-stone children one bin past each axis' mastered bin
   qd_success: tracked # QD: success of fitness and mastery: tracked | travel
+  qd_cross_frac: 0.0 # QD: non-fresh explore lanes for crossovers of mastered levels (qd_cross: 0.5)
 
 # --- PPO ---------------------------------------------------------------------
 ppo:

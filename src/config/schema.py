@@ -186,8 +186,9 @@ class ModeConfig:
     rsdr_beta: float = MISSING
     # QD: magnitude bins per axis, levels per cell, the mean success at
     # which a bin is mastered, the explore lanes kept for fresh easy
-    # levels, axis-balanced replay, stepping-stone children and the
-    # success its fitness and mastery read
+    # levels, axis-balanced replay, stepping-stone children, the success
+    # its fitness and mastery read and the share of the other explore
+    # lanes for crossovers of mastered levels (`qd_cross`)
     qd_bins: int = MISSING
     qd_cell_size: int = MISSING
     qd_mastery: float = MISSING
@@ -195,6 +196,7 @@ class ModeConfig:
     qd_balance: bool = MISSING
     qd_stepping: bool = MISSING
     qd_success: Success = MISSING
+    qd_cross_frac: float = MISSING
 
 
 @dataclass
