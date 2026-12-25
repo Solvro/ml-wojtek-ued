@@ -17,7 +17,7 @@ SHAPE_INDEX = np.array(
 # background bins: summed magnitude of the other axes in [0, 1/3), [1/3,
 # 2/3), [2/3, ...)
 BACKGROUND = 3
-# a stepping-stone child lands exactly on its bin's lower edge
+# float error must not drop a child stepped from a bin edge back a bin
 EDGE = 1e-9
 
 
@@ -37,7 +37,8 @@ def describe(levels: np.ndarray, bins: int) -> np.ndarray:
     axis = m.argmax(axis=1)
     own = m[np.arange(len(m)), axis]
     magnitude = np.minimum(np.floor(own * bins + EDGE), bins - 1)
-    rest = np.minimum(np.floor((m.sum(axis=1) - own) * BACKGROUND), 2)
+    rest = np.floor((m.sum(axis=1) - own) * BACKGROUND)
+    rest = np.minimum(rest, BACKGROUND - 1)
     return ((axis * bins + magnitude) * BACKGROUND + rest).astype(np.int64)
 
 
