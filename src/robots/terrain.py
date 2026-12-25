@@ -28,6 +28,12 @@ MAX_TILT_GZ = -0.4  # Wojtek: fall.max_tilt_gz
 # eval commands are at least this much faster than the success threshold
 EVAL_SPEED_MARGIN = 1.2
 SCAN_X, SCAN_Y, SCAN_N, SCAN_CLIP = (0.65, 1.45), (-0.3, 0.3), 5, 0.3
+# `robot.actor_scan`: the actor's grid sits around the feet, a memoryless
+# policy forgets what the critic's far grid saw before it is underfoot
+ACTOR_SCAN_X, ACTOR_SCAN_Y = (-0.12, 0.2), (-0.1, 0.1)
+# m, Gaussian std on the actor's scan in train envs; flat, not x scale, as
+# Playground's own obs noise
+ACTOR_SCAN_NOISE = 0.02
 # `robot.terrain_reward`: the swing peak above the terrain under each foot
 TERRAIN_SWING_PEAK = "terrain_swing_peak"
 
@@ -173,6 +179,7 @@ class TerrainRobot(abc.ABC):
         gains: PDGains = OWN_GAINS,
         terrain_reward: bool = False,
         actor_scan: bool = False,
+        actor_scan_noise: float = 0.0,
     ):
         """`eval_travel`: (success threshold in m, steps per episode) of an
         eval env: straight-ahead commands (vy = wz = 0) whose vx starts where
@@ -181,7 +188,8 @@ class TerrainRobot(abc.ABC):
         must be scaled by the same value. None: `SCALE`.
         `terrain_reward`: foot heights of the reward above the terrain under
         each foot.
-        `actor_scan`: the critic's height scan appended to the actor obs."""
+        `actor_scan`: a height scan around the feet appended to the actor
+        obs, with Gaussian noise of std `actor_scan_noise` m."""
         config = self.default_config()
         self._backend = playground_backend(backend)
         config.impl = self._backend
@@ -193,18 +201,13 @@ class TerrainRobot(abc.ABC):
         self.scale = type(self).SCALE if scale is None else scale
         self.terrain_reward = terrain_reward
         self.actor_scan = actor_scan
+        self.actor_scan_noise = actor_scan_noise
         self._hfield_config = hfield
         self._layout = TileLayout(hfield)
         # FunctionalEnv sets this to the env's tile centre around reset
         self.spawn_xy = jnp.zeros(2)
-        self._scan_grid = jnp.array(
-            height_scan.body_grid(
-                [x * self.scale for x in SCAN_X],
-                [y * self.scale for y in SCAN_Y],
-                SCAN_N,
-                SCAN_N,
-            )
-        )
+        self._scan_grid = self._grid(SCAN_X, SCAN_Y)
+        self._actor_grid = self._grid(ACTOR_SCAN_X, ACTOR_SCAN_Y)
         low, high = self.native_command_range()
         # the forward slice of Playground's (vx, vy, wz) box
         low[0] = max(low[0], 0.0)
@@ -321,23 +324,40 @@ class TerrainRobot(abc.ABC):
             data, action, info, *rest
         )
 
-    def _with_scan(self, state: mjx_env.State) -> mjx_env.State:
-        data = state.data
-        quat = data.qpos[3:7]
-        xy = height_scan.world_xy(
-            self._scan_grid, data.qpos[0:2], height_scan.yaw_from_quat(quat)
+    def _grid(
+        self, x_range: tuple[float, float], y_range: tuple[float, float]
+    ) -> jax.Array:
+        return jnp.array(
+            height_scan.body_grid(
+                [x * self.scale for x in x_range],
+                [y * self.scale for y in y_range],
+                SCAN_N,
+                SCAN_N,
+            )
         )
+
+    def _scan(self, data: mjx.Data, grid: jax.Array) -> jax.Array:
+        yaw = height_scan.yaw_from_quat(data.qpos[3:7])
+        xy = height_scan.world_xy(grid, data.qpos[0:2], yaw)
         ref_z = jnp.min(data.site_xpos[self._feet_site_id][:, 2])
-        scan = height_scan.scan_values(
+        return height_scan.scan_values(
             self.terrain_height(xy), ref_z, SCAN_CLIP * self.scale
         )
-        obs = self._obs_dict(state.obs)
+
+    def _with_scan(self, state: mjx_env.State) -> mjx_env.State:
+        obs, info = self._obs_dict(state.obs), state.info
         obs["privileged_state"] = jnp.concatenate(
-            [obs["privileged_state"], scan]
+            [obs["privileged_state"], self._scan(state.data, self._scan_grid)]
         )
         if self.actor_scan:
-            obs["state"] = jnp.concatenate([obs["state"], scan])
-        return dataclasses.replace(state, obs=obs)
+            feet = self._scan(state.data, self._actor_grid)
+            if self.actor_scan_noise > 0:
+                info = dict(info)
+                info["rng"], key = jax.random.split(info["rng"])
+                noise = jax.random.normal(key, feet.shape)
+                feet = feet + self.actor_scan_noise * noise
+            obs["state"] = jnp.concatenate([obs["state"], feet])
+        return dataclasses.replace(state, obs=obs, info=info)
 
     def _get_termination(self, data: mjx.Data) -> jax.Array:
         height = data.qpos[2] - self.terrain_height(data.qpos[0:2])

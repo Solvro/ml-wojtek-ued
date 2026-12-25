@@ -17,6 +17,7 @@ from env.overrides import (
 from hfield.arena import check_arena
 from robots.registry import TERRAIN_ROBOTS
 from robots.scale import pd_gains, robot_scale
+from robots.terrain import ACTOR_SCAN_NOISE
 from wojtek_env import paths
 
 
@@ -62,6 +63,7 @@ def make_env(
             gains=gains,
             terrain_reward=robot.terrain_reward,
             actor_scan=robot.actor_scan,
+            actor_scan_noise=ACTOR_SCAN_NOISE if train else 0.0,
         )
         return FunctionalEnv(domain_randomize=train, robot=terrain_robot)
     overrides = wojtek_overrides(config, backend, num_envs, train)

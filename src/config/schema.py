@@ -112,7 +112,7 @@ class RobotConfig:
     scale: float | None = None
     # Playground robots: reward foot heights above the terrain
     terrain_reward: bool = False
-    # Playground robots: the critic's height scan in the actor obs too
+    # Playground robots: a height scan around the feet in the actor obs
     actor_scan: bool = False
 
 

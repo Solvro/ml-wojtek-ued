@@ -6,6 +6,7 @@ its robot, the fall rule follows the terrain under the trunk, and the
 measured standing height is what the robot's constants say.
 """
 
+import dataclasses
 from collections.abc import Iterator
 from typing import Any
 
@@ -18,7 +19,8 @@ from mujoco import mjx
 from mujoco_playground._src import mjx_env
 
 from config.hfield_config import HFieldConfig
-from config.schema import Robot
+from config.schema import Backend, Robot
+from env.factory import make_env
 from env.functional import FunctionalEnv
 from evaluation.physics_variants import full_collision
 from hfield.tiles import TileLayout
@@ -29,12 +31,14 @@ from robots.registry import TERRAIN_ROBOTS
 from robots.scale import default_robot, hfield_config, level_steps, min_travel
 from robots.spot import SpotTerrain
 from robots.terrain import (
+    ACTOR_SCAN_NOISE,
     FALL_HEIGHT_RATIO,
     SCAN_N,
     WOJTEK_HEIGHT,
     PDGains,
     playground_backend,
 )
+from wojtek_env.envs import height_scan
 
 ARENA = HFieldConfig(
     patch_radius=1.5,
@@ -385,12 +389,17 @@ def test_terrain_reward_keeps_the_zero_clip() -> None:
     assert reward(False) == 0.0
 
 
+def actor_scan_env(robot: str, train: bool) -> tuple[Setup, FunctionalEnv]:
+    setup = Setup(robot)
+    cfg = dataclasses.replace(setup.robot, actor_scan=True)
+    env = make_env(cfg, Backend.jax, setup.config, num_envs=1, train=train)
+    return setup, env
+
+
 # barkour: its obs stacks 15 frames of the previous actor obs
 @pytest.mark.parametrize("robot", ["go1", "barkour"])
-def test_actor_scan_appends_the_critic_scan(robot: str) -> None:
-    setup = Setup(robot)
-    base = TERRAIN_ROBOTS[robot](setup.config, "jax", actor_scan=True)
-    env = FunctionalEnv(robot=base, domain_randomize=True)
+def test_actor_scan_appends_a_grid_around_the_feet(robot: str) -> None:
+    setup, env = actor_scan_env(robot, train=False)
     blind = setup.env.observation_size
     assert env.observation_size.actor == blind.actor + SCAN_N * SCAN_N
     assert env.observation_size.critic == blind.critic
@@ -400,9 +409,36 @@ def test_actor_scan_appends_the_critic_scan(robot: str) -> None:
     action = jnp.zeros(env.action_size)
     obs = jax.jit(lambda s: env.step(key, s, action, arena)[0])(state)
     assert obs.actor.shape == (env.observation_size.actor,)
-    np.testing.assert_array_equal(
-        obs.actor[-SCAN_N * SCAN_N :], obs.critic[-SCAN_N * SCAN_N :]
+    base, data = env.base, state.data
+    low, high = (
+        np.asarray(base._actor_grid).min(0),
+        np.asarray(base._actor_grid).max(0),
     )
+    np.testing.assert_allclose(low, np.array([-0.12, -0.1]) * base.scale)
+    np.testing.assert_allclose(high, np.array([0.2, 0.1]) * base.scale)
+    yaw = float(height_scan.yaw_from_quat(data.qpos[3:7]))
+    c, s = np.cos(yaw), np.sin(yaw)
+    offset = np.asarray(
+        data.site_xpos[base._feet_site_id][:, :2] - data.qpos[:2]
+    )
+    feet = offset @ np.array([[c, -s], [s, c]])
+    assert np.all((feet > low) & (feet < high))
+
+
+def test_actor_scan_noise_only_in_train_envs() -> None:
+    setup, train_env = actor_scan_env("go1", train=True)
+    _, eval_env = actor_scan_env("go1", train=False)
+    arena, tile = setup.flat(), setup.layout.tile_xy(1, 1)[0]
+    key = jax.random.key(0)
+    train_obs, _ = train_env.reset(key, arena, tile_xy=tile)
+    eval_obs, _ = eval_env.reset(key, arena, tile_xy=tile)
+    n = SCAN_N * SCAN_N
+    assert eval_env.observation_size.actor == 73
+    np.testing.assert_array_equal(train_obs.critic, eval_obs.critic)
+    noise = np.asarray(train_obs.actor[-n:] - eval_obs.actor[-n:])
+    assert 0.5 * ACTOR_SCAN_NOISE < noise.std() < 2 * ACTOR_SCAN_NOISE
+    # flat ground: every clean entry is the same height below the feet
+    assert np.ptp(np.asarray(eval_obs.actor[-n:])) < 1e-5
 
 
 def test_playground_robots_run_on_jax() -> None:
