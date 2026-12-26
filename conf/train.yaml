@@ -48,6 +48,7 @@ mode:
   donor: null
   schedule_start: 0.0
   schedule_end: 1.0
+  shuffle_every: 1
 
 # mujoco_playground's locomotion recipe
 ppo:

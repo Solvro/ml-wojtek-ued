@@ -89,12 +89,15 @@ def replaces_curriculum(parent: dict[str, Any], cfg: TrainConfig) -> bool:
                 "gen_learning_rate",
                 "gen_entropy_coef",
             ),
+            Curriculum.cl_matched: ("shuffle_every",),
             Curriculum.cl_scheduled: ("schedule_start", "schedule_end"),
         }.get(curriculum, ())
     )
     if curriculum in DONOR:
         keys.add("donor")
-    return any(getattr(mode, k) != parent["mode"][k] for k in keys)
+    # a parent saved before `shuffle_every` permuted the lanes every iteration
+    old = {"shuffle_every": 1, **parent["mode"]}
+    return any(getattr(mode, k) != old[k] for k in keys)
 
 
 def mutation_and_exploration(cfg: TrainConfig) -> set[str]:
