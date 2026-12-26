@@ -6,6 +6,7 @@ its robot, the fall rule follows the terrain under the trunk, and the
 measured standing height is what the robot's constants say.
 """
 
+import dataclasses
 from collections.abc import Iterator
 from typing import Any
 
@@ -18,7 +19,8 @@ from mujoco import mjx
 from mujoco_playground._src import mjx_env
 
 from config.hfield_config import HFieldConfig
-from config.schema import Robot
+from config.schema import Backend, Robot
+from env.factory import make_env
 from env.functional import FunctionalEnv
 from evaluation.physics_variants import full_collision
 from hfield.tiles import TileLayout
@@ -29,11 +31,14 @@ from robots.registry import TERRAIN_ROBOTS
 from robots.scale import default_robot, hfield_config, level_steps, min_travel
 from robots.spot import SpotTerrain
 from robots.terrain import (
+    ACTOR_SCAN_NOISE,
     FALL_HEIGHT_RATIO,
+    SCAN_N,
     WOJTEK_HEIGHT,
     PDGains,
     playground_backend,
 )
+from wojtek_env.envs import height_scan
 
 ARENA = HFieldConfig(
     patch_radius=1.5,
@@ -325,6 +330,115 @@ def test_fall_rule_measures_height_above_the_terrain_under_the_trunk(
         assert amp > (1 - FALL_HEIGHT_RATIO) * cls.STANDING_HEIGHT
     with setup.env._swapped_model(setup.flat(), None, centre):
         assert bool(base._get_termination(posed(setup, on_floor)))
+
+
+def test_terrain_reward_measures_feet_clearance_above_the_terrain() -> None:
+    setup = Setup("go1")
+    base, env = setup.base, setup.env
+    base.terrain_reward = True
+    centres = setup.layout.tile_xy(setup.layout.n_tiles, 1)
+    rise = 0.5 * setup.config.amplitude
+    arena = setup.level_arena({1: 0.75})
+    _, state = env.reset(jax.random.key(0), arena, tile_xy=centres[0])
+    home = jnp.asarray(base.mj_model.key("home").qpos)
+    stand = home.at[2].set(type(base).STANDING_HEIGHT)
+    blank = mjx.make_data(base.mj_model, impl="jax")
+    no_feet = jnp.zeros(4, bool)
+
+    def clearance(tile: int, terrain_reward: bool) -> float:
+        base.terrain_reward = terrain_reward
+        qpos = stand.at[:2].set(centres[tile]).at[2].add(rise * tile)
+        # trunk and feet sweep forward at 1 m/s: a swing's foot speed
+        data = blank.replace(qpos=qpos, qvel=blank.qvel.at[0].set(1.0))
+        with env._swapped_model(arena, None, centres[tile]):
+            data = mjx.forward(base.mjx_model, data)
+            rewards = base._get_reward(
+                data,
+                jnp.zeros(12),
+                dict(state.info),
+                state.metrics,
+                jnp.zeros(()),
+                no_feet,
+                no_feet,
+            )
+        return float(rewards["feet_clearance"])
+
+    flat = clearance(0, True)
+    assert flat > 0
+    assert clearance(1, True) == pytest.approx(flat, rel=1e-4)
+    assert clearance(0, False) == pytest.approx(flat, rel=1e-4)
+    assert clearance(1, False) > flat + rise
+
+
+def test_terrain_reward_keeps_the_zero_clip() -> None:
+    setup = Setup("go1")
+    base, env = setup.base, setup.env
+    base.terrain_reward = True
+    arena, tile = setup.flat(), setup.layout.tile_xy(1, 1)[0]
+    key = jax.random.key(0)
+    _, state = env.reset(key, arena, tile_xy=tile)
+    # a full-scale jerk: action_rate and torque costs outweigh tracking
+    action = jnp.full(env.action_size, 5.0)
+
+    def reward(terrain_reward: bool) -> float:
+        base.terrain_reward = terrain_reward
+        step = jax.jit(lambda s: env.step(key, s, action, arena)[2])
+        return float(step(state))
+
+    assert reward(True) == 0.0
+    assert reward(False) == 0.0
+
+
+def actor_scan_env(robot: str, train: bool) -> tuple[Setup, FunctionalEnv]:
+    setup = Setup(robot)
+    cfg = dataclasses.replace(setup.robot, actor_scan=True)
+    env = make_env(cfg, Backend.jax, setup.config, num_envs=1, train=train)
+    return setup, env
+
+
+# barkour: its obs stacks 15 frames of the previous actor obs
+@pytest.mark.parametrize("robot", ["go1", "barkour"])
+def test_actor_scan_appends_a_grid_around_the_feet(robot: str) -> None:
+    setup, env = actor_scan_env(robot, train=False)
+    blind = setup.env.observation_size
+    assert env.observation_size.actor == blind.actor + SCAN_N * SCAN_N
+    assert env.observation_size.critic == blind.critic
+    arena, tile = setup.flat(), setup.layout.tile_xy(1, 1)[0]
+    key = jax.random.key(0)
+    _, state = env.reset(key, arena, tile_xy=tile)
+    action = jnp.zeros(env.action_size)
+    obs = jax.jit(lambda s: env.step(key, s, action, arena)[0])(state)
+    assert obs.actor.shape == (env.observation_size.actor,)
+    base, data = env.base, state.data
+    low, high = (
+        np.asarray(base._actor_grid).min(0),
+        np.asarray(base._actor_grid).max(0),
+    )
+    np.testing.assert_allclose(low, np.array([-0.12, -0.1]) * base.scale)
+    np.testing.assert_allclose(high, np.array([0.2, 0.1]) * base.scale)
+    yaw = float(height_scan.yaw_from_quat(data.qpos[3:7]))
+    c, s = np.cos(yaw), np.sin(yaw)
+    offset = np.asarray(
+        data.site_xpos[base._feet_site_id][:, :2] - data.qpos[:2]
+    )
+    feet = offset @ np.array([[c, -s], [s, c]])
+    assert np.all((feet > low) & (feet < high))
+
+
+def test_actor_scan_noise_only_in_train_envs() -> None:
+    setup, train_env = actor_scan_env("go1", train=True)
+    _, eval_env = actor_scan_env("go1", train=False)
+    arena, tile = setup.flat(), setup.layout.tile_xy(1, 1)[0]
+    key = jax.random.key(0)
+    train_obs, _ = train_env.reset(key, arena, tile_xy=tile)
+    eval_obs, _ = eval_env.reset(key, arena, tile_xy=tile)
+    n = SCAN_N * SCAN_N
+    assert eval_env.observation_size.actor == 73
+    np.testing.assert_array_equal(train_obs.critic, eval_obs.critic)
+    noise = np.asarray(train_obs.actor[-n:] - eval_obs.actor[-n:])
+    assert 0.5 * ACTOR_SCAN_NOISE < noise.std() < 2 * ACTOR_SCAN_NOISE
+    # flat ground: every clean entry is the same height below the feet
+    assert np.ptp(np.asarray(eval_obs.actor[-n:])) < 1e-5
 
 
 def test_playground_robots_run_on_jax() -> None:

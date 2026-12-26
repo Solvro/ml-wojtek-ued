@@ -1,7 +1,13 @@
 import math
 from typing import Any, NamedTuple
 
-from robots.terrain import SCAN_X, SCAN_Y, TerrainRobot
+from robots.terrain import (
+    ACTOR_SCAN_X,
+    ACTOR_SCAN_Y,
+    SCAN_X,
+    SCAN_Y,
+    TerrainRobot,
+)
 from wojtek_env.terrain.terrain_env import SPAWN_EDGE_MARGIN
 
 
@@ -10,7 +16,7 @@ class TravelBounds(NamedTuple):
 
     jitter: float  # m, spawn offset from the tile centre (Chebyshev)
     speed: float  # m/s, fastest planar command
-    # m from the base: feet, or the height scan if any obs reads it (critic)
+    # m from the base: feet, or the farthest height scan any obs reads
     sensing: float
     # the same for a deterministic policy rollout: feet and the actor's obs
     actor_sensing: float
@@ -51,9 +57,11 @@ def terrain_robot_bounds(robot: Any) -> TravelBounds:
         float(max(abs(low[1]), abs(high[1]))),
     )
     feet = robot.scale * SPAWN_EDGE_MARGIN
-    # the scan is critic-only
-    sensing = max(feet, robot.scale * scan_reach(SCAN_X, SCAN_Y))
-    return TravelBounds(0.0, speed, sensing, feet, robot.dt)
+    actor = feet
+    if robot.actor_scan:
+        actor = max(feet, robot.scale * scan_reach(ACTOR_SCAN_X, ACTOR_SCAN_Y))
+    sensing = max(actor, robot.scale * scan_reach(SCAN_X, SCAN_Y))
+    return TravelBounds(0.0, speed, sensing, actor, robot.dt)
 
 
 def travel_bounds(base: Any) -> TravelBounds:

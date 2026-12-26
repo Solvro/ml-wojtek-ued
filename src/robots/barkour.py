@@ -19,6 +19,8 @@ FEET = (
     "foot_front_right",
     "foot_hind_right",
 )
+# Playground's obs_history: 15 frames of 31, before `robot.actor_scan`
+HISTORY = 15 * 31
 FEET_SENSORS = "\n".join(
     f'    <contact name="{foot}_floor_found" geom1="{foot}" geom2="floor"'
     ' reduce="mindist" num="1" data="found"/>'
@@ -72,7 +74,10 @@ class BarkourTerrain(TerrainRobot, joystick.Joystick):
 
     def actor_obs(self, state: mjx_env.State) -> jax.Array:
         return self._get_obs(
-            state.data, dict(state.info), state.obs["state"], state.info["rng"]
+            state.data,
+            dict(state.info),
+            state.obs["state"][:HISTORY],
+            state.info["rng"],
         )
 
     def _gravity_z(self, data: mjx.Data) -> jax.Array:
@@ -97,7 +102,8 @@ class BarkourTerrain(TerrainRobot, joystick.Joystick):
             self.mjx_model, state.data, motor_targets, self.n_substeps
         )
 
-        obs = self._get_obs(data, state.info, state.obs["state"], noise_rng)
+        history = state.obs["state"][:HISTORY]
+        obs = self._get_obs(data, state.info, history, noise_rng)
         joint_angles = data.qpos[7:]
         contact = jnp.array(
             [

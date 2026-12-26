@@ -17,6 +17,7 @@ from env.overrides import (
 from hfield.arena import check_arena
 from robots.registry import TERRAIN_ROBOTS
 from robots.scale import pd_gains, robot_scale
+from robots.terrain import ACTOR_SCAN_NOISE
 from wojtek_env import paths
 
 
@@ -41,6 +42,18 @@ def make_env(
     Playground robot draws only straight vx commands that can reach it.
     Every eval env (`train=False`) walks straight ahead."""
     gains, scale = pd_gains(robot), robot_scale(robot)
+    if robot.terrain_reward and robot.name not in TERRAIN_ROBOTS:
+        raise ValueError(
+            f"robot.terrain_reward applies to the Playground robots; "
+            f"robot={robot.name} has its own reward in wojtek_env. Drop "
+            "the override"
+        )
+    if robot.actor_scan and robot.name not in TERRAIN_ROBOTS:
+        raise ValueError(
+            f"robot.actor_scan applies to the Playground robots; "
+            f"robot={robot.name} sets its actor obs in wojtek_env "
+            "(obs.state). Drop the override"
+        )
     if robot.name in TERRAIN_ROBOTS:
         terrain_robot = TERRAIN_ROBOTS[robot.name](
             config,
@@ -48,6 +61,9 @@ def make_env(
             eval_travel=eval_travel,
             scale=scale,
             gains=gains,
+            terrain_reward=robot.terrain_reward,
+            actor_scan=robot.actor_scan,
+            actor_scan_noise=ACTOR_SCAN_NOISE if train else 0.0,
         )
         return FunctionalEnv(domain_randomize=train, robot=terrain_robot)
     overrides = wojtek_overrides(config, backend, num_envs, train)

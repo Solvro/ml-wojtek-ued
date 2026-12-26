@@ -110,6 +110,10 @@ class RobotConfig:
     kd: float | None = None
     damping: float | None = None
     scale: float | None = None
+    # Playground robots: reward foot heights above the terrain
+    terrain_reward: bool = False
+    # Playground robots: a height scan around the feet in the actor obs
+    actor_scan: bool = False
 
 
 @dataclass
