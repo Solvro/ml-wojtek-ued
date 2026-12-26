@@ -13,6 +13,7 @@ from training.buffer import LevelBuffer
 from training.build import build, check_config
 from training.context import TrainContext
 from training.curricula import run_iteration
+from training.descriptor import descriptor_path
 from training.evaluate import EvalBatch, evaluate
 from training.metrics import level_composition
 from training.provenance import run_provenance
@@ -99,7 +100,11 @@ def save_checkpoint(
     path = Path(cfg.checkpoint_dir) / f"{cfg.name}.pkl"
     # a replaced checkpoint must not keep the previous run's trace
     trace_path(path).unlink(missing_ok=True)
+    descriptor_path(path).unlink(missing_ok=True)
     save_policy(ctx, path)
+    descriptor = ctx.qd.descriptor if ctx.qd else None
+    if descriptor is not None and descriptor.fitted_at >= 0:
+        descriptor.save(descriptor_path(path))
     if summary is not None:
         write_summary(path, summary)
     if trace is not None and len(trace):

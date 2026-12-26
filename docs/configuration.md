@@ -132,6 +132,9 @@ each `mode/<option>.yaml` sets its switches.
 | `qd_nostep` | `qd` | `qd_stepping: false` |
 | `qd_travel` | `qd` | `qd_success: travel` |
 | `qd_cross` | `qd` | `qd_cross_frac: 0.5` |
+| `qd_sae` | `qd` | `qd_cross_frac: 0.5`, `qd_descriptor: sae` |
+| `qd_sae_detrend` | `qd` | `qd_cross_frac: 0.5`, `qd_descriptor: sae_detrend` |
+| `qd_aurora` | `qd` | `qd_cross_frac: 0.5`, `qd_descriptor: aurora` |
 | `paired` | `paired` | — |
 | `paired_uni` | `paired` | `bc: uni` |
 | `paired_bi` | `paired` | `bc: bi` |
@@ -192,6 +195,7 @@ benchmark methods ([training.md](training.md#terrain-cl-controls)).
 | `qd_stepping` | `true` | QD: stepping-stone children one bin past each axis' mastered bin; `false`: mutation children only |
 | `qd_success` | `tracked` | QD: the success fitness and mastery read: `tracked` (no fall, >= half the commanded distance) or `travel` (no fall, >= `min_travel`) |
 | `qd_cross_frac` | `0.0` | QD: share of the non-fresh explore lanes for crossovers of two mastered levels, in [0, 1]; > 0 also sends a fully mastered axis' stepping-stone lanes to crossover (`qd_cross`: 0.5) |
+| `qd_descriptor` | `hand` | QD: what bins a level into its cell: `hand` (the capability axes), `sae` (TopK sparse autoencoder over the heightmap, 7 latents), `sae_detrend` (`sae` on the heightmap minus its least-squares plane) or `aurora` (dense autoencoder, 3 latents) ([training.md](training.md#trainer)) |
 
 ### `level_space/` — `LevelSpaceConfig`
 

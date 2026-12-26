@@ -134,6 +134,7 @@ mode:
   qd_stepping: true # QD: stepping-stone children one bin past each axis' mastered bin
   qd_success: tracked # QD: success of fitness and mastery: tracked | travel
   qd_cross_frac: 0.0 # QD: non-fresh explore lanes for crossovers of mastered levels (qd_cross: 0.5)
+  qd_descriptor: hand # QD: level descriptor: hand | sae | aurora (qd_sae, qd_aurora)
 
 # --- PPO ---------------------------------------------------------------------
 ppo:

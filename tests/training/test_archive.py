@@ -11,6 +11,7 @@ from training.archive import (
     describe,
     magnitudes,
     stepping_stone,
+    uniform_crossover,
 )
 
 BINS = 10
@@ -145,3 +146,51 @@ def test_cross_parents_need_mastered_axes_on_different_parameters() -> None:
         assert pair is not None
         axes = {AXES[a][0] for a in archive.axes(np.array(pair))}
         assert "gaps" in axes and len(axes) == 2
+
+
+class CellOf:
+    """A learned descriptor stand-in: a level's cell is its first value."""
+
+    def describe(self, levels: np.ndarray) -> np.ndarray:
+        return levels[:, 0].astype(np.int64)
+
+
+def test_archive_without_descriptor_describes_by_hand() -> None:
+    levels = ParamSpace(HFieldConfig()).uniform(np.random.default_rng(0), 64)
+    np.testing.assert_array_equal(
+        Archive(BINS, 4).describe(levels), describe(levels, BINS)
+    )
+
+
+def test_rebuild_keeps_each_cells_fittest() -> None:
+    archive = Archive(BINS, 2, CellOf())  # ty: ignore[invalid-argument-type]
+    levels = np.zeros((4, len(FLAT) + 1))
+    levels[:, 0] = [0, 1, 2, 3]
+    success = np.array([0.5, 0.1, 0.4, 0.9])
+    archive.add(levels, success, np.arange(4), np.arange(4) + 10, 0)
+    # the next descriptor puts all four in cell 7
+    levels[:, 0] = 7
+    archive.levels[archive.filled, 0] = 7
+    archive.rebuild()
+    kept = np.flatnonzero(archive.filled)
+    assert list(archive.cells(kept)) == [7, 7]
+    assert list(archive.level_ids[kept]) == [0, 2]
+    assert list(archive.parent_ids[kept]) == [10, 12]
+    np.testing.assert_array_equal(archive.success[kept], [0.5, 0.4])
+
+
+def test_uniform_crossover_takes_each_parameter_from_a_parent() -> None:
+    a, b = np.zeros(len(FLAT) + 1), np.ones(len(FLAT) + 1)
+    child = uniform_crossover(a, b, np.random.default_rng(0))
+    assert set(child[:-1]) == {0.0, 1.0} and child[-1] == 0.0
+
+
+def test_learned_cross_parents_need_only_different_slots() -> None:
+    archive = Archive(BINS, 4, CellOf())  # ty: ignore[invalid-argument-type]
+    levels = np.zeros((2, len(FLAT) + 1))
+    # slope_up's and slope_down's slots: different slots suffice
+    levels[:, 0] = [1 * BINS * BACKGROUND, 2 * BINS * BACKGROUND]
+    archive.add(levels, np.full(2, 0.9), np.arange(2), np.full(2, -1), 0)
+    pair = archive.cross_parents(0.5, np.random.default_rng(0))
+    assert pair is not None
+    assert set(archive.axes(np.array(pair))) == {1, 2}

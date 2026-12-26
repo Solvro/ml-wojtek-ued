@@ -76,6 +76,7 @@ mode:
   qd_stepping: true
   qd_success: tracked
   qd_cross_frac: 0.0
+  qd_descriptor: hand
 
 # mujoco_playground's locomotion recipe
 ppo:

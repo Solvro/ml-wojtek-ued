@@ -1,6 +1,6 @@
 # Training
 
-The brax-PPO student, the 25 curricula (`conf/mode/`), Terrain-CL's four
+The brax-PPO student, the 28 curricula (`conf/mode/`), Terrain-CL's four
 diagnostic controls, the curriculum trace, PAIRED, and the measured
 throughput.
 
@@ -468,6 +468,49 @@ levels.
     the whole archive), `qd_nostep` (`qd_stepping: false`: fill children
     only), `qd_travel` (`qd_success: travel`). Variant: `qd_cross`
     (`qd_cross_frac: 0.5`, every other QD mode 0).
+  - Learned descriptors (`qd_descriptor`, `training/descriptor.py`):
+    `qd_sae` and `qd_aurora` = `qd_cross` with a cell learned from the
+    heightmap instead of the axes. `hand` (default) is the axis
+    descriptor above.
+    - Input: `ParamSpace.heights` / robot scale, average-pooled to 32 x 32
+      (1024), standardized by the training set's per-pixel mean and std.
+      `sae_detrend` first subtracts each map's least-squares plane
+      a + bx + cy (slopes flatten, local structure stays).
+    - Model: MLP encoder 1024-256-k, decoder k-256-1024 (ReLU), MSE,
+      Adam 1e-3, gradient norm clipped at 1, 1000 minibatches of 256,
+      seeded from the run's rng. `sae`: k = 7, TopK (top 2) + ReLU, with
+      a straight-through ReLU gradient on the kept latents (without it
+      every latent dies). `aurora`: dense, k = 3.
+    - Cell, same 7 x `qd_bins` x 3 layout (a slot plays an axis): `sae`
+      slot = dominant latent, magnitude bin = its activation by quantiles
+      over the training levels it dominates (fewer than 20: even bins over
+      the latent's min..max), background = the other activations' sum in
+      3 quantile bins; `aurora` z1 in 7, z2 in `qd_bins`, z3 in 3
+      quantile bins.
+    - Fits: before the first insert on 1024 uniform box levels plus the
+      first fresh levels; then every 20 iterations (warm start) on those
+      1024, the last <= 4096 explore levels and the archive. Each refit
+      recomputes the bin edges and rebuilds the archive: every level is
+      re-described, each cell keeps its `qd_cell_size` fittest (IDs,
+      parents, success, visits and last visit kept), the rest is dropped.
+      A fit takes about 2.5 s (pretrain) to 4.5 s on a laptop CPU, mostly
+      heightmap rendering.
+    - Stepping stone: 16 ACCEL `mutate` children of the parent (from the
+      bin below the slot's frontier); the first landing one magnitude bin
+      up in the same slot, else the one in the slot with the highest bin,
+      else the first. Crossover: each of the 8 parameters from a random
+      parent, A's noise seed, parents from any two different mastered
+      slots. Fill, fresh levels, fitness and mastery as in `qd_cross`.
+    - Logged per fit: `qd/ae_loss` (MSE on the standardized training
+      set); per refit `qd/latent_axis_corr/<latent>/<axis>` (Spearman of
+      the latent's activation with the hand axis magnitude over the
+      archive; latents `0`..`6` for `sae`, `z1`..`z3` for `aurora`).
+      `qd/frontier/<axis>` and `qd/replay_share/<axis>` name slot k by the
+      k-th axis.
+    - The run's end writes `<checkpoint_dir>/<name>.descriptor.npz`
+      beside the checkpoint: `encoder_w<i>` / `encoder_b<i>`, `mean`,
+      `std`, `slot_edges` (aurora's z1), `magnitude_edges` (slot x
+      `qd_bins` - 1), `background_edges`, `kind`, `fitted_at`.
   - `score` (trace) = the iteration's fitness. Level IDs come from the
     level buffer, which stays empty.
   - Logged every iteration: `qd/levels`, `qd/filled_cells`,
@@ -478,7 +521,9 @@ levels.
     `qd/fresh` (lanes).
     The curriculum trace keeps the lineage, `lane_tracked` and each lane's
     cell (`lane_qd_cell`).
-  - Training states keep the archive; a fork that changes a `qd_*`
+  - Training states keep the archive with its learned descriptor (model,
+    bin edges, prior and recent levels), so a resume refits on the same
+    schedule; a fork that changes a `qd_*`
     setting, the replay settings, `generator_scale`, the mutation or the
     level-space edits rebuilds the curriculum
     ([Training states](#training-states)).
@@ -659,7 +704,8 @@ just train mode=terrain_cl name=parent_fork_lower_lr checkpoint_dir=artifacts/ch
     `mode.qd_*` setting, `replay_prob`, `replay_temperature`,
     `replay_staleness`, `generator_scale`, `mutation`, `grow_max`,
     `level_space.n_edits` or `level_space.edit_scale`; a QD state saved
-    before `qd_cross_frac` existed counts as 0.
+    before `qd_cross_frac` existed counts as 0, before `qd_descriptor`
+    as `hand`.
   - For donor controls, `mode.donor`. For Scheduled, `mode.schedule_start`
     or `mode.schedule_end`.
   - All other compatible differences keep the curriculum. Controls use the
@@ -757,7 +803,8 @@ RSDR its mixture and for QD each lane's archive cell
   the rng, the key stream and every wandb value except the wall-clock ones
   (`elapsed_s`, `steps_per_sec`) are the same with it off.
 - A checkpoint's trace is always its own run's or absent: saving a
-  checkpoint first deletes the `.curriculum.npz` beside it, and a run with
+  checkpoint first deletes the `.curriculum.npz` (and a learned QD
+  descriptor's `.descriptor.npz`) beside it, and a run with
   `curriculum_trace=false` (or one that recorded nothing) leaves none. This
   holds for runs one after another: concurrent runs must not share a
   `name` and `checkpoint_dir`, since their checkpoint and sidecars

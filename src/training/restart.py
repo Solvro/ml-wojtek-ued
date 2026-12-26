@@ -134,14 +134,15 @@ def replaces_curriculum(parent: dict[str, Any], cfg: TrainConfig) -> bool:
                 "qd_stepping",
                 "qd_success",
                 "qd_cross_frac",
+                "qd_descriptor",
             ),
         }.get(curriculum, ())
     )
     if curriculum in DONOR:
         keys.add("donor")
-    # a parent saved before CENIE, TRACED, NCC or QD's crossover has no
-    # settings for them: it ran without; one saved before the replay
-    # settings ran at 0.3
+    # a parent saved before CENIE, TRACED, NCC, QD's crossover or learned
+    # descriptors has no settings for them: it ran without; one saved
+    # before the replay settings ran at 0.3
     old = {
         "replay_temperature": 0.3,
         "replay_staleness": 0.3,
@@ -150,6 +151,7 @@ def replaces_curriculum(parent: dict[str, Any], cfg: TrainConfig) -> bool:
         "colearn_coef": 0.0,
         "ncc_lr": 0.0,
         "qd_cross_frac": 0.0,
+        "qd_descriptor": "hand",
         **parent["mode"],
     }
     return any(getattr(mode, k) != old.get(k) for k in keys)

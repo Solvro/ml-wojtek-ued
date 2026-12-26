@@ -6,6 +6,7 @@ from config.schema import (
     BUFFERED,
     PAIRED,
     Curriculum,
+    Descriptor,
     Generator,
     LevelSpaceKind,
     ModeConfig,
@@ -14,7 +15,7 @@ from config.schema import (
     TrainConfig,
 )
 from env.factory import check_wojtek_arena, make_env, tile_reset
-from hfield.level_space import LevelSpace, make_level_space
+from hfield.level_space import LevelSpace, ParamSpace, make_level_space
 from hfield.tiles import TileLayout
 from robots.scale import hfield_config, level_steps, min_travel, robot_scale
 from training.adversary import Adversary
@@ -27,6 +28,7 @@ from training.controls import (
     DonorReference,
     check_controls,
 )
+from training.descriptor import LearnedDescriptor
 from training.doraemon import Doraemon
 from training.novelty import Coverage
 from training.path import PathHeads
@@ -277,11 +279,16 @@ def check_qd(cfg: TrainConfig) -> None:
         )
 
 
-def mode_qd(mode: ModeConfig) -> Archive | None:
-    """QD's empty archive, None for other curricula."""
+def mode_qd(mode: ModeConfig, space: LevelSpace) -> Archive | None:
+    """QD's empty archive (with its unfit learned descriptor), None for
+    other curricula."""
     if mode.curriculum != Curriculum.qd:
         return None
-    return Archive(mode.qd_bins, mode.qd_cell_size)
+    if mode.qd_descriptor == Descriptor.hand:
+        return Archive(mode.qd_bins, mode.qd_cell_size)
+    assert isinstance(space, ParamSpace)
+    descriptor = LearnedDescriptor(mode.qd_descriptor, space, mode.qd_bins)
+    return Archive(mode.qd_bins, mode.qd_cell_size, descriptor)
 
 
 def mode_path(cfg: TrainConfig, shape: tuple[int, ...]) -> PathHeads | None:
@@ -403,5 +410,5 @@ def build(
         doraemon=mode_doraemon(cfg.mode),
         path=mode_path(cfg, space.shape),
         rsdr=mode_rsdr(cfg),
-        qd=mode_qd(cfg.mode),
+        qd=mode_qd(cfg.mode, space),
     )
