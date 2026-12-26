@@ -50,6 +50,7 @@ mode:
   donor: null
   schedule_start: 0.0
   schedule_end: 1.0
+  shuffle_every: 1
   novelty_coef: 0.0
   novelty_window: 256
   novelty_pairs: 64

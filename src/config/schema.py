@@ -145,6 +145,8 @@ class ModeConfig:
     # cl_scheduled: target difficulty at the start and end of the budget
     schedule_start: float = MISSING
     schedule_end: float = MISSING
+    # cl_matched: iterations a lane permutation is held (0 = the whole run)
+    shuffle_every: int = MISSING
     novelty_coef: float = MISSING
     novelty_window: int = MISSING
     novelty_pairs: int = MISSING

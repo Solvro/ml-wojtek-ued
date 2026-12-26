@@ -104,6 +104,7 @@ def replaces_curriculum(parent: dict[str, Any], cfg: TrainConfig) -> bool:
                 "gen_learning_rate",
                 "gen_entropy_coef",
             ),
+            Curriculum.cl_matched: ("shuffle_every",),
             Curriculum.cl_scheduled: ("schedule_start", "schedule_end"),
             Curriculum.doraemon: (
                 "doraemon_init",
@@ -124,7 +125,8 @@ def replaces_curriculum(parent: dict[str, Any], cfg: TrainConfig) -> bool:
     if curriculum in DONOR:
         keys.add("donor")
     # a parent saved before CENIE, TRACED or NCC has no settings for them:
-    # it ran without; one saved before the replay settings ran at 0.3
+    # it ran without; one saved before the replay settings ran at 0.3, one
+    # saved before `shuffle_every` permuted the lanes every iteration
     old = {
         "replay_temperature": 0.3,
         "replay_staleness": 0.3,
@@ -132,6 +134,7 @@ def replaces_curriculum(parent: dict[str, Any], cfg: TrainConfig) -> bool:
         "transition_coef": 0.0,
         "colearn_coef": 0.0,
         "ncc_lr": 0.0,
+        "shuffle_every": 1,
         **parent["mode"],
     }
     return any(getattr(mode, k) != old.get(k) for k in keys)

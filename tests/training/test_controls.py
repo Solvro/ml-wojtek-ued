@@ -1,5 +1,6 @@
 import json
 import math
+import pickle
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -7,6 +8,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from numpy.typing import NDArray
 
 from config.schema import TrainConfig, as_dict
 from hfield.level_space import LevelSpace
@@ -16,6 +18,7 @@ from training.build import check_config, train_space
 from training.controls import (
     ControlLanes,
     DonorReference,
+    held_permutation,
     load_donor,
     scheduled_rows,
 )
@@ -178,6 +181,85 @@ def test_matched_permutes_each_iterations_rows(
     # a fresh permutation each iteration: no lane keeps a donor lane's
     # offset (a permutation fixed over the run would keep them all)
     assert lane_offsets(rows).var() < 0.2 * lane_offsets(donor.rows).var()
+
+
+def matched_rows(
+    compose: Compose, path: Path, every: int, *overrides: str
+) -> NDArray[np.integer]:  # [T, L]
+    lanes, _ = control_lanes(
+        compose, "cl_matched", path, f"mode.shuffle_every={every}", *overrides
+    )
+    return replay(lanes)[1]
+
+
+def distinct_donor(
+    compose: Compose, path: Path
+) -> NDArray[np.integer]:  # [T, L]
+    """Rows of a donor whose lanes all have different row sequences, so
+    that a lane's sequence names its donor lane."""
+    donor, _ = terrain_donor(compose, path)
+    assert donor.rows is not None
+    assert len(np.unique(donor.rows, axis=1).T) == LANES
+    return np.asarray(donor.rows)
+
+
+def donor_lanes(
+    rows: NDArray[np.integer],  # [t, L]
+    donor: NDArray[np.integer],  # [t, L]
+) -> NDArray[np.integer]:  # [L]
+    """The donor lane whose row sequence each lane runs."""
+    same = (rows[:, :, None] == donor[:, None, :]).all(axis=0)  # [L, L]
+    assert (same.sum(axis=1) == 1).all()
+    return same.argmax(axis=1)  # [L]
+
+
+def test_matched_draws_a_fresh_permutation_by_default(
+    compose_cfg: Compose, tmp_path: Path
+) -> None:
+    path = tmp_path / "d.curriculum.npz"
+    donor, _ = terrain_donor(compose_cfg, path)
+    assert donor.rows is not None
+    lanes, cfg = control_lanes(compose_cfg, "cl_matched", path)
+    assert cfg.mode.shuffle_every == 1
+    rng, oracle = np.random.default_rng(1), np.random.default_rng(1)
+    for it, donor_rows in enumerate(donor.rows):
+        _, rows = lanes.iteration(it, rng)
+        np.testing.assert_array_equal(rows, oracle.permutation(donor_rows))
+    assert rng.bit_generator.state == oracle.bit_generator.state
+
+
+def test_matched_holds_one_permutation_for_the_run(
+    compose_cfg: Compose, tmp_path: Path
+) -> None:
+    path = tmp_path / "d.curriculum.npz"
+    donor = distinct_donor(compose_cfg, path)
+    rows = matched_rows(compose_cfg, path, 0)
+    lanes = donor_lanes(rows, donor)
+    np.testing.assert_array_equal(np.sort(lanes), np.arange(LANES))
+    assert not np.array_equal(lanes, np.arange(LANES))
+    np.testing.assert_array_equal(np.sort(rows), np.sort(donor))
+    # the run's seed picks the permutation
+    other = matched_rows(compose_cfg, path, 0, "seed=1")
+    assert not np.array_equal(other, rows)
+
+
+def test_matched_redraws_the_permutation_every_block(
+    compose_cfg: Compose, tmp_path: Path
+) -> None:
+    path = tmp_path / "d.curriculum.npz"
+    donor = distinct_donor(compose_cfg, path)
+    every = 15  # blocks of 15, 15 and 10 iterations
+    rows = matched_rows(compose_cfg, path, every)
+    np.testing.assert_array_equal(np.sort(rows), np.sort(donor))
+    blocks = []
+    for start in range(0, ITERATIONS, every):
+        block = slice(start, start + every)
+        # one bijection explains the whole block
+        order = held_permutation(0, start // every, LANES)
+        np.testing.assert_array_equal(np.sort(order), np.arange(LANES))
+        np.testing.assert_array_equal(rows[block], donor[block][:, order])
+        blocks.append(tuple(order))
+    assert len(set(blocks)) == 3
 
 
 def pooled_histogram(rows: np.ndarray) -> np.ndarray:
@@ -374,6 +456,12 @@ def test_a_control_traces_rows_without_moves(
         (("mode=terrain_cl", "mode.donor=x.npz"), "drop the override"),
         (("mode=cl_scheduled", "mode.schedule_end=1.5"), r"lie in \[0, 1\]"),
         (("mode=cl_scheduled", "mode.schedule_start=-0.1"), r"lie in \[0, 1\]"),
+        (
+            ("mode=cl_matched", "mode.donor=x.npz", "mode.shuffle_every=-1"),
+            "shuffle_every=-1 must be >= 0",
+        ),
+        (("mode=cl_scheduled", "mode.shuffle_every=0"), "read by cl_matched"),
+        (("mode=terrain_cl", "mode.shuffle_every=5"), "read by cl_matched"),
     ],
 )
 def test_check_config_rejects_control_fields(
@@ -586,8 +674,6 @@ def test_load_donor_reads_no_donor_elsewhere(compose_cfg: Compose) -> None:
 def test_restore_control_inputs(
     compose_cfg: Compose, tmp_path: Path, mode: str
 ) -> None:
-    import pickle
-
     path = tmp_path / "donor.curriculum.npz"
     _, space = terrain_donor(compose_cfg, path)
     cfg = run_cfg(compose_cfg, mode)
@@ -616,3 +702,41 @@ def test_restore_control_inputs(
         path.unlink()
         restored = ControlLanes(cfg, space, np.random.default_rng(1), state)
         np.testing.assert_equal(replay(lanes), replay(restored))
+
+
+@pytest.mark.parametrize("every", [0, 1, 15])
+def test_matched_continues_after_a_restart(
+    compose_cfg: Compose, tmp_path: Path, every: int
+) -> None:
+    path = tmp_path / "donor.curriculum.npz"
+    _, space = terrain_donor(compose_cfg, path)
+    cfg = run_cfg(
+        compose_cfg,
+        "cl_matched",
+        f"mode.donor={path}",
+        f"mode.shuffle_every={every}",
+    )
+    rng = np.random.default_rng(cfg.seed)
+    lanes = ControlLanes(cfg, space, rng)
+    cut = 20  # inside the second block of 15
+    for it in range(cut):
+        lanes.iteration(it, rng)
+    state, stream = pickle.dumps(lanes.state), rng.bit_generator.state
+    expected = [lanes.iteration(it, rng)[1] for it in range(cut, ITERATIONS)]
+
+    # a resume, or a fork that keeps the curriculum, restores both
+    resumed_rng = np.random.default_rng(99)
+    resumed = ControlLanes(cfg, space, resumed_rng, pickle.loads(state))
+    resumed_rng.bit_generator.state = stream
+    rows = [
+        resumed.iteration(it, resumed_rng)[1] for it in range(cut, ITERATIONS)
+    ]
+    np.testing.assert_array_equal(rows, expected)
+    if every != 1:
+        # a fork into the control builds it anew; the stream is not read
+        fork_rng = np.random.default_rng(99)
+        fork = ControlLanes(cfg, space, fork_rng)
+        rows = [
+            fork.iteration(it, fork_rng)[1] for it in range(cut, ITERATIONS)
+        ]
+        np.testing.assert_array_equal(rows, expected)

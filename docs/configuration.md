@@ -132,7 +132,7 @@ each `mode/<option>.yaml` sets its switches.
 | `paired_bi` | `paired` | `bc: bi` |
 | `paired_evo` | `paired_evo` | — (`mode.bc=uni\|bi` for BC) |
 | `cl_yoked` | `cl_yoked` | — (`mode.donor` required) |
-| `cl_matched` | `cl_matched` | — (`mode.donor` required) |
+| `cl_matched` | `cl_matched` | — (`mode.donor` required; `mode.shuffle_every`) |
 | `cl_static` | `cl_static` | — (`mode.donor` required) |
 | `cl_scheduled` | `cl_scheduled` | — (`mode.schedule_start` / `schedule_end`) |
 
@@ -161,6 +161,7 @@ benchmark methods ([training.md](training.md#terrain-cl-controls)).
 | `donor` | `null` | `cl_yoked` / `cl_matched` / `cl_static`: path of the donor run's `<run>.curriculum.npz`, trained with this run's robot and scale, `level_space.kind`, `arena`, `num_lanes`, `envs_per_lane` and `level_steps` ([checks](training.md#terrain-cl-controls)); required there, refused (`null` only) on every other curriculum |
 | `schedule_start` | `0.0` | `cl_scheduled`: target difficulty `d` at the start of the budget, in `[0, 1]` |
 | `schedule_end` | `1.0` | `cl_scheduled`: `d` the schedule reaches at `num_timesteps`, in `[0, 1]` |
+| `shuffle_every` | `1` | `cl_matched`: iterations a lane permutation is held before it is redrawn (>= 0); `1` = a fresh one every iteration, `0` = one for the whole run; other curricula accept only `1` |
 | `novelty_coef` | `0.0` | CENIE: share of the novelty ranking in replay and eviction, in [0, 1]; buffered curricula only (`accel`, `plr`, `paired_evo`), 0 = off ([training.md](training.md#trainer)) |
 | `novelty_window` | `256` | CENIE: latest trained-on levels the coverage GMM is fit to (>= 1) |
 | `novelty_pairs` | `64` | CENIE: state-action pairs kept per level (>= 1) |

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import numpy as np
+from numpy.typing import NDArray
 
 from config.schema import Curriculum, Robot, RobotConfig, TrainConfig, as_dict
 from hfield.level_space import LevelSpace
@@ -28,8 +29,8 @@ DONOR = (Curriculum.cl_yoked, Curriculum.cl_matched, Curriculum.cl_static)
 # donor controls that resample the donor's rows
 ROW_DONOR = (Curriculum.cl_matched, Curriculum.cl_static)
 
-# (iteration, rng) -> each lane's row
-RowRule = Callable[[int, np.random.Generator], np.ndarray]
+# (iteration, rng) -> each lane's row, [L]; T = iterations, L = lanes
+RowRule = Callable[[int, np.random.Generator], NDArray[np.integer]]
 
 
 def row_histogram(rows: np.ndarray) -> np.ndarray:
@@ -58,6 +59,33 @@ def scheduled_rows(
     return (low + (rng.random(lanes) < target - low)).astype(int)
 
 
+def held_permutation(
+    seed: int, block: int, lanes: int
+) -> NDArray[np.int64]:  # [L]
+    """The lane permutation of a block of iterations: a function of the
+    run's seed and the block alone, so a restart draws the same one. The
+    spawn key keeps it off the trainer's `default_rng(seed)` stream."""
+    sequence = np.random.SeedSequence(seed, spawn_key=(block,))
+    return np.random.default_rng(sequence).permutation(lanes)
+
+
+def matched_rule(
+    cfg: TrainConfig,
+    rows: NDArray[np.integer],  # [T, L]
+) -> RowRule:
+    """The donor's rows of each iteration under a lane permutation redrawn
+    every `mode.shuffle_every` iterations (0: one for the whole run)."""
+    seed, every = cfg.seed, cfg.mode.shuffle_every
+    if every == 1:
+        return lambda it, rng: rng.permutation(rows[it])
+
+    def held(it: int, _: np.random.Generator) -> NDArray[np.integer]:  # [L]
+        block = it // every if every else 0
+        return rows[it][held_permutation(seed, block, rows.shape[1])]
+
+    return held
+
+
 class ControlState(NamedTuple):
     columns: np.ndarray | None
     levels: np.ndarray | None
@@ -70,14 +98,19 @@ class DonorReference(NamedTuple):
     sha256: str
 
 
-def row_rule(cfg: TrainConfig, rows: np.ndarray | None) -> RowRule:
+def row_rule(
+    cfg: TrainConfig,
+    rows: NDArray[np.integer] | None,  # [T, L]
+) -> RowRule:
     curriculum, lanes = cfg.mode.curriculum, cfg.num_lanes
     if curriculum == Curriculum.cl_scheduled:
         start, end = cfg.mode.schedule_start, cfg.mode.schedule_end
         # the fraction of `num_timesteps` done before an iteration
         per_iteration = iteration_steps(cfg) / cfg.num_timesteps
 
-        def scheduled(it: int, rng: np.random.Generator) -> np.ndarray:
+        def scheduled(
+            it: int, rng: np.random.Generator
+        ) -> NDArray[np.integer]:  # [L]
             d = scheduled_difficulty(start, end, it * per_iteration)
             return scheduled_rows(d, lanes, rng)
 
@@ -87,7 +120,7 @@ def row_rule(cfg: TrainConfig, rows: np.ndarray | None) -> RowRule:
     if curriculum == Curriculum.cl_yoked:
         return lambda it, _: np.array(rows[it])
     if curriculum == Curriculum.cl_matched:
-        return lambda it, rng: rng.permutation(rows[it])
+        return matched_rule(cfg, rows)
     histogram = row_histogram(rows[: run_iterations(cfg)])
     return lambda _, rng: static_rows(histogram, lanes, rng)
 
@@ -177,6 +210,16 @@ def check_controls(cfg: TrainConfig) -> None:
             f"mode.schedule_start={bounds[0]}, mode.schedule_end="
             f"{bounds[1]}: difficulties lie in [0, 1] (0 = flat, 1 = the "
             "full column)"
+        )
+    if mode.shuffle_every < 0:
+        raise ValueError(
+            f"mode.shuffle_every={mode.shuffle_every} must be >= 0 (0 = one "
+            "lane permutation for the whole run)"
+        )
+    if mode.shuffle_every != 1 and mode.curriculum != Curriculum.cl_matched:
+        raise ValueError(
+            f"mode.shuffle_every={mode.shuffle_every} is read by cl_matched, "
+            f"not by mode.curriculum={mode.curriculum}: drop the override"
         )
 
 

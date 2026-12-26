@@ -467,7 +467,7 @@ compared with `terrain_cl` at equal `num_timesteps`.
 | `mode=` | columns | rows at iteration t | holds fixed | removes |
 |---|---|---|---|---|
 | `cl_yoked` | the donor's | the donor's `rows[t]`, lane for lane; the lanes run the donor's `levels[t]` as stored, bit for bit (noise seeds included), and train when the donor's `replay[t]` is 1 | the donor's level sequence and train/explore pattern; only the student differs (network init, env and action noise, from `seed`) | this student's feedback |
-| `cl_matched` | the donor's | the donor's `rows[t]` permuted across lanes, a fresh permutation every iteration | the donor's per-iteration row histogram | the lane-level assignment: a lane's row is unrelated to its history |
+| `cl_matched` | the donor's | the donor's `rows[t]` permuted across lanes, the permutation redrawn every `mode.shuffle_every` iterations (`1`: every iteration, `0`: one for the whole run) | the donor's per-iteration row histogram; while a permutation is held, also each lane on one donor lane's row trajectory | the pairing of a donor lane's rows with its column; at `1` also a lane's row history |
 | `cl_static` | the donor's | each lane i.i.d. from `q(r) = mean_t q_t(r)`, `q_t` = the donor's row histogram of iteration t, over the donor's first T iterations (T = this run's); redrawn every iteration | the overall difficulty mix | time structure |
 | `cl_scheduled` | its own uniform draw, made as `terrain_cl` makes it (the same seed draws the same columns) | `10 x d(t)` stochastically rounded per lane (up with probability its fractional part), `d(t) = schedule_start + (schedule_end - schedule_start) x progress`, `progress` = fraction of `num_timesteps` done before iteration t: the mean row follows `10 d(t)` on the row grid | a fixed, feedback-free pace | Terrain-CL's pacing and feedback; needs no donor |
 
@@ -479,6 +479,11 @@ compared with `terrain_cl` at equal `num_timesteps`.
   update where `replay[t]` is 0, e.g. ACCEL/PLR explore iterations), so
   its `student_train_steps` equal the donor's; it logs and traces no rows.
   The other three controls train every iteration.
+- Matched's permutation: at `shuffle_every=1` the trainer's numpy rng
+  permutes `rows[t]`. Otherwise lane i runs `rows[t][perm_b[i]]`, block
+  `b = t // shuffle_every` (`b = 0` throughout at `0`), and `perm_b`
+  depends only on `seed` and b (`controls.held_permutation`); the trainer's
+  rng is not consumed.
 - A donor longer than the run: all three donor controls use the donor's
   first T iterations only (T = the iterations this run executes), Static's
   histogram included. Yoked and Matched consume exactly those iterations,
@@ -490,6 +495,8 @@ compared with `terrain_cl` at equal `num_timesteps`.
   env and before the wandb run), each naming the fix:
   - a donor mode without `mode.donor`; `mode.donor` on any other
     curriculum; `schedule_start` / `schedule_end` outside `[0, 1]`;
+    `shuffle_every` negative, or other than `1` on a curriculum other than
+    `cl_matched`;
   - a missing donor file, or one `load_trace` refuses; `replay` flags
     other than 0 and 1; a recorded `robot` that is not a mapping, or whose
     `name` is not a robot or whose `scale` is invalid (the path and the
@@ -593,12 +600,15 @@ just train mode=terrain_cl name=parent_fork_lower_lr checkpoint_dir=artifacts/ch
     `path_switch`, `path_fifo`, `path_edits`, `generator_scale` or
     `level_space.edit_scale`. For RSDR, `mode.rsdr_beta`.
   - For donor controls, `mode.donor`. For Scheduled, `mode.schedule_start`
-    or `mode.schedule_end`.
+    or `mode.schedule_end`. For Matched, `mode.shuffle_every` (a state
+    saved without the field counts as 1).
   - All other compatible differences keep the curriculum. Controls use the
     absolute iteration and the requested budget for their time schedule
     or row histogram. Yoked reloads the donor from its saved absolute path
     and checks its SHA-256 digest. Matched and Static retain the donor's
-    columns and rows in the state.
+    columns and rows in the state. Matched's held permutation is a
+    function of `seed` and the absolute iteration, so a resume or fork
+    continues it.
 - **Compatibility.** Robot configuration, network, arena, level-space kind,
   lane count, envs per lane and level length must match. A single-student
   state lacks the antagonist required by PAIRED. Enabling tracing requires

@@ -375,6 +375,8 @@ def test_context_state_coverage(
     [
         ("terrain_cl", "mode.buffer_size=3", False),
         ("cl_scheduled", "mode.schedule_start=.2", True),
+        ("cl_matched", "mode.shuffle_every=0", True),
+        ("cl_matched", "ppo.learning_rate=.001", False),
         ("accel_lp", "mode.replay_prob=.2", True),
         ("accel_lp", "ppo.learning_rate=.001", False),
         ("accel_lp", "level_space.n_edits=8", True),
@@ -478,3 +480,16 @@ def test_a_parent_saved_before_the_replay_settings_replayed_at_0_3(
     )
     assert not replaces_curriculum(parent, accel)
     assert replaces_curriculum(parent, stale)
+
+
+def test_a_parent_saved_before_shuffle_every_reshuffled_each_iteration(
+    compose_cfg: Callable[..., Any],
+) -> None:
+    parent = as_dict(compose_cfg("train", "mode=cl_matched", "name=parent"))
+    del parent["mode"]["shuffle_every"]
+    fresh = compose_cfg("train", "mode=cl_matched", "name=child")
+    held = compose_cfg(
+        "train", "mode=cl_matched", "name=child", "mode.shuffle_every=0"
+    )
+    assert not replaces_curriculum(parent, fresh)
+    assert replaces_curriculum(parent, held)
