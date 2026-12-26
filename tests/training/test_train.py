@@ -239,7 +239,12 @@ def test_replaced_checkpoint_keeps_no_other_runs_trace(
         student = SimpleNamespace(inference_params=lambda: seed)
         env = SimpleNamespace(base=None)
         ctx: Any = SimpleNamespace(
-            cfg=cfg, env=env, student=student, terrain=None, control=None
+            cfg=cfg,
+            env=env,
+            student=student,
+            terrain=None,
+            control=None,
+            qd=None,
         )
         recorder = train_module.make_recorder(ctx, as_dict(cfg))
         if recorder is not None and record:
