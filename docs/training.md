@@ -559,6 +559,8 @@ just train mode=terrain_cl name=parent_fork_lower_lr checkpoint_dir=artifacts/ch
   `export_dir` may change. The two state-file options describe the current
   invocation. Supply at most one. A mismatch lists each differing key and
   its saved and requested values before the training environment is built.
+  A key the state lacks is a mismatch too: a state of any mode saved
+  without `mode.shuffle_every` is refused, even at the default `1`.
   A restart warns when the known revisions differ or when either the
   saved or current working tree has uncommitted changes. The CPU acceptance tests compare the uninterrupted and restarted
   policy bytes, trace measurements and non-timing wandb rows exactly.
@@ -600,8 +602,9 @@ just train mode=terrain_cl name=parent_fork_lower_lr checkpoint_dir=artifacts/ch
     `path_switch`, `path_fifo`, `path_edits`, `generator_scale` or
     `level_space.edit_scale`. For RSDR, `mode.rsdr_beta`.
   - For donor controls, `mode.donor`. For Scheduled, `mode.schedule_start`
-    or `mode.schedule_end`. For Matched, `mode.shuffle_every` (a state
-    saved without the field counts as 1).
+    or `mode.schedule_end`. For Matched, `mode.shuffle_every`
+    (`fork_from` counts a state saved without the field as 1; `resume`
+    refuses it).
   - All other compatible differences keep the curriculum. Controls use the
     absolute iteration and the requested budget for their time schedule
     or row histogram. Yoked reloads the donor from its saved absolute path

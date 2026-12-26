@@ -482,14 +482,34 @@ def test_a_parent_saved_before_the_replay_settings_replayed_at_0_3(
     assert replaces_curriculum(parent, stale)
 
 
-def test_a_parent_saved_before_shuffle_every_reshuffled_each_iteration(
-    compose_cfg: Callable[..., Any],
+@pytest.mark.parametrize(
+    ("every", "replace"), [(1, False), (0, True), (5, True)]
+)
+def test_a_fork_reads_a_missing_shuffle_every_as_1(
+    compose_cfg: Callable[..., Any], every: int, replace: bool
 ) -> None:
     parent = as_dict(compose_cfg("train", "mode=cl_matched", "name=parent"))
     del parent["mode"]["shuffle_every"]
-    fresh = compose_cfg("train", "mode=cl_matched", "name=child")
-    held = compose_cfg(
-        "train", "mode=cl_matched", "name=child", "mode.shuffle_every=0"
+    fork = compose_cfg(
+        "train",
+        "mode=cl_matched",
+        "name=child",
+        "fork_from=state",
+        f"mode.shuffle_every={every}",
     )
-    assert not replaces_curriculum(parent, fresh)
-    assert replaces_curriculum(parent, held)
+    check_request(parent, fork)
+    assert replaces_curriculum(parent, fork) is replace
+
+
+@pytest.mark.parametrize("mode", ["cl_matched", "dr"])
+def test_a_resume_refuses_a_missing_shuffle_every(
+    compose_cfg: Callable[..., Any], mode: str
+) -> None:
+    parent = as_dict(compose_cfg("train", f"mode={mode}", "name=parent"))
+    child = compose_cfg("train", f"mode={mode}", "name=parent", "resume=state")
+    check_request(parent, child)
+    del parent["mode"]["shuffle_every"]
+    with pytest.raises(
+        ValueError, match=r"\(mode\.shuffle_every: '<missing>' -> 1\)"
+    ):
+        check_request(parent, child)

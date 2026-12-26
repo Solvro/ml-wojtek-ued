@@ -18,7 +18,6 @@ from training.build import check_config, train_space
 from training.controls import (
     ControlLanes,
     DonorReference,
-    held_permutation,
     load_donor,
     scheduled_rows,
 )
@@ -186,10 +185,22 @@ def test_matched_permutes_each_iterations_rows(
 def matched_rows(
     compose: Compose, path: Path, every: int, *overrides: str
 ) -> NDArray[np.integer]:  # [T, L]
-    lanes, _ = control_lanes(
-        compose, "cl_matched", path, f"mode.shuffle_every={every}", *overrides
+    """A run's rows under a held permutation, which leaves the trainer's
+    rng as it was."""
+    cfg = run_cfg(
+        compose,
+        "cl_matched",
+        f"mode.donor={path}",
+        f"mode.shuffle_every={every}",
+        *overrides,
     )
-    return replay(lanes)[1]
+    rng = np.random.default_rng(cfg.seed)
+    before = rng.bit_generator.state
+    lanes = ControlLanes(cfg, train_space(cfg), rng)
+    assert rng.bit_generator.state == before
+    rows = [lanes.iteration(it, rng)[1] for it in range(ITERATIONS)]
+    assert rng.bit_generator.state == before
+    return np.stack([r for r in rows if r is not None])  # [T, L] int
 
 
 def distinct_donor(
@@ -199,18 +210,21 @@ def distinct_donor(
     that a lane's sequence names its donor lane."""
     donor, _ = terrain_donor(compose, path)
     assert donor.rows is not None
-    assert len(np.unique(donor.rows, axis=1).T) == LANES
+    distinct = np.unique(donor.rows, axis=1)  # [T, distinct lanes] int
+    assert distinct.shape[1] == LANES
     return np.asarray(donor.rows)
 
 
 def donor_lanes(
-    rows: NDArray[np.integer],  # [t, L]
-    donor: NDArray[np.integer],  # [t, L]
+    rows: NDArray[np.integer],  # [T, L]
+    donor: NDArray[np.integer],  # [T, L]
 ) -> NDArray[np.integer]:  # [L]
     """The donor lane whose row sequence each lane runs."""
-    same = (rows[:, :, None] == donor[:, None, :]).all(axis=0)  # [L, L]
-    assert (same.sum(axis=1) == 1).all()
-    return same.argmax(axis=1)  # [L]
+    # [T, L, 1] == [T, 1, L] -> [T, L, L] bool: (iteration, lane, donor lane)
+    equal = rows[:, :, None] == donor[:, None, :]
+    same = equal.all(axis=0)  # [L, L] bool
+    assert (same.sum(axis=1) == 1).all()  # [L] int
+    return same.argmax(axis=1)  # [L] int64
 
 
 def test_matched_draws_a_fresh_permutation_by_default(
@@ -219,9 +233,12 @@ def test_matched_draws_a_fresh_permutation_by_default(
     path = tmp_path / "d.curriculum.npz"
     donor, _ = terrain_donor(compose_cfg, path)
     assert donor.rows is not None
-    lanes, cfg = control_lanes(compose_cfg, "cl_matched", path)
+    cfg = run_cfg(compose_cfg, "cl_matched", f"mode.donor={path}", "seed=23")
     assert cfg.mode.shuffle_every == 1
-    rng, oracle = np.random.default_rng(1), np.random.default_rng(1)
+    # the oracle never sees the construction, which must draw nothing
+    rng, oracle = np.random.default_rng(23), np.random.default_rng(23)
+    lanes = ControlLanes(cfg, train_space(cfg), rng)
+    assert rng.bit_generator.state == oracle.bit_generator.state
     for it, donor_rows in enumerate(donor.rows):
         _, rows = lanes.iteration(it, rng)
         np.testing.assert_array_equal(rows, oracle.permutation(donor_rows))
@@ -249,17 +266,18 @@ def test_matched_redraws_the_permutation_every_block(
     path = tmp_path / "d.curriculum.npz"
     donor = distinct_donor(compose_cfg, path)
     every = 15  # blocks of 15, 15 and 10 iterations
-    rows = matched_rows(compose_cfg, path, every)
+    # not the donor's seed (7)
+    rows = matched_rows(compose_cfg, path, every, "seed=23")
     np.testing.assert_array_equal(np.sort(rows), np.sort(donor))
-    blocks = []
-    for start in range(0, ITERATIONS, every):
-        block = slice(start, start + every)
-        # one bijection explains the whole block
-        order = held_permutation(0, start // every, LANES)
-        np.testing.assert_array_equal(np.sort(order), np.arange(LANES))
-        np.testing.assert_array_equal(rows[block], donor[block][:, order])
-        blocks.append(tuple(order))
-    assert len(set(blocks)) == 3
+    # the oracle: block b's permutation comes from the seed's b-th child
+    orders = [
+        np.random.default_rng(child).permutation(LANES)  # [L] int64
+        for child in np.random.SeedSequence(23).spawn(3)
+    ]
+    assert len({tuple(order) for order in orders}) == 3
+    for it in range(ITERATIONS):
+        expected = donor[it][orders[it // every]]  # [L] int
+        np.testing.assert_array_equal(rows[it], expected)
 
 
 def pooled_histogram(rows: np.ndarray) -> np.ndarray:
@@ -715,6 +733,7 @@ def test_matched_continues_after_a_restart(
         "cl_matched",
         f"mode.donor={path}",
         f"mode.shuffle_every={every}",
+        "seed=23",
     )
     rng = np.random.default_rng(cfg.seed)
     lanes = ControlLanes(cfg, space, rng)
@@ -722,17 +741,22 @@ def test_matched_continues_after_a_restart(
     for it in range(cut):
         lanes.iteration(it, rng)
     state, stream = pickle.dumps(lanes.state), rng.bit_generator.state
+    # [T - cut, L] int, as `rows` below
     expected = [lanes.iteration(it, rng)[1] for it in range(cut, ITERATIONS)]
 
     # a resume, or a fork that keeps the curriculum, restores both
     resumed_rng = np.random.default_rng(99)
+    before = resumed_rng.bit_generator.state
     resumed = ControlLanes(cfg, space, resumed_rng, pickle.loads(state))
+    assert resumed_rng.bit_generator.state == before
     resumed_rng.bit_generator.state = stream
     rows = [
         resumed.iteration(it, resumed_rng)[1] for it in range(cut, ITERATIONS)
     ]
     np.testing.assert_array_equal(rows, expected)
+    assert resumed_rng.bit_generator.state == rng.bit_generator.state
     if every != 1:
+        assert resumed_rng.bit_generator.state == stream
         # a fork into the control builds it anew; the stream is not read
         fork_rng = np.random.default_rng(99)
         fork = ControlLanes(cfg, space, fork_rng)
@@ -740,3 +764,4 @@ def test_matched_continues_after_a_restart(
             fork.iteration(it, fork_rng)[1] for it in range(cut, ITERATIONS)
         ]
         np.testing.assert_array_equal(rows, expected)
+        assert fork_rng.bit_generator.state == before
