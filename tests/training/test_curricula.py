@@ -5,9 +5,11 @@ from typing import Any
 import numpy as np
 import pytest
 
+from config.hfield_config import HFieldConfig
 from config.schema import Score
-from hfield.level_space import PARAMS
+from hfield.level_space import AXES, PARAMS, ParamSpace
 from training import curricula
+from training.archive import FLAT, Archive
 from training.buffer import LevelBuffer
 from training.build import mode_doraemon, mode_path, mode_rsdr, train_space
 from training.ncc import Ascent
@@ -505,3 +507,52 @@ def test_forward_edits_need_the_param_space(compose_cfg: Compose) -> None:
     ctx: Any = SimpleNamespace(cfg=cfg, space=train_space(cfg))
     with pytest.raises(TypeError, match="level_space=param"):
         curricula.forward(ctx, np.zeros(ctx.space.shape))
+
+
+def qd_levels(axis: str, magnitudes: list[float]) -> np.ndarray:
+    _, index, end = next(a for a in AXES if a[0] == axis)
+    levels = np.tile(np.append(FLAT, 0.5), (len(magnitudes), 1))
+    levels[:, index] = FLAT[index] + (end - FLAT[index]) * np.array(magnitudes)
+    return levels
+
+
+@pytest.mark.parametrize(
+    ("mode", "mastered", "crosses"),
+    [
+        # one mastered axis: every crossover lane falls back
+        ("qd_cross", {"gaps": [0.05]}, 0),
+        # the last half of the 14 non-fresh lanes
+        ("qd_cross", {"gaps": [0.05], "rough": [0.05]}, 7),
+        # every gaps bin mastered: its 2 stepping lanes (j = 5, 12) cross too
+        ("qd_cross", {"gaps": [0.05 + 0.1 * b for b in range(10)]}, 0),
+        (
+            "qd_cross",
+            {"gaps": [0.05 + 0.1 * b for b in range(10)], "rough": [0.05]},
+            8,
+        ),
+        (
+            "qd",
+            {"gaps": [0.05 + 0.1 * b for b in range(10)], "rough": [0.05]},
+            0,
+        ),
+    ],
+)
+def test_qd_crossover_lanes(
+    compose_cfg: Compose,
+    mode: str,
+    mastered: dict[str, list[float]],
+    crosses: int,
+) -> None:
+    space = ParamSpace(
+        HFieldConfig(amplitude=0.3, coarse_n=13, pad_radius=0.55, pad_taper=0.2)
+    )
+    cfg = compose_cfg("train", f"mode={mode}", "name=t")
+    ctx: Any = SimpleNamespace(
+        cfg=cfg, rng=np.random.default_rng(0), space=space
+    )
+    archive = Archive(cfg.mode.qd_bins, cfg.mode.qd_cell_size)
+    levels = np.concatenate([qd_levels(a, m) for a, m in mastered.items()])
+    n = len(levels)
+    archive.add(levels, np.ones(n), np.arange(n), np.full(n, -1), 0)
+    _, _, _, got = curricula.qd_children(ctx, archive, 14)
+    assert got == crosses

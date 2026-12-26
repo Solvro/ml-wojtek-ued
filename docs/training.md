@@ -1,6 +1,6 @@
 # Training
 
-The brax-PPO student, the 24 curricula (`conf/mode/`), Terrain-CL's four
+The brax-PPO student, the 25 curricula (`conf/mode/`), Terrain-CL's four
 diagnostic controls, the curriculum trace, PAIRED, and the measured
 throughput.
 
@@ -453,15 +453,29 @@ levels.
     - fill, when the frontier is bin 0 or past the top bin: ACCEL's
       `mutate` of a random level of the axis (of the archive if the axis
       is empty).
+    - crossover (`qd_cross_frac` > 0): the last `round(qd_cross_frac x
+      children)` lanes, and the stepping-stone lanes of an axis whose
+      every bin is mastered (frontier = `qd_bins`). Parents: two mastered
+      levels (stored p >= `qd_mastery`), axis A uniform over the axes
+      with one, B uniform over the others on a different parameter
+      (slope_up / slope_down and stairs_up / stairs_down cannot
+      compound), a uniform level of each. The child takes per feature
+      parameter the parent's value further from flat (it holds both
+      parents' hardest features, its background bin >= both parents'),
+      the shape parameters of a random parent and A's noise seed; its
+      parent ID is A's. No such pair: the lane's stepping stone or fill.
   - Ablations: `qd_nobalance` (`qd_balance: false`: rank + staleness over
     the whole archive), `qd_nostep` (`qd_stepping: false`: fill children
-    only), `qd_travel` (`qd_success: travel`).
+    only), `qd_travel` (`qd_success: travel`). Variant: `qd_cross`
+    (`qd_cross_frac: 0.5`, every other QD mode 0).
   - `score` (trace) = the iteration's fitness. Level IDs come from the
     level buffer, which stays empty.
   - Logged every iteration: `qd/levels`, `qd/filled_cells`,
     `qd/fitness_mean`, `qd/frontier/<axis>` (frontier bin, `qd_bins` when
-    every bin is mastered); on replays `qd/replay_share/<axis>`; on explore
-    iterations `qd/inserted`, `qd/stepping`, `qd/fill`, `qd/fresh` (lanes).
+    every bin is mastered); on replays `qd/replay_share/<axis>` and
+    `qd/replay_background` (mean background bin of the replayed levels); on
+    explore iterations `qd/inserted`, `qd/stepping`, `qd/cross`, `qd/fill`,
+    `qd/fresh` (lanes).
     The curriculum trace keeps the lineage, `lane_tracked` and each lane's
     cell (`lane_qd_cell`).
   - Training states keep the archive; a fork that changes a `qd_*`
@@ -644,7 +658,8 @@ just train mode=terrain_cl name=parent_fork_lower_lr checkpoint_dir=artifacts/ch
     `level_space.edit_scale`. For RSDR, `mode.rsdr_beta`. For QD, a
     `mode.qd_*` setting, `replay_prob`, `replay_temperature`,
     `replay_staleness`, `generator_scale`, `mutation`, `grow_max`,
-    `level_space.n_edits` or `level_space.edit_scale`.
+    `level_space.n_edits` or `level_space.edit_scale`; a QD state saved
+    before `qd_cross_frac` existed counts as 0.
   - For donor controls, `mode.donor`. For Scheduled, `mode.schedule_start`
     or `mode.schedule_end`.
   - All other compatible differences keep the curriculum. Controls use the

@@ -75,6 +75,7 @@ mode:
   qd_balance: true
   qd_stepping: true
   qd_success: tracked
+  qd_cross_frac: 0.0
 
 # mujoco_playground's locomotion recipe
 ppo:

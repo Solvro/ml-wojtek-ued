@@ -36,6 +36,7 @@ METHODS = {
     "qd_nobalance": "QD-noBal",
     "qd_nostep": "QD-noStep",
     "qd_travel": "QD-travel",
+    "qd_cross": "QD-cross",
     "paired": "PAIRED",
     "paired_uni": "PAIRED+UniBC",
     "paired_bi": "PAIRED+BiBC",

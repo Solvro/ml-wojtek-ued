@@ -68,6 +68,7 @@ Compose = Callable[..., Any]
         (("mode=qd", "mode.qd_bins=0"), ">= 1"),
         (("mode=qd", "mode.qd_mastery=0"), r"\(0, 1\]"),
         (("mode=qd", "mode.qd_fresh_frac=1.5"), r"\[0, 1\]"),
+        (("mode=qd_cross", "mode.qd_cross_frac=-1"), r"\[0, 1\]"),
     ],
 )
 def test_check_config_rejects(

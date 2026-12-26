@@ -1,7 +1,8 @@
 """QD's capability-axis MAP-Elites archive (`mode=qd`): a level's cell is
 its dominant capability axis (`AXES`), that axis' magnitude bin and a
 background bin of the other axes' summed magnitudes; each cell keeps up to
-`cell_size` levels by learnability on the stored success."""
+`cell_size` levels by learnability on the stored success. Children:
+stepping stones one bin up an axis, crossovers of two mastered levels."""
 
 import numpy as np
 
@@ -57,6 +58,24 @@ def stepping_stone(
     shape = rng.choice(SHAPE_INDEX)
     child[shape] += rng.uniform(-space.edit_scale, space.edit_scale)
     child[: len(PARAMS)] = np.clip(child[: len(PARAMS)], 0.0, 1.0)
+    return child
+
+
+def crossover(
+    a: np.ndarray, b: np.ndarray, rng: np.random.Generator
+) -> np.ndarray:
+    """Per feature parameter the parent's value that is further from flat
+    (both parents' hardest features), shape parameters from a random parent,
+    the noise seed of `a`."""
+    m = magnitudes(np.stack([a, b]))
+    strength = np.zeros((2, len(PARAMS)))
+    # a signed parameter's two axes: only one side is non-zero
+    np.add.at(strength.T, AXIS_INDEX, m.T)
+    child = a.copy()
+    take_b = strength[1] > strength[0]
+    if rng.random() < 0.5:
+        take_b[SHAPE_INDEX] = True
+    child[: len(PARAMS)][take_b] = b[: len(PARAMS)][take_b]
     return child
 
 
@@ -170,6 +189,25 @@ class Archive:
         first = (axis * self.bins + magnitude) * BACKGROUND * self.cell_size
         slots = np.arange(first, first + BACKGROUND * self.cell_size)
         return slots[self.filled[slots]]
+
+    def cross_parents(
+        self, mastery: float, rng: np.random.Generator
+    ) -> tuple[int, int] | None:
+        """Two mastered slots (success >= `mastery`) whose dominant axes
+        differ and sit on different parameters (slope_up and slope_down
+        cannot compound): axis A uniform over the mastered axes, B over the
+        rest, a uniform level of each. None without such a pair."""
+        slots = np.flatnonzero(self.filled & (self.success >= mastery))
+        axes = self.axes(slots)
+        mastered = np.unique(axes)
+        if not len(mastered):
+            return None
+        a = rng.choice(mastered)
+        others = mastered[AXIS_INDEX[mastered] != AXIS_INDEX[a]]
+        if not len(others):
+            return None
+        b = rng.choice(others)
+        return rng.choice(slots[axes == a]), rng.choice(slots[axes == b])
 
     def frontier(self, mastery: float) -> np.ndarray:
         """Per axis the lowest magnitude bin that is empty or whose levels'

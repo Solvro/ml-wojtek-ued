@@ -425,6 +425,7 @@ def test_context_state_coverage(
         ("qd", "mode.qd_balance=false", True),
         ("qd", "level_space.edit_scale=.2", True),
         ("qd", "ppo.learning_rate=.001", False),
+        ("qd_cross", "mode.qd_cross_frac=.25", True),
     ],
 )
 def test_same_mode_curriculum_changes(

@@ -3,7 +3,15 @@ import pytest
 
 from config.hfield_config import HFieldConfig
 from hfield.level_space import AXES, ParamSpace
-from training.archive import BACKGROUND, FLAT, Archive, describe, stepping_stone
+from training.archive import (
+    BACKGROUND,
+    FLAT,
+    Archive,
+    crossover,
+    describe,
+    magnitudes,
+    stepping_stone,
+)
 
 BINS = 10
 
@@ -93,3 +101,47 @@ def test_frontier_is_each_axis_lowest_unmastered_or_empty_bin() -> None:
     archive.add(levels, success, np.arange(3), np.full(3, -1), 0)
     frontier = archive.frontier(0.5)
     assert frontier[0] == 1 and frontier[5] == 0 and frontier[1] == 0
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ({"stairs_up": 0.8, "slope_up": 0.1}, {"gaps": 0.6, "slope_down": 0.2}),
+        ({"rough": 0.5, "blocks": 0.3}, {"blocks": 0.45, "rough": 0.2}),
+    ],
+)
+def test_crossover_holds_both_parents_hardest_features(
+    a: dict[str, float], b: dict[str, float]
+) -> None:
+    parents = np.stack([level(**a), level(**b)])
+    parents[1, -1] = 0.9
+    child = crossover(parents[0], parents[1], np.random.default_rng(0))
+    m = magnitudes(np.vstack([parents, child]))
+    # a signed parameter keeps its harder side only
+    expected = m[:2].max(axis=0)
+    slope_up, slope_down = 1, 2
+    if m[:2, slope_up].max() < m[:2, slope_down].max():
+        expected[slope_up] = 0.0
+    np.testing.assert_allclose(m[2], expected)
+    assert child[-1] == parents[0, -1]
+    background = describe(np.vstack([parents, child]), BINS) % BACKGROUND
+    assert background[2] >= background[:2].max()
+
+
+def test_cross_parents_need_mastered_axes_on_different_parameters() -> None:
+    rng = np.random.default_rng(0)
+    archive = Archive(BINS, 4)
+    levels = np.stack(
+        [level(slope_up=0.3), level(slope_down=0.3), level(gaps=0.3)]
+    )
+    archive.add(
+        levels, np.array([0.9, 0.9, 0.1]), np.arange(3), np.full(3, -1), 0
+    )
+    # gaps is unmastered, slope_up and slope_down share the slope parameter
+    assert archive.cross_parents(0.5, rng) is None
+    archive.update(np.flatnonzero(archive.filled), np.full(3, 0.9), 1)
+    for _ in range(20):
+        pair = archive.cross_parents(0.5, rng)
+        assert pair is not None
+        axes = {AXES[a][0] for a in archive.axes(np.array(pair))}
+        assert "gaps" in axes and len(axes) == 2

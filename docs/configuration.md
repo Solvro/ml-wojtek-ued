@@ -131,6 +131,7 @@ each `mode/<option>.yaml` sets its switches.
 | `qd_nobalance` | `qd` | `qd_balance: false` |
 | `qd_nostep` | `qd` | `qd_stepping: false` |
 | `qd_travel` | `qd` | `qd_success: travel` |
+| `qd_cross` | `qd` | `qd_cross_frac: 0.5` |
 | `paired` | `paired` | — |
 | `paired_uni` | `paired` | `bc: uni` |
 | `paired_bi` | `paired` | `bc: bi` |
@@ -190,6 +191,7 @@ benchmark methods ([training.md](training.md#terrain-cl-controls)).
 | `qd_balance` | `true` | QD: replay axis uniform over the 7 axes, then rank + staleness within it; `false`: rank + staleness over the whole archive |
 | `qd_stepping` | `true` | QD: stepping-stone children one bin past each axis' mastered bin; `false`: mutation children only |
 | `qd_success` | `tracked` | QD: the success fitness and mastery read: `tracked` (no fall, >= half the commanded distance) or `travel` (no fall, >= `min_travel`) |
+| `qd_cross_frac` | `0.0` | QD: share of the non-fresh explore lanes for crossovers of two mastered levels, in [0, 1]; > 0 also sends a fully mastered axis' stepping-stone lanes to crossover (`qd_cross`: 0.5) |
 
 ### `level_space/` — `LevelSpaceConfig`
 

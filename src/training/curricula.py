@@ -13,7 +13,13 @@ from config.schema import (
     Success,
 )
 from hfield.level_space import AXES, ParamSpace, mean_abs_height
-from training.archive import Archive, describe, stepping_stone
+from training.archive import (
+    BACKGROUND,
+    Archive,
+    crossover,
+    describe,
+    stepping_stone,
+)
 from training.buffer import LevelBuffer
 from training.context import TrainContext
 from training.controls import CONTROLS
@@ -437,25 +443,40 @@ def qd_success(ctx: TrainContext, out: dict[str, Any]) -> np.ndarray:
 
 def qd_children(
     ctx: TrainContext, archive: Archive, n: int
-) -> tuple[np.ndarray, np.ndarray, int]:
-    """`n` children, lane j on axis j mod len(AXES): a stepping stone of a
-    random level from the bin below the axis' frontier, else (no mastered
-    bin below it, or `qd_stepping` off) the ACCEL mutation of a random
-    level of the axis (of the archive when the axis is empty). Returns the
-    children, their parents' IDs and how many are stepping stones."""
+) -> tuple[np.ndarray, np.ndarray, int, int]:
+    """`n` children, lane j on axis j mod len(AXES): the last
+    `round(qd_cross_frac x n)` lanes, and with `qd_cross_frac` > 0 the
+    stepping-stone lanes of an axis whose every bin is mastered, are
+    crossovers of two mastered levels of different axes; else (or without
+    such a pair) a stepping stone of a random level from the bin below the
+    axis' frontier, else (no mastered bin below it, or `qd_stepping` off)
+    the ACCEL mutation of a random level of the axis (of the archive when
+    the axis is empty). Returns the children, their (first) parents' IDs
+    and how many are stepping stones and crossovers."""
     mode, rng, space = ctx.cfg.mode, ctx.rng, ctx.space
     assert isinstance(space, ParamSpace)
     frontier = archive.frontier(mode.qd_mastery)
     filled = np.flatnonzero(archive.filled)
-    children, parents, stones = [], [], 0
+    cross = round(mode.qd_cross_frac * n)
+    children, parents, stones, crosses = [], [], 0, 0
     for j in range(n):
         axis = j % len(AXES)
         below = frontier[axis] - 1
+        topped = mode.qd_stepping and frontier[axis] == archive.bins
+        pair = None
+        if j >= n - cross or (mode.qd_cross_frac > 0 and topped):
+            pair = archive.cross_parents(mode.qd_mastery, rng)
         if mode.qd_stepping and 0 <= below < archive.bins - 1:
             slots = archive.bin_slots(axis, below)
         else:
             slots = filled[:0]
-        if len(slots):
+        if pair is not None:
+            slot = pair[0]
+            child = crossover(
+                archive.levels[pair[0]], archive.levels[pair[1]], rng
+            )
+            crosses += 1
+        elif len(slots):
             slot = rng.choice(slots)
             child = stepping_stone(
                 space, archive.levels[slot], axis, archive.bins, rng
@@ -469,7 +490,7 @@ def qd_children(
         parents.append(archive.level_ids[slot])
     shape = (0, *space.shape)
     out = np.stack(children) if children else np.zeros(shape)
-    return out, np.array(parents, dtype=np.int64), stones
+    return out, np.array(parents, dtype=np.int64), stones, crosses
 
 
 def qd_explore(
@@ -479,7 +500,9 @@ def qd_explore(
     (all fresh while the archive is empty), no training, and insert them."""
     mode, lanes = ctx.cfg.mode, ctx.cfg.num_lanes
     fresh = round(mode.qd_fresh_frac * lanes) if len(archive) else lanes
-    children, parents, stones = qd_children(ctx, archive, lanes - fresh)
+    children, parents, stones, crosses = qd_children(
+        ctx, archive, lanes - fresh
+    )
     levels = np.concatenate([children, easy_levels(ctx, fresh)])
     parents = np.concatenate([parents, np.full(fresh, -1, np.int64)])
     out = run_levels(ctx, levels, train=False)
@@ -497,7 +520,8 @@ def qd_explore(
         "lane_qd_cell": describe(levels, archive.bins),
         "qd/inserted": float(inserted),
         "qd/stepping": float(stones),
-        "qd/fill": float(lanes - fresh - stones),
+        "qd/cross": float(crosses),
+        "qd/fill": float(lanes - fresh - stones - crosses),
         "qd/fresh": float(fresh),
     }
 
@@ -536,6 +560,9 @@ def qd_iteration(
         "replay": 1,
         **lineage(ids, parents, 1),
         "lane_qd_cell": archive.cells(slots),
+        "qd/replay_background": float(
+            np.mean(archive.cells(slots) % BACKGROUND)
+        ),
         **share,
         **archive.stats(mode.qd_mastery),
     }
