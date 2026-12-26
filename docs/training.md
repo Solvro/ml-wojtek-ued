@@ -1,6 +1,6 @@
 # Training
 
-The brax-PPO student, the 20 curricula (`conf/mode/`), Terrain-CL's four
+The brax-PPO student, the 24 curricula (`conf/mode/`), Terrain-CL's four
 diagnostic controls, the curriculum trace, PAIRED, and the measured
 throughput.
 
@@ -418,6 +418,56 @@ levels.
   - Training states keep the mixture with its step sizes, regularizers,
     etas and rewards; a fork that changes `rsdr_beta` rebuilds the
     curriculum ([Training states](#training-states)).
+- `mode=qd`: QD, a capability-axis MAP-Elites archive of levels
+  (`training/archive.py`), `level_space=param` only; anything else fails
+  at startup.
+  - Axes: the 7 `axis/<feature>` eval ramps (`hfield.level_space.AXES`:
+    rough, slope_up, slope_down, stairs_up, stairs_down, gaps, blocks). A
+    level's magnitude on an axis = its parameter's distance from `flat`
+    as the share of the way to the face the ramp ends at, clipped to
+    [0, 1] (0 on the other side of a signed parameter): the ramp's `t`.
+  - Cell of a level: dominant axis (largest magnitude; flat = rough), its
+    magnitude bin (`qd_bins` equal bins, 10), and a background bin of the
+    other axes' summed magnitude (`[0, 1/3)`, `[1/3, 2/3)`, `>= 2/3`):
+    7 x 10 x 3 = 210 cells of `qd_cell_size` (4) levels.
+  - Per level: its latest success p, fitness p(1 - p), visits, last visit.
+    p = `lane_tracked` (no fall, >= half the commanded distance, the
+    success DORAEMON and PATH use); `qd_success: travel` reads
+    `lane_success` (>= `min_travel`) instead.
+  - Insertion: a scored level goes to a free slot of its cell, else over
+    the cell's lowest-fitness level if fitter, else it is dropped.
+  - Replay iterations (`replay_prob`, from the first non-empty archive on)
+    train on `num_lanes` levels drawn with replacement: each lane's axis
+    uniform over the 7 (an axis without levels: a uniform populated one),
+    then a level of that axis by fitness rank + staleness, the level
+    buffer's rule at `replay_temperature` / `replay_staleness`. Their p and
+    fitness are refreshed.
+  - Explore iterations score without training: `round(qd_fresh_frac x
+    num_lanes)` fresh easy levels (`generator_scale`; all lanes while the
+    archive is empty) and children, lane j on axis j mod 7:
+    - stepping stone: the axis' frontier = its lowest magnitude bin that is
+      empty or whose levels' mean p < `qd_mastery` (0.5); the child of a
+      random level of the bin below moves that axis' parameter one bin
+      width further from flat (it lands in the frontier bin) and one
+      random shape parameter by U(-`edit_scale`, `edit_scale`);
+    - fill, when the frontier is bin 0 or past the top bin: ACCEL's
+      `mutate` of a random level of the axis (of the archive if the axis
+      is empty).
+  - Ablations: `qd_nobalance` (`qd_balance: false`: rank + staleness over
+    the whole archive), `qd_nostep` (`qd_stepping: false`: fill children
+    only), `qd_travel` (`qd_success: travel`).
+  - `score` (trace) = the iteration's fitness. Level IDs come from the
+    level buffer, which stays empty.
+  - Logged every iteration: `qd/levels`, `qd/filled_cells`,
+    `qd/fitness_mean`, `qd/frontier/<axis>` (frontier bin, `qd_bins` when
+    every bin is mastered); on replays `qd/replay_share/<axis>`; on explore
+    iterations `qd/inserted`, `qd/stepping`, `qd/fill`, `qd/fresh` (lanes).
+    The curriculum trace keeps the lineage, `lane_tracked` and each lane's
+    cell (`lane_qd_cell`).
+  - Training states keep the archive; a fork that changes a `qd_*`
+    setting, the replay settings, `generator_scale`, the mutation or the
+    level-space edits rebuilds the curriculum
+    ([Training states](#training-states)).
 - `robot=go1|barkour|spot|go2|lite3|anymal_c|a1|b2|a2`: a Playground quadruped instead of Wojtek,
   see [Playground robots](robots.md).
 - Eval every `eval_every` iterations: deterministic policy on `eval_levels`
@@ -571,7 +621,7 @@ just train mode=terrain_cl name=parent_fork_lower_lr checkpoint_dir=artifacts/ch
   lanes, buffer with scores, returns, novelty and lineage, queued
   children, CENIE's coverage window and GMM, TRACED's transition model and
   Co-Learnability, NCC's distribution y and its moments, DORAEMON's Beta,
-  PATH's path heads, RSDR's mixture, and PAIRED adversary. The following
+  PATH's path heads, RSDR's mixture, QD's archive, and PAIRED adversary. The following
   differences rebuild the curriculum from the saved random streams at the
   saved iteration:
   - A different `mode.curriculum`.
@@ -591,7 +641,10 @@ just train mode=terrain_cl name=parent_fork_lower_lr checkpoint_dir=artifacts/ch
     DORAEMON, `mode.doraemon_init`, `doraemon_kl_bound` or
     `doraemon_success`. For PATH, `mode.path_mastery`, `path_patience`,
     `path_switch`, `path_fifo`, `path_edits`, `generator_scale` or
-    `level_space.edit_scale`. For RSDR, `mode.rsdr_beta`.
+    `level_space.edit_scale`. For RSDR, `mode.rsdr_beta`. For QD, a
+    `mode.qd_*` setting, `replay_prob`, `replay_temperature`,
+    `replay_staleness`, `generator_scale`, `mutation`, `grow_max`,
+    `level_space.n_edits` or `level_space.edit_scale`.
   - For donor controls, `mode.donor`. For Scheduled, `mode.schedule_start`
     or `mode.schedule_end`.
   - All other compatible differences keep the curriculum. Controls use the
@@ -680,8 +733,9 @@ Every run with a `checkpoint_dir` (and `curriculum_trace=true`, the default)
 writes `<checkpoint_dir>/<name>.curriculum.npz` beside the checkpoint: which
 level each lane ran at each iteration, what it achieved there, for
 Terrain-CL and its controls each lane's column and row, for Terrain-CL
-each lane's move, for DORAEMON its Beta, for PATH its stages and for
-RSDR its mixture (`training/trace.py`).
+each lane's move, for DORAEMON its Beta, for PATH its stages, for
+RSDR its mixture and for QD each lane's archive cell
+(`training/trace.py`).
 
 - Recorded in `train()` from `run_iteration`'s output before
   `iteration_log` reduces it to the wandb row; the recorder only copies, so
@@ -725,14 +779,15 @@ saved snapshots.
 | `eval_iteration`, `eval_env_steps` | (E,) | iteration and `env_steps` of each in-training `evaluate()` |
 | `eval_names`, `eval_values` | (M,) str, (E, M) | one column per aggregate metric returned by any eval (`CurriculumTrace.eval[name]` has shape (E,)). An eval that omitted the metric has NaN in that column |
 | `lane_fall_rate` | (T, L) float | fraction of envs in the lane with at least one fall during the iteration, protagonist on PAIRED |
-| `lane_level_id`, `lane_parent_id`, `lane_origin` | (T, L) int64, int64, uint8 | buffered curricula only (PATH included). A new level gets a run-unique ID on first exploration, even if immediately evicted; PATH's stage-1 levels get theirs on entering its heads. Its parent is the level mutated, or −1 for a fresh draw. A replay retains both IDs. Origin describes this visit (0 fresh, 1 replay, 2 child) |
+| `lane_level_id`, `lane_parent_id`, `lane_origin` | (T, L) int64, int64, uint8 | buffered curricula only (PATH and QD included). A new level gets a run-unique ID on first exploration, even if immediately evicted; PATH's stage-1 levels get theirs on entering its heads. Its parent is the level mutated, or −1 for a fresh draw. A replay retains both IDs. Origin describes this visit (0 fresh, 1 replay, 2 child) |
 | `lane_prot_mean_return`, `lane_antag_max_return` | (T, L) float | PAIRED only. Mean protagonist and maximum antagonist cumulative rollout return across the lane's envs. `max(antagonist max − protagonist mean, 0)` reproduces `score` |
 | `lane_antag_success`, `lane_antag_travel` | (T, L) float | PAIRED only. Antagonist's success fraction and mean travel (m) |
 | `lane_novelty` | (T, L) float | CENIE (`mode.novelty_coef` > 0) only. Each level's novelty on this visit, the negative mean log-likelihood of its pairs under the coverage GMM |
 | `lane_atpl` | (T, L) float | TRACED (`mode.transition_coef` > 0) only. Each level's transition prediction loss on this visit. On replay iterations `score = regret + transition_coef x lane_atpl` |
 | `lane_ncc_prob` | (T, L) float | NCC (`mode.ncc_lr` > 0) only. Each level's probability under the teacher's y after the iteration's step; NaN for a level evicted that iteration |
 | `doraemon_a`, `doraemon_b` | (T, 8) float | DORAEMON only. The Beta (a, b per `param` level parameter, `PARAMS` order) the iteration's levels were drawn from, before its update |
-| `lane_tracked` | (T, L) float | DORAEMON, PATH and RSDR only. Fraction of the lane's envs with no fall and travel >= half the commanded distance: the success DORAEMON's update used, PATH's mastery, RSDR's J |
+| `lane_tracked` | (T, L) float | DORAEMON, PATH, RSDR and QD only. Fraction of the lane's envs with no fall and travel >= half the commanded distance: the success DORAEMON's update used, PATH's mastery, RSDR's J, QD's p (unless `qd_success: travel`) |
+| `lane_qd_cell` | (T, L) int | QD only. Each lane's archive cell, `(axis x qd_bins + magnitude bin) x 3 + background bin` (`archive.describe`); with the lineage and the success, what the archive held |
 | `path_stage` | (T,) int | PATH only. 1 while it grows paths, 2 from the switch on |
 | `rsdr_log_weights`, `rsdr_means`, `rsdr_chols` | (T, 20), (T, 20, 8), (T, 20, 8, 8) float | RSDR only. The mixture the iteration's levels were drawn from, before its update: log-weights, latent means and Cholesky factors (`PARAMS` order; a genome is (tanh(z) + 1) / 2) |
 | `eval_difficulties`, `eval_levels` | (D,) float, (D, N, *space.shape) float64 | difficulties and ordered eval genomes, saved once. N = `eval_levels` in the config |

@@ -1,7 +1,7 @@
 """A run's curriculum history, written beside its checkpoint: every
 iteration's levels and lane outcomes, the rows of Terrain-CL and its
 controls, Terrain-CL's moves, DORAEMON's Beta, PATH's stages, RSDR's
-mixture, and the in-training eval curve."""
+mixture, QD's archive cells, and the in-training eval curve."""
 
 import dataclasses
 import json
@@ -87,6 +87,9 @@ PATH_FIELDS = (*PATH_STAGE, *TRACKED)
 # iteration's levels were drawn from, before its update
 RSDR_MIXTURE = tuple(f"rsdr_{name}" for name in MIXTURE)
 RSDR = (*RSDR_MIXTURE, *TRACKED)
+# QD: each lane's archive cell (`archive.describe`); with the lineage and
+# the success, the archive's contents
+QD_CELL = ("lane_qd_cell",)
 EPISODES = ("eval_difficulties", "eval_levels", "eval_fell", "eval_travel")
 SNAPSHOTS = ("snapshot_iteration", "snapshot_env_steps", "snapshot_path")
 # The episode index and snapshot paths were added to existing groups.
@@ -103,6 +106,7 @@ OPTIONAL = (
     TRACKED,
     PATH_STAGE,
     RSDR_MIXTURE,
+    QD_CELL,
     EPISODES,
     ("eval_episode_iteration",),
     SNAPSHOTS[:2],
@@ -158,6 +162,7 @@ class CurriculumTrace:
     rsdr_log_weights: np.ndarray | None = None  # (T, COMPONENTS)
     rsdr_means: np.ndarray | None = None  # (T, COMPONENTS, P), P = len(PARAMS)
     rsdr_chols: np.ndarray | None = None  # (T, COMPONENTS, P, P)
+    lane_qd_cell: np.ndarray | None = None  # (T, L)
     eval_difficulties: np.ndarray | None = None
     eval_levels: np.ndarray | None = None
     eval_fell: np.ndarray | None = None
@@ -196,13 +201,14 @@ class TraceRecorder:
         self.lane_fields = (
             *FALLS,
             *(ANTAGONIST if curriculum in PAIRED else ()),
-            *(LINEAGE if curriculum in BUFFERED else ()),
+            *(LINEAGE if curriculum in (*BUFFERED, "qd") else ()),
             *(NOVELTY if config["mode"].get("novelty_coef") else ()),
             *(TRANSITION if config["mode"].get("transition_coef") else ()),
             *(NCC if config["mode"].get("ncc_lr") else ()),
             *(DORAEMON if curriculum == "doraemon" else ()),
             *(PATH_FIELDS if curriculum == "path" else ()),
             *(RSDR if curriculum == "rsdr" else ()),
+            *((*QD_CELL, *TRACKED) if curriculum == "qd" else ()),
         )
         self.steps: defaultdict[str, list[np.ndarray]] = defaultdict(list)
         self.snapshots: list[tuple[int, int, Path]] = []
@@ -495,7 +501,7 @@ def check_layout(
             )
         }
     )
-    expected.update({key: ((t, lanes), "iu") for key in LINEAGE})
+    expected.update({key: ((t, lanes), "iu") for key in (*LINEAGE, *QD_CELL)})
     expected.update({key: ((t, len(PARAMS)), "f") for key in DORAEMON_BETA})
     expected.update({key: ((t,), "iu") for key in PATH_STAGE})
     k, p = COMPONENTS, len(PARAMS)

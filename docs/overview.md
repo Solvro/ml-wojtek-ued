@@ -2,7 +2,7 @@
 
 Quadruped UED Benchmark: Unsupervised Environment Design (UED) for quadruped
 locomotion on procedural terrain. A brax-PPO student trains against a
-curriculum that generates, replays or edits heightfield levels. 20 curricula
+curriculum that generates, replays or edits heightfield levels. 24 curricula
 (`conf/mode/`) x 10 robots (`conf/robot/`), every level of an iteration on its
 own tile of one shared MJX heightfield. Commands to reproduce the paper:
 [README](../README.md#reproducing-the-paper).
@@ -48,6 +48,10 @@ flowchart LR
 | `doraemon` | DR from a Beta per level parameter, started at flat terrain, whose entropy grows in KL-bounded steps while the student's estimated command-tracking success rate stays >= 50 % | DORAEMON (Tiboni et al. 2024) |
 | `path` | for 40 % of the budget, paths of ever harder levels from easy sources: a mastered level (>= 50 % command tracking) gives way to its forward-edited child, one stuck for 20 visits to a fresh source; then ACCEL on them, mutating only mastered levels forward | PATH (Liu & Chen 2026) |
 | `rsdr` | DR from a Gaussian mixture over the level parameters, started at the box centre and fitted each iteration by reverse KL to exp(-20 x command-tracking success): it leans on the levels the student fails | RSDR (Jeong & Yang 2026) |
+| `qd` | MAP-Elites archive over the 7 eval capability axes (dominant axis x 10 magnitude bins x 3 background bins, 4 levels per cell, fitness = learnability on command tracking); replay balanced over the axes, explore iterations score stepping stones (a level of each axis' last mastered bin moved one bin further), mutations and 25 % fresh easy levels | new method, after MAP-Elites (Mouret & Clune 2015) |
+| `qd_nobalance` | `qd`, replay by fitness rank + staleness over the whole archive | ablation |
+| `qd_nostep` | `qd` without stepping stones (mutations + fresh levels) | ablation |
+| `qd_travel` | `qd`, fitness and mastery on the `min_travel` success | ablation |
 | `paired` | learned level generator, protagonist + antagonist, PAIRED regret | PAIRED (Dennis et al. 2020) |
 | `paired_uni` | PAIRED + UniBC (protagonist distils the antagonist) | Mediratta et al. 2023 (Stabilizing UED with a Learned Adversary) |
 | `paired_bi` | PAIRED + BiBC (both directions) | Mediratta et al. 2023 |
@@ -73,7 +77,8 @@ feedback ([training.md](training.md#terrain-cl-controls)).
   `doraemon` moves its distribution by the lanes' command tracking (no
   fall, >= half the commanded distance); `path` grows its paths on it and
   scores its buffer by positive value loss; `rsdr` tilts its mixture
-  toward the levels of low command tracking.
+  toward the levels of low command tracking; `qd` keeps per-cell levels by
+  learnability on command tracking (`qd_travel`: on success).
   `accel_cenie` mixes a state-action novelty ranking into the positive
   value loss's; `traced` adds the transition prediction loss to the
   positive value loss and Co-Learnability to its ranking; `ncc` replaces
@@ -195,12 +200,13 @@ src/
     context.py       TrainContext (everything build makes), KeyStream
     build.py         build a TrainContext from TrainConfig, check_config
     iteration.py     run_levels: one outer iteration over the lanes
-    curricula.py     DR / Terrain-CL / its controls / ACCEL / PLR / PAIRED / PAIRED+Evo / DORAEMON / PATH / RSDR iterations
+    curricula.py     DR / Terrain-CL / its controls / ACCEL / PLR / PAIRED / PAIRED+Evo / DORAEMON / PATH / RSDR / QD iterations
     buffer.py        LevelBuffer (rank + staleness replay, or NCC's y)
     ncc.py           NCC teacher: truncated-simplex projection, TiAda-Adam ascent (ncc)
     doraemon.py      DORAEMON's Beta and its entropy-maximising update (doraemon)
     path.py          PATH's stage-1 path heads, stage switch, stage-2 edit bases (path)
     rsdr.py          RSDR's tanh-mapped Gaussian mixture and its GMMVI update (rsdr)
+    archive.py       QD's capability-axis MAP-Elites archive, descriptor, stepping stones (qd*)
     progress.py      learning progress scoring (accel_lp)
     novelty.py       CENIE state-action coverage and novelty (accel_cenie)
     gmm.py           diagonal GMM: k-means++, EM, silhouette selection

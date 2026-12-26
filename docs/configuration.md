@@ -127,6 +127,10 @@ each `mode/<option>.yaml` sets its switches.
 | `doraemon` | `doraemon` | — |
 | `path` | `path` | `replay_prob: 0.9`, `buffer_size: 1000`, `replay_temperature: 0.1`, `replay_staleness: 0.5` |
 | `rsdr` | `rsdr` | — |
+| `qd` | `qd` | — |
+| `qd_nobalance` | `qd` | `qd_balance: false` |
+| `qd_nostep` | `qd` | `qd_stepping: false` |
+| `qd_travel` | `qd` | `qd_success: travel` |
 | `paired` | `paired` | — |
 | `paired_uni` | `paired` | `bc: uni` |
 | `paired_bi` | `paired` | `bc: bi` |
@@ -141,12 +145,12 @@ benchmark methods ([training.md](training.md#terrain-cl-controls)).
 
 | field | default | meaning |
 |---|---|---|
-| `curriculum` | — | `dr` / `dr_easy` / `dr_mixed` / `terrain_cl` / `accel` / `plr` / `paired` / `paired_evo` / `doraemon` / `path` / `rsdr` ([training.md](training.md#trainer)), or a Terrain-CL control `cl_yoked` / `cl_matched` / `cl_static` / `cl_scheduled` ([training.md](training.md#terrain-cl-controls)) |
-| `replay_prob` | `0.8` | ACCEL/PLR/PAIRED+Evo/PATH: replay probability once the buffer holds `num_lanes` levels |
+| `curriculum` | — | `dr` / `dr_easy` / `dr_mixed` / `terrain_cl` / `accel` / `plr` / `paired` / `paired_evo` / `doraemon` / `path` / `rsdr` / `qd` ([training.md](training.md#trainer)), or a Terrain-CL control `cl_yoked` / `cl_matched` / `cl_static` / `cl_scheduled` ([training.md](training.md#terrain-cl-controls)) |
+| `replay_prob` | `0.8` | ACCEL/PLR/PAIRED+Evo/PATH: replay probability once the buffer holds `num_lanes` levels; QD: once its archive holds a level |
 | `buffer_size` | `4000` | ACCEL/PLR/PAIRED+Evo/PATH: levels kept (highest score) |
-| `replay_temperature` | `0.3` | buffered curricula: rank weight `(1 / rank)^(1 / replay_temperature)` (> 0) |
-| `replay_staleness` | `0.3` | buffered curricula: staleness share of the replay distribution, in [0, 1] |
-| `generator_scale` | `0.1` | easy generator (`dr_easy`, ACCEL explore): `param` shrinks a uniform level to this difficulty, `grid` keeps control points within this of flat |
+| `replay_temperature` | `0.3` | buffered curricula and QD: rank weight `(1 / rank)^(1 / replay_temperature)` (> 0) |
+| `replay_staleness` | `0.3` | buffered curricula and QD: staleness share of the replay distribution, in [0, 1] |
+| `generator_scale` | `0.1` | easy generator (`dr_easy`, ACCEL and QD explore): `param` shrinks a uniform level to this difficulty, `grid` keeps control points within this of flat |
 | `mutation` | `local` | `local` edits, or `grow`: also scale the level away from flat by `U(1, grow_max)` |
 | `grow_max` | `1.3` | upper bound of the `grow` factor |
 | `score` | `pvl` | level score: positive value loss, `learnability` `p(1-p)`, or `lp` learning progress: signed change in a level's mean episodic return since its previous visit (first visit, mutated children included: 0); `paired_evo` scores PAIRED regret and requires `pvl` |
@@ -179,6 +183,13 @@ benchmark methods ([training.md](training.md#terrain-cl-controls)).
 | `path_fifo` | `960` | PATH: stage 1's path heads, `num_lanes <= path_fifo <= buffer_size` |
 | `path_edits` | `3` | PATH: forward edits of a child (>= 1), in place of `level_space.n_edits` |
 | `rsdr_beta` | `-20.0` | RSDR: risk parameter of its target exp(beta J), J = command-tracking success (finite; < 0 leans on failed levels, 0 uniform) ([training.md](training.md#trainer)) |
+| `qd_bins` | `10` | QD: magnitude bins per capability axis (>= 1) ([training.md](training.md#trainer)) |
+| `qd_cell_size` | `4` | QD: levels kept per archive cell (>= 1) |
+| `qd_mastery` | `0.5` | QD: mean success of a magnitude bin's levels at which it is mastered, in (0, 1] |
+| `qd_fresh_frac` | `0.25` | QD: share of an explore iteration's lanes for fresh easy levels, in [0, 1] |
+| `qd_balance` | `true` | QD: replay axis uniform over the 7 axes, then rank + staleness within it; `false`: rank + staleness over the whole archive |
+| `qd_stepping` | `true` | QD: stepping-stone children one bin past each axis' mastered bin; `false`: mutation children only |
+| `qd_success` | `tracked` | QD: the success fitness and mastery read: `tracked` (no fall, >= half the commanded distance) or `travel` (no fall, >= `min_travel`) |
 
 ### `level_space/` — `LevelSpaceConfig`
 
@@ -187,7 +198,7 @@ benchmark methods ([training.md](training.md#terrain-cl-controls)).
 | `param` (default: train, eval, render) | `param` | `2` / `2` | `0.1` |
 | `grid` | `grid` | `8` / `16` | `0.15` |
 
-`n_edits` / `edit_scale`: ACCEL mutation strength, training only (eval and
+`n_edits` / `edit_scale`: ACCEL (and QD fill) mutation strength, training only (eval and
 render read `kind`); PATH's forward edits use `edit_scale` with
 `mode.path_edits` edits; the only place they exist (`HFieldConfig` is arena
 geometry, so `arena.n_edits=...` fails at startup). `n_edits` picks from

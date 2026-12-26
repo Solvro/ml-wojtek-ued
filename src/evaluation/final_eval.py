@@ -18,22 +18,17 @@ from evaluation.rollout import (
 )
 from evaluation.stats import bootstrap_ci, cross_fit_cvar, envelope
 from evaluation.suite import SUITE_STRENGTHS, suite_levels
-from hfield.level_space import PARAMS, LevelSpace, ParamSpace, make_level_space
+from hfield.level_space import (
+    AXES,
+    PARAMS,
+    LevelSpace,
+    ParamSpace,
+    make_level_space,
+)
 from robots.scale import min_travel, robot_scale
 from training.ppo import make_network
 from training.unroll import make_unroll
 
-# capability axes: (name, genome index, genome value at full strength); the
-# axis runs from the flat genome to that end with every other feature off
-AXES = (
-    ("rough", 0, 1.0),
-    ("slope_up", 2, 1.0),
-    ("slope_down", 2, 0.0),
-    ("stairs_up", 3, 1.0),
-    ("stairs_down", 3, 0.0),
-    ("gaps", 5, 1.0),
-    ("blocks", 6, 1.0),
-)
 AXIS_STEPS = 6
 
 Metrics = dict[str, float]

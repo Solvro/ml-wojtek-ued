@@ -64,6 +64,10 @@ Compose = Callable[..., Any]
         (("mode=rsdr", "level_space=grid"), "level_space=param"),
         (("mode=rsdr", "mode.rsdr_beta=nan"), "finite"),
         (("mode=rsdr", "mode.rsdr_beta=-inf"), "finite"),
+        (("mode=qd", "level_space=grid"), "level_space=param"),
+        (("mode=qd", "mode.qd_bins=0"), ">= 1"),
+        (("mode=qd", "mode.qd_mastery=0"), r"\(0, 1\]"),
+        (("mode=qd", "mode.qd_fresh_frac=1.5"), r"\[0, 1\]"),
     ],
 )
 def test_check_config_rejects(

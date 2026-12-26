@@ -11,6 +11,7 @@ from env.functional import FunctionalEnv
 from hfield.level_space import LevelSpace
 from hfield.tiles import TileLayout
 from training.adversary import Adversary
+from training.archive import Archive
 from training.controls import ControlLanes
 from training.doraemon import Doraemon
 from training.novelty import Coverage
@@ -87,3 +88,5 @@ class TrainContext:
     path: PathHeads | None = None
     # RSDR's training distribution, None elsewhere
     rsdr: Rsdr | None = None
+    # QD's MAP-Elites archive, None elsewhere
+    qd: Archive | None = None

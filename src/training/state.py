@@ -12,6 +12,7 @@ from uuid import uuid4
 import numpy as np
 
 from config.schema import PAIRED, TrainConfig, as_dict
+from training.archive import Archive
 from training.atomic import atomic_file
 from training.budget import iteration_steps
 from training.buffer import LevelBuffer
@@ -95,6 +96,8 @@ class CurriculumState:
     # RSDR's mixture and its update state; None also in a state saved
     # before RSDR
     rsdr: dict[str, np.ndarray] | None = None
+    # QD's archive; None also in a state saved before QD
+    qd: Archive | None = None
 
     @classmethod
     def capture(
@@ -112,6 +115,7 @@ class CurriculumState:
             ctx.doraemon.state() if ctx.doraemon else None,
             ctx.path,
             ctx.rsdr.state() if ctx.rsdr else None,
+            ctx.qd,
         )
 
     def restore(self, ctx: TrainContext) -> None:
@@ -129,10 +133,18 @@ class CurriculumState:
             ctx.transition.restore(self.transition)
         if self.doraemon is not None and ctx.doraemon is not None:
             ctx.doraemon.restore(self.doraemon)
-        if self.path is not None and ctx.path is not None:
-            ctx.path = self.path
         if self.rsdr is not None and ctx.rsdr is not None:
             ctx.rsdr.restore(self.rsdr)
+        self.restore_whole(ctx)
+
+    def restore_whole(self, ctx: TrainContext) -> None:
+        """PATH's heads and QD's archive, kept as they were saved."""
+        for name in ("path", "qd"):
+            if (
+                getattr(self, name) is not None
+                and getattr(ctx, name) is not None
+            ):
+                setattr(ctx, name, getattr(self, name))
 
 
 @dataclass

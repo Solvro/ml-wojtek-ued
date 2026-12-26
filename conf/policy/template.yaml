@@ -81,11 +81,11 @@ level_space:
   edit_scale: 0.1
 
 # --- UED algorithm ----------------------------------------------------------
-# The 20 named algorithms are combinations of the switches
+# The 24 named algorithms are combinations of the switches
 # (docs/configuration.md, `mode/`).
 mode:
   # dr | dr_easy | dr_mixed | terrain_cl | accel | plr | paired | paired_evo |
-  # doraemon | path | rsdr
+  # doraemon | path | rsdr | qd
   # (diagnostic controls of terrain_cl: cl_yoked | cl_matched | cl_static |
   # cl_scheduled)
   curriculum: accel
@@ -126,6 +126,13 @@ mode:
   path_fifo: 960 # PATH: stage 1's path heads
   path_edits: 3 # PATH: forward edits of a child
   rsdr_beta: -20.0 # RSDR: risk parameter of its target exp(beta J) (< 0: hard levels)
+  qd_bins: 10 # QD: magnitude bins per capability axis
+  qd_cell_size: 4 # QD: levels kept per archive cell
+  qd_mastery: 0.5 # QD: mean success at which a magnitude bin is mastered
+  qd_fresh_frac: 0.25 # QD: explore lanes kept for fresh easy levels
+  qd_balance: true # QD: replay axis drawn uniformly (false: rank over the whole archive)
+  qd_stepping: true # QD: stepping-stone children one bin past each axis' mastered bin
+  qd_success: tracked # QD: success of fitness and mastery: tracked | travel
 
 # --- PPO ---------------------------------------------------------------------
 ppo:

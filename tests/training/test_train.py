@@ -876,6 +876,7 @@ def check_dirty_warnings(
         "doraemon",
         "path",
         "rsdr",
+        "qd",
         "paired",
         "paired_evo",
         "cl_scheduled",
