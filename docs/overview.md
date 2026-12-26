@@ -2,7 +2,7 @@
 
 Quadruped UED Benchmark: Unsupervised Environment Design (UED) for quadruped
 locomotion on procedural terrain. A brax-PPO student trains against a
-curriculum that generates, replays or edits heightfield levels. 25 curricula
+curriculum that generates, replays or edits heightfield levels. 28 curricula
 (`conf/mode/`) x 10 robots (`conf/robot/`), every level of an iteration on its
 own tile of one shared MJX heightfield. Commands to reproduce the paper:
 [README](../README.md#reproducing-the-paper).
@@ -211,7 +211,7 @@ src/
     path.py          PATH's stage-1 path heads, stage switch, stage-2 edit bases (path)
     rsdr.py          RSDR's tanh-mapped Gaussian mixture and its GMMVI update (rsdr)
     archive.py       QD's capability-axis MAP-Elites archive, descriptor, stepping stones, crossover (qd*)
-    descriptor.py    QD's learned descriptors: heightmap autoencoder, quantile bins (qd_sae, qd_aurora)
+    descriptor.py    QD's learned descriptors: heightmap autoencoder, quantile bins (qd_sae, qd_sae_detrend, qd_aurora)
     progress.py      learning progress scoring (accel_lp)
     novelty.py       CENIE state-action coverage and novelty (accel_cenie)
     gmm.py           diagonal GMM: k-means++, EM, silhouette selection

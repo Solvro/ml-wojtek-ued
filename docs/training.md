@@ -1,6 +1,6 @@
 # Training
 
-The brax-PPO student, the 25 curricula (`conf/mode/`), Terrain-CL's four
+The brax-PPO student, the 28 curricula (`conf/mode/`), Terrain-CL's four
 diagnostic controls, the curriculum trace, PAIRED, and the measured
 throughput.
 
