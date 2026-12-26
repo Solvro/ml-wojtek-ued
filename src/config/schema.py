@@ -100,6 +100,8 @@ class Descriptor(StrEnum):
     # (`training/descriptor.py`)
     sae = "sae"
     aurora = "aurora"
+    # `sae` on the heightmap minus its least-squares plane
+    sae_detrend = "sae_detrend"
 
 
 class BC(StrEnum):

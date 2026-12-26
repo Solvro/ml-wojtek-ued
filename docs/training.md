@@ -474,6 +474,8 @@ levels.
     descriptor above.
     - Input: `ParamSpace.heights` / robot scale, average-pooled to 32 x 32
       (1024), standardized by the training set's per-pixel mean and std.
+      `sae_detrend` first subtracts each map's least-squares plane
+      a + bx + cy (slopes flatten, local structure stays).
     - Model: MLP encoder 1024-256-k, decoder k-256-1024 (ReLU), MSE,
       Adam 1e-3, gradient norm clipped at 1, 1000 minibatches of 256,
       seeded from the run's rng. `sae`: k = 7, TopK (top 2) + ReLU, with

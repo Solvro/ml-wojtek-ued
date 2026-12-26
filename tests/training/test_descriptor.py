@@ -12,7 +12,8 @@ BINS = 10
 
 
 @pytest.mark.parametrize(
-    ("kind", "latents"), [(Descriptor.sae, 7), (Descriptor.aurora, 3)]
+    ("kind", "latents"),
+    [(Descriptor.sae, 7), (Descriptor.sae_detrend, 7), (Descriptor.aurora, 3)],
 )
 def test_learned_cells_lie_in_the_hand_layout(
     kind: Descriptor,
@@ -34,3 +35,15 @@ def test_learned_cells_lie_in_the_hand_layout(
     corr = learned.correlations(space.uniform(rng, 50))
     assert len(corr) == latents * len(AXES)
     assert all(-1 <= v <= 1 for v in corr.values())
+
+
+def test_detrending_removes_a_plane_and_keeps_the_rest() -> None:
+    u = np.linspace(-1.0, 1.0, descriptor.POOL)
+    rows, cols = np.meshgrid(u, u, indexing="ij")
+    bump = np.zeros_like(rows)
+    bump[10:14, 10:14] = 1.0
+    bump -= bump.mean()
+    x = np.stack([(0.3 + 2 * rows - cols).ravel(), (rows + bump).ravel()])
+    out = descriptor.detrended(x.astype(np.float32))
+    np.testing.assert_allclose(out[0], 0.0, atol=1e-5)
+    np.testing.assert_allclose(out[1].std(), bump.std(), rtol=0.05)

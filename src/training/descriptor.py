@@ -25,7 +25,11 @@ from training.atomic import atomic_file
 POOL = 32
 HIDDEN = 256
 TOPK = 2
-LATENTS = {Descriptor.sae: len(AXES), Descriptor.aurora: 3}
+LATENTS = {
+    Descriptor.sae: len(AXES),
+    Descriptor.sae_detrend: len(AXES),
+    Descriptor.aurora: 3,
+}
 # uniform box levels every fit keeps, the scored levels it remembers and
 # the iterations between fits (pre-registered, notes/qd-design.md H9)
 PRIOR = 1024
@@ -47,6 +51,15 @@ Params = dict[str, Layers]
 
 def descriptor_path(checkpoint: Path) -> Path:
     return checkpoint.with_suffix(".descriptor.npz")
+
+
+def detrended(x: np.ndarray) -> np.ndarray:
+    """Pooled heightmaps minus each one's least-squares plane a + bx + cy."""
+    u = np.linspace(-1.0, 1.0, POOL)
+    rows, cols = np.meshgrid(u, u, indexing="ij")
+    plane = np.stack([np.ones(POOL * POOL), rows.ravel(), cols.ravel()], 1)
+    coef = np.linalg.lstsq(plane, x.T, rcond=None)[0]
+    return (x - (plane @ coef).T).astype(np.float32)
 
 
 def pooled(space: ParamSpace, levels: np.ndarray) -> np.ndarray:
@@ -147,7 +160,8 @@ class LearnedDescriptor:
         self.kind = kind
         self.space = space
         self.bins = bins
-        self.sparse = kind == Descriptor.sae
+        self.sparse = kind in (Descriptor.sae, Descriptor.sae_detrend)
+        self.detrend = kind == Descriptor.sae_detrend
         self.params: Params | None = None
         self.mean = np.zeros(POOL * POOL, np.float32)
         self.std = np.ones(POOL * POOL, np.float32)
@@ -164,9 +178,13 @@ class LearnedDescriptor:
     def remember(self, levels: np.ndarray) -> None:
         self.recent = np.concatenate([self.recent, levels])[-RECENT:]
 
+    def inputs(self, levels: np.ndarray) -> np.ndarray:
+        x = pooled(self.space, levels)
+        return detrended(x) if self.detrend else x
+
     def latents(self, levels: np.ndarray) -> np.ndarray:
         assert self.params is not None, "fit the descriptor first"
-        x = (pooled(self.space, levels) - self.mean) / self.std
+        x = (self.inputs(levels) - self.mean) / self.std
         return encode(self.params, x, self.sparse, np)
 
     def coordinates(
@@ -198,9 +216,7 @@ class LearnedDescriptor:
         and the `archived` levels; then restandardize and rebin."""
         if not len(self.prior):
             self.prior = self.space.uniform(rng, PRIOR)
-        x = pooled(
-            self.space, np.concatenate([self.prior, self.recent, archived])
-        )
+        x = self.inputs(np.concatenate([self.prior, self.recent, archived]))
         self.mean, self.std = x.mean(axis=0), np.maximum(x.std(axis=0), EPS)
         x = (x - self.mean) / self.std
         params = self.params or self.init_params(rng)

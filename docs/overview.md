@@ -55,6 +55,7 @@ flowchart LR
 | `qd_cross` | `qd` + crossover: half the non-fresh explore lanes, and the stepping-stone lanes of an axis mastered to its top bin, combine two mastered levels of different axes (per feature the harder parent's value), so the archive reaches compound levels | variant |
 | `qd_sae` | `qd_cross` with a learned cell: TopK sparse autoencoder over the heightmap (7 latents: dominant latent x activation bin x background), refit every 20 iterations; stepping stones = best of 16 mutations, uniform crossover | ablation, after k-sparse autoencoders (Makhzani & Frey 2013) |
 | `qd_aurora` | `qd_sae` with a dense 3-D latent (z1 x z2 x z3 quantile bins) | ablation, after AURORA (Cully 2019) |
+| `qd_sae_detrend` | `qd_sae` on the pooled heightmap minus its least-squares plane (slopes flatten, local structure stays) | ablation |
 | `paired` | learned level generator, protagonist + antagonist, PAIRED regret | PAIRED (Dennis et al. 2020) |
 | `paired_uni` | PAIRED + UniBC (protagonist distils the antagonist) | Mediratta et al. 2023 (Stabilizing UED with a Learned Adversary) |
 | `paired_bi` | PAIRED + BiBC (both directions) | Mediratta et al. 2023 |
